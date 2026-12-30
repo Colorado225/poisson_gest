@@ -11,7 +11,7 @@ Next.js App Router ──► src/app/(erp)/layout.tsx  ── requirePageActor()
   │
   ├── Server Actions ── src/server/actions/erp.actions.ts
   │        └─ runCommand(actor, command) ── src/server/services/commands.ts
-  │                 └─ 17 services métier (transaction par opération)
+  │                 └─ 18 services métier (transaction par opération)
   │
   └── DAL ── src/server/dal/snapshot.ts ── instantané filtré (rôle + établissement)
                     │

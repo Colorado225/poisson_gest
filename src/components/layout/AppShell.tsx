@@ -27,6 +27,7 @@ import {
   Warehouse,
   X,
   AlertTriangle,
+  Activity,
 } from 'lucide-react';
 import { useErp } from '../../lib/erp/store';
 import { formatRoleLabel, SPRING_SNAPPY, SPRING_SHEET } from '../../lib/erp/format';
@@ -45,6 +46,7 @@ export type NavKey =
   | 'owner-reports'
   | 'owner-users'
   | 'owner-settings'
+  | 'owner-monitoring'
   | 'central-dashboard'
   | 'central-receipts'
   | 'central-stocks'
@@ -129,6 +131,7 @@ export function AppShell({
             { key: 'owner-expenses', label: 'Charges & dépenses' },
             { key: 'owner-reports', label: 'Analyses & KPI' },
             { key: 'owner-users', label: 'Utilisateurs' },
+            { key: 'owner-monitoring', label: 'Supervision' },
             { key: 'owner-settings', label: 'Paramètres & sauvegardes' },
             { key: 'messages', label: 'Messagerie' },
             { key: 'notifications', label: 'Notifications' },
@@ -256,6 +259,7 @@ export function AppShell({
     { key: 'owner-users', label: 'Utilisateurs', icon: Users },
     { key: 'messages', label: 'Messagerie', icon: MessageSquare, badge: unreadMessagesCount },
     { key: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotificationsCount },
+    { key: 'owner-monitoring', label: 'Supervision', shortLabel: 'Supervision', icon: Activity },
     { key: 'owner-settings', label: 'Paramètres', icon: Settings },
   ];
 

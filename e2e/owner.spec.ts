@@ -36,6 +36,14 @@ test.describe('Espace propriétaire', () => {
     await expect(page.getByLabel('NCC (compte contribuable)')).not.toHaveValue('ABC');
   });
 
+  test('la supervision expose la santé technique au propriétaire', async ({ page }) => {
+    await page.goto('/proprietaire/supervision');
+    await expect(page.getByRole('heading', { name: 'Supervision' })).toBeVisible();
+    await expect(page.getByText('Base de données')).toBeVisible();
+    await expect(page.getByText('Sessions actives')).toBeVisible();
+    await expect(page.getByText('Incidents récents')).toBeVisible();
+  });
+
   test('une charge récurrente ouvre la fenêtre de règlement', async ({ page }) => {
     await page.goto('/proprietaire/charges');
     const settle = page.getByRole('button', { name: /Régler l’échéance/ }).first();

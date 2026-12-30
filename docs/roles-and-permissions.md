@@ -34,6 +34,7 @@ SELLER (vendeur)
 | `SALE_READ` (ticket de caisse) | ✅ | — | ✅ (sa boutique) |
 | `SALE_REFUND` | ✅ | — | — |
 | `CASH_VIEW_ALL`, `FINANCE_VIEW`, `AUDIT_VIEW`, `EXPENSE_MANAGE`, `USER_MANAGE`, `ORG_SETTINGS_MANAGE` | ✅ | — | — |
+| Supervision (`AUDIT_VIEW`) — `/proprietaire/supervision` | ✅ | — | — |
 | `MESSAGE_SEND` | ✅ | ✅ | ✅ |
 
 Source unique : `ROLE_PERMISSIONS` dans `src/server/policies/permissions.ts`.

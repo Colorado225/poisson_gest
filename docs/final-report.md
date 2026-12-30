@@ -16,10 +16,10 @@ implémentées et couvertes par des tests automatisés.
 | Indicateur | Résultat |
 |---|---|
 | Compilation TypeScript stricte | 0 erreur (`npm run lint`) |
-| Tests Vitest | 14 fichiers, 78 tests, 100 % verts (`npm test`) |
+| Tests Vitest | 15 fichiers, 84 tests, 100 % verts (`npm test`) |
 | Tables PostgreSQL | 56 (+30 énumérations), 2 migrations versionnées |
-| Services métier | 17 modules + 36 commandes typées |
-| Pages protégées | 25 pages rôle + connexion + compte + tickets + messages + notifications |
+| Services métier | 18 modules + 36 commandes typées |
+| Pages protégées | 26 pages rôle + connexion + compte + tickets + messages + notifications |
 | Gardes de rôle | vérifiés (redirections 307 conformes) |
 
 ## 2. Phases MAJ.md — état
@@ -44,7 +44,8 @@ implémentées et couvertes par des tests automatisés.
 | 15. Mentions fiscales | NCC, RCCM, raison sociale, téléphone, adresse, mention de pied et taux de TVA configurables par le propriétaire ; ventilation TVA extraite du TTC ; « Document non fiscal » sans NCC | `organization.service`, `Paramètres`, tests K |
 | 16. Impression et partage | Flux ESC/POS 58/80 mm (Web Serial), translittération CP437, lien de ticket signé 7 jours | `escpos.ts`, `/tickets/[id]`, tests L |
 | 17. Exports serveur | CSV paginés côté serveur (ventes, charges, stocks, audit), bornés et triés de façon déterministe | `export.service`, `Paramètres`, tests M |
-| 18. Tests et documentation | Suites A–M, e2e, 15 documents, rapport de migration | `tests/`, `e2e/`, `docs/` |
+| 18. Supervision | `/proprietaire/supervision` : latence réelle, sessions actives, commandes en échec, connexions refusées, limitations de débit, incidents triés | `monitoring.service`, tests N |
+| 19. Tests et documentation | Suites A–N, e2e, 16 documents, rapport de migration | `tests/`, `e2e/`, `docs/` |
 
 ## 3. Détail fonctionnel
 
@@ -66,6 +67,13 @@ Programmation d'une charge (loyer, électricité, salaires), bouton **« Régler
 l'échéance »** avec montant réellement payé et moyen de paiement, comptabilisation
 immédiate, ventilation, avancement automatique de l'échéance et protection
 contre le double règlement.
+
+### Supervision d'exploitation (nouveau)
+Console propriétaire `/proprietaire/supervision` : santé de la base (moteur +
+latence mesurée), sessions actives, comptes actifs, commandes en échec,
+connexions refusées, identifiants sous limitation et liste horodatée des
+incidents. Les échecs de connexion sont désormais journalisés (`LOGIN_FAILED`)
+sans jamais révéler l'existence d'un compte ni désactiver automatiquement.
 
 ### Exports serveur paginés (nouveau)
 Depuis `Paramètres` : export CSV des **ventes**, **charges**, **stocks** et du
@@ -106,13 +114,15 @@ analyses, audit).
 
 - **Compilation** : `npx tsc --noEmit` → 0 erreur (app, scripts, tests, e2e).
 - **Base** : migrations appliquées sur base vide, seed complet, 56 tables.
-- **Pages** : `/connexion` 200 ; les 25 pages rôle répondent 200 avec session ;
+- **Pages** : `/connexion` 200 ; les 26 pages rôle répondent 200 avec session ;
+  `/proprietaire/supervision` 200 (propriétaire) et 307 vers `/boutique/vente`
+  pour un vendeur ;
   `/` redirige selon le rôle ; accès interdit → 307 vers l'espace légitime.
 - **Tickets** : `/tickets/[id]` 200 (propriétaire et vendeur de la boutique),
   404 pour l'entrepôt et pour une vente d'une autre boutique ; `?format=a4` et
   `?format=58` 200, mentions NCC/RCCM et ventilation TVA rendues
   (15 000 FCFA TTC → 12 712 HT + 2 288 TVA).
-- **Tests** : 78 tests Vitest verts, dont immuabilité par triggers, idempotence,
+- **Tests** : 84 tests Vitest verts, dont immuabilité par triggers, idempotence,
   cloisonnement des tickets et prévision/paiement des charges.
 - **Sécurité** : cookies httpOnly, sessions révocables, rate limit, aucun mot de
   passe en clair, aucune route d'inscription propriétaire.
@@ -120,7 +130,7 @@ analyses, audit).
 ## 5. Limites restantes (assumées)
 
 1. **Playwright non exécuté ici** : aucun navigateur n'est installé dans
-   l'environnement (téléchargement indisponible). Les 14 scénarios sont écrits et
+   l'environnement (téléchargement indisponible). Les 15 scénarios sont écrits et
    listés ; les parcours ont été validés par requêtes HTTP authentifiées.
 2. **Pas d'envoi d'e-mail/SMS** : les mots de passe temporaires sont affichés au
    propriétaire, qui les transmet hors application. Intégration fournisseur à prévoir.
@@ -149,8 +159,9 @@ analyses, audit).
    scénarios de non-régression sur les parcours critiques (approbation, vente).
 2. Brancher un fournisseur d'e-mail transactionnel pour la distribution des mots
    de passe temporaires et les alertes critiques.
-3. Mettre en place la supervision (erreurs 5xx, `COMMAND_FAILED`, échecs de
-   connexion) et un tableau de bord d'exploitation.
+3. ~~Mettre en place la supervision (`COMMAND_FAILED`, échecs de connexion) et un
+   tableau de bord d'exploitation.~~ → livré (`/proprietaire/supervision`) ;
+   reste l'alerting sortant et la collecte des 5xx de la plateforme.
 4. Planifier l'exercice de restauration trimestriel et mesurer le RTO réel.
 5. Brancher un fournisseur e-mail/SMS transactionnel pour envoyer le lien de
    ticket directement depuis l'application (aujourd'hui copié manuellement).

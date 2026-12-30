@@ -6,6 +6,7 @@ import { rateLimitHits, users } from '../db/schema';
 import { assertPasswordStrength, hashPassword, verifyPassword } from './password';
 import { createSession, destroySession, isDemoMode, requestMeta, revokeAllSessions } from './session';
 import { ensureOrganization } from '../services/organization.service';
+import { recordAudit } from '../services/audit.service';
 import type { Result } from '../services/result';
 import { fail, ok } from '../services/result';
 
@@ -69,6 +70,36 @@ async function clearAttempts(identifier: string): Promise<void> {
     .where(and(eq(rateLimitHits.bucket, RATE_LIMIT_BUCKET), eq(rateLimitHits.identifier, identifier)));
 }
 
+/** Trace une tentative de connexion refusée sur un compte existant. */
+async function auditLoginFailure(
+  user: { id: string; name: string; role: 'OWNER' | 'CENTRAL_MANAGER' | 'SELLER'; organizationId: string; assignedSiteId: string | null },
+  reason: string
+): Promise<void> {
+  try {
+    await recordAudit({
+      actor: {
+        id: user.id,
+        name: user.name,
+        email: '',
+        role: user.role,
+        organizationId: user.organizationId,
+        siteId: user.assignedSiteId,
+        isActive: true,
+        siteType: null,
+        siteCode: null,
+      },
+      action: 'LOGIN_FAILED',
+      entityType: 'user',
+      entityId: user.id,
+      summary: `Connexion refusée pour ${user.name} — ${reason}.`,
+      siteId: user.assignedSiteId,
+      metadata: { reason },
+    });
+  } catch {
+    // La journalisation ne doit jamais empêcher une réponse de connexion.
+  }
+}
+
 export async function signIn(input: unknown): Promise<Result<{ userId: string }>> {
   const parsed = signInSchema.safeParse(input);
   if (!parsed.success) {
@@ -86,9 +117,13 @@ export async function signIn(input: unknown): Promise<Result<{ userId: string }>
 
   // Message identique dans tous les cas : aucune énumération de comptes.
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
+    // Un échec n'est journalisé que si le compte existe : pas d'écriture
+    // illimitée pour des adresses inconnues (couvertes par la limitation).
+    if (user) await auditLoginFailure(user, 'Mot de passe incorrect');
     return fail('Adresse email ou mot de passe incorrect.');
   }
   if (!user.isActive) {
+    await auditLoginFailure(user, 'Compte désactivé');
     return fail('Ce compte est désactivé. Contactez le propriétaire.');
   }
 

@@ -14,6 +14,7 @@ export const NAV_HREF: Record<NavKey, string> = {
   'owner-reports': '/proprietaire/rapports',
   'owner-users': '/proprietaire/utilisateurs',
   'owner-settings': '/proprietaire/parametres',
+  'owner-monitoring': '/proprietaire/supervision',
   'central-dashboard': '/entrepot/dashboard',
   'central-receipts': '/entrepot/arrivages',
   'central-stocks': '/entrepot/stocks',
