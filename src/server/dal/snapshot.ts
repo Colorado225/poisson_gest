@@ -1,6 +1,6 @@
-import 'server-only';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
-import { getDb, type Database } from '../db/client';
+import "server-only";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { getDb, type Database } from "../db/client";
 import {
   cashMovements,
   cashSessions,
@@ -37,7 +37,7 @@ import {
   stockTransfers,
   suppliers,
   users,
-} from '../db/schema';
+} from "../db/schema";
 import type {
   Site,
   AllocationMethod,
@@ -57,11 +57,11 @@ import type {
   StockCount,
   StockTransfer,
   User,
-} from '@/lib/erp/types';
-import type { Actor } from '../policies/permissions';
-import { listAuditLogs } from '../services/audit.service';
-import { listMessagesForActor } from '../services/messaging.service';
-import { listNotificationsForActor } from '../services/notification.service';
+} from "@/lib/erp/types";
+import type { Actor } from "../policies/permissions";
+import { listAuditLogs } from "../services/audit.service";
+import { listMessagesForActor } from "../services/messaging.service";
+import { listNotificationsForActor } from "../services/notification.service";
 
 /**
  * Assemblage du DTO transmis au frontend.
@@ -73,9 +73,9 @@ import { listNotificationsForActor } from '../services/notification.service';
  */
 export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
   const db = await getDb();
-  const isOwner = actor.role === 'OWNER';
-  const isCentral = actor.role === 'CENTRAL_MANAGER';
-  const isSeller = actor.role === 'SELLER';
+  const isOwner = actor.role === "OWNER";
+  const isCentral = actor.role === "CENTRAL_MANAGER";
+  const isSeller = actor.role === "SELLER";
   const sellerSiteId = actor.siteId;
 
   const [organization] = await db
@@ -83,7 +83,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     .from(organizations)
     .where(eq(organizations.id, actor.organizationId))
     .limit(1);
-  if (!organization) throw new Error('Organisation introuvable.');
+  if (!organization) throw new Error("Organisation introuvable.");
 
   const siteRows = await db
     .select()
@@ -91,12 +91,20 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     .where(eq(sites.organizationId, actor.organizationId))
     .orderBy(asc(sites.type), asc(sites.code));
 
-  const visibleSiteIds = isSeller ? (sellerSiteId ? [sellerSiteId] : []) : siteRows.map((site) => site.id);
+  const visibleSiteIds = isSeller
+    ? sellerSiteId
+      ? [sellerSiteId]
+      : []
+    : siteRows.map((site) => site.id);
 
   // Les noms d'utilisateurs sont nécessaires aux libellés ; les comptes complets
   // ne sont exposés qu'au propriétaire.
   const userRows = isOwner
-    ? await db.select().from(users).where(eq(users.organizationId, actor.organizationId)).orderBy(asc(users.name))
+    ? await db
+        .select()
+        .from(users)
+        .where(eq(users.organizationId, actor.organizationId))
+        .orderBy(asc(users.name))
     : await db
         .select()
         .from(users)
@@ -104,9 +112,9 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
           and(
             eq(users.organizationId, actor.organizationId),
             isSeller
-              ? sql`(${users.assignedSiteId} = ${sellerSiteId ?? ''} OR ${users.role} IN ('OWNER', 'CENTRAL_MANAGER'))`
-              : sql`true`
-          )
+              ? sql`(${users.assignedSiteId} = ${sellerSiteId ?? ""} OR ${users.role} IN ('OWNER', 'CENTRAL_MANAGER'))`
+              : sql`true`,
+          ),
         )
         .orderBy(asc(users.name));
 
@@ -150,8 +158,8 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     .where(
       and(
         eq(stockBalances.organizationId, actor.organizationId),
-        isSeller ? eq(stockBalances.siteId, sellerSiteId ?? '') : sql`true`
-      )
+        isSeller ? eq(stockBalances.siteId, sellerSiteId ?? "") : sql`true`,
+      ),
     );
 
   const lotRows = await db
@@ -160,8 +168,8 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     .where(
       and(
         eq(inventoryLots.organizationId, actor.organizationId),
-        isSeller ? eq(inventoryLots.siteId, sellerSiteId ?? '') : sql`true`
-      )
+        isSeller ? eq(inventoryLots.siteId, sellerSiteId ?? "") : sql`true`,
+      ),
     )
     .orderBy(desc(inventoryLots.receivedAt));
 
@@ -172,9 +180,9 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       and(
         eq(stockMovements.organizationId, actor.organizationId),
         isSeller
-          ? sql`(${stockMovements.sourceSiteId} = ${sellerSiteId ?? ''} OR ${stockMovements.destinationSiteId} = ${sellerSiteId ?? ''})`
-          : sql`true`
-      )
+          ? sql`(${stockMovements.sourceSiteId} = ${sellerSiteId ?? ""} OR ${stockMovements.destinationSiteId} = ${sellerSiteId ?? ""})`
+          : sql`true`,
+      ),
     )
     .orderBy(desc(stockMovements.createdAt))
     .limit(500);
@@ -189,12 +197,19 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         .orderBy(desc(portReceipts.receivedAt));
   const receiptIds = receiptRows.map((receipt) => receipt.id);
   const receiptLineRows = receiptIds.length
-    ? await db.select().from(portReceiptLines).where(inArray(portReceiptLines.receiptId, receiptIds))
+    ? await db
+        .select()
+        .from(portReceiptLines)
+        .where(inArray(portReceiptLines.receiptId, receiptIds))
     : [];
 
   const supplierRows = isSeller
     ? []
-    : await db.select().from(suppliers).where(eq(suppliers.organizationId, actor.organizationId)).orderBy(asc(suppliers.name));
+    : await db
+        .select()
+        .from(suppliers)
+        .where(eq(suppliers.organizationId, actor.organizationId))
+        .orderBy(asc(suppliers.name));
 
   // ─── Points journaliers et anomalies ───────────────────────────────────────
   const countRows = isSeller
@@ -207,7 +222,10 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         .limit(200);
   const countIds = countRows.map((count) => count.id);
   const countLineRows = countIds.length
-    ? await db.select().from(stockCountLines).where(inArray(stockCountLines.countId, countIds))
+    ? await db
+        .select()
+        .from(stockCountLines)
+        .where(inArray(stockCountLines.countId, countIds))
     : [];
 
   const anomalyRows = isSeller
@@ -222,7 +240,9 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
   // ─── Réapprovisionnements ─────────────────────────────────────────────────
   const alertConditions = [
     eq(replenishmentAlerts.organizationId, actor.organizationId),
-    ...(isSeller && sellerSiteId ? [eq(replenishmentAlerts.siteId, sellerSiteId)] : []),
+    ...(isSeller && sellerSiteId
+      ? [eq(replenishmentAlerts.siteId, sellerSiteId)]
+      : []),
   ];
   const alertRows = await db
     .select()
@@ -237,8 +257,10 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     .where(
       and(
         eq(replenishmentRequests.organizationId, actor.organizationId),
-        isSeller && sellerSiteId ? eq(replenishmentRequests.targetSiteId, sellerSiteId) : sql`true`
-      )
+        isSeller && sellerSiteId
+          ? eq(replenishmentRequests.targetSiteId, sellerSiteId)
+          : sql`true`,
+      ),
     )
     .orderBy(desc(replenishmentRequests.createdAt))
     .limit(200);
@@ -258,14 +280,19 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     .where(
       and(
         eq(stockTransfers.organizationId, actor.organizationId),
-        isSeller && sellerSiteId ? eq(stockTransfers.destinationSiteId, sellerSiteId) : sql`true`
-      )
+        isSeller && sellerSiteId
+          ? eq(stockTransfers.destinationSiteId, sellerSiteId)
+          : sql`true`,
+      ),
     )
     .orderBy(desc(stockTransfers.createdAt))
     .limit(200);
   const transferIds = transferRows.map((transfer) => transfer.id);
   const transferLineRows = transferIds.length
-    ? await db.select().from(stockTransferLines).where(inArray(stockTransferLines.transferId, transferIds))
+    ? await db
+        .select()
+        .from(stockTransferLines)
+        .where(inArray(stockTransferLines.transferId, transferIds))
     : [];
   const transferEventRows = transferIds.length
     ? await db
@@ -283,7 +310,10 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     .orderBy(desc(promotions.createdAt));
   const promotionIds = promotionRows.map((promotion) => promotion.id);
   const promotionTargetRows = promotionIds.length
-    ? await db.select().from(promotionTargets).where(inArray(promotionTargets.promotionId, promotionIds))
+    ? await db
+        .select()
+        .from(promotionTargets)
+        .where(inArray(promotionTargets.promotionId, promotionIds))
     : [];
   const promotionQuotaRows = promotionIds.length
     ? await db
@@ -300,24 +330,43 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     ...(isSeller && sellerSiteId ? [eq(sales.siteId, sellerSiteId)] : []),
   ];
   const saleRows = canSeeSales
-    ? await db.select().from(sales).where(and(...saleConditions)).orderBy(desc(sales.createdAt)).limit(500)
+    ? await db
+        .select()
+        .from(sales)
+        .where(and(...saleConditions))
+        .orderBy(desc(sales.createdAt))
+        .limit(500)
     : [];
   const saleIds = saleRows.map((sale) => sale.id);
   const saleLineRows = saleIds.length
-    ? await db.select().from(saleLines).where(inArray(saleLines.saleId, saleIds))
+    ? await db
+        .select()
+        .from(saleLines)
+        .where(inArray(saleLines.saleId, saleIds))
     : [];
   const saleLineIds = saleLineRows.map((line) => line.id);
   const allocationRows = saleLineIds.length
-    ? await db.select().from(saleAllocations).where(inArray(saleAllocations.saleLineId, saleLineIds))
+    ? await db
+        .select()
+        .from(saleAllocations)
+        .where(inArray(saleAllocations.saleLineId, saleLineIds))
     : [];
 
   const cashConditions = [
     eq(cashSessions.organizationId, actor.organizationId),
-    ...(isSeller && sellerSiteId ? [eq(cashSessions.siteId, sellerSiteId)] : []),
+    ...(isSeller && sellerSiteId
+      ? [eq(cashSessions.siteId, sellerSiteId)]
+      : []),
   ];
-  const cashSessionRows = isOwner || isSeller
-    ? await db.select().from(cashSessions).where(and(...cashConditions)).orderBy(desc(cashSessions.openedAt)).limit(200)
-    : [];
+  const cashSessionRows =
+    isOwner || isSeller
+      ? await db
+          .select()
+          .from(cashSessions)
+          .where(and(...cashConditions))
+          .orderBy(desc(cashSessions.openedAt))
+          .limit(200)
+      : [];
   const cashSessionIds = cashSessionRows.map((session) => session.id);
   const cashMovementRows = cashSessionIds.length
     ? await db
@@ -345,13 +394,18 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     : [];
   const expenseIds = expenseRows.map((expense) => expense.id);
   const expenseAllocationRows = expenseIds.length
-    ? await db.select().from(expenseAllocations).where(inArray(expenseAllocations.expenseId, expenseIds))
+    ? await db
+        .select()
+        .from(expenseAllocations)
+        .where(inArray(expenseAllocations.expenseId, expenseIds))
     : [];
   const recurringRows = isOwner
     ? await db
         .select()
         .from(recurringExpenseTemplates)
-        .where(eq(recurringExpenseTemplates.organizationId, actor.organizationId))
+        .where(
+          eq(recurringExpenseTemplates.organizationId, actor.organizationId),
+        )
         .orderBy(asc(recurringExpenseTemplates.nextDueDate))
     : [];
 
@@ -359,7 +413,9 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
   const [messages, notifications, audit] = await Promise.all([
     listMessagesForActor(actor),
     listNotificationsForActor(actor),
-    isOwner ? listAuditLogs(actor.organizationId, 200) : Promise.resolve<AuditLog[]>([]),
+    isOwner
+      ? listAuditLogs(actor.organizationId, 200)
+      : Promise.resolve<AuditLog[]>([]),
   ]);
 
   const userNameById = new Map(userRows.map((user) => [user.id, user.name]));
@@ -380,13 +436,13 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     lotCode: lot.lotCode,
     productId: lot.productId,
     siteId: lot.siteId,
-    receiptId: lot.receiptId ?? '',
+    receiptId: lot.receiptId ?? "",
     receivedAt: lot.receivedAt.toISOString(),
     expiryDate: lot.expiryDate ? lot.expiryDate.toISOString() : null,
     unit: lot.unit,
     receivedQty: lot.receivedQty,
     availableQty: lot.availableQty,
-    unitCostFcfa: lot.unitCost,
+    unitCostFcfa: isOwner ? lot.unitCost : null,
     status: lot.status,
   }));
 
@@ -398,7 +454,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     receivedAt: receipt.receivedAt.toISOString(),
     siteId: receipt.siteId,
     notes: receipt.notes,
-    createdBy: receipt.createdBy ?? '',
+    createdBy: receipt.createdBy ?? "",
     createdAt: receipt.createdAt.toISOString(),
     lines: receiptLineRows
       .filter((line) => line.receiptId === receipt.id)
@@ -413,8 +469,8 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         actualQty: line.actualQty,
         discrepancyQty: line.discrepancyQty,
         measuredWeightGrams: line.measuredWeightGrams,
-        unitCostFcfa: line.unitCost,
-        lotId: line.lotId ?? '',
+        unitCostFcfa: isOwner ? line.unitCost : null,
+        lotId: line.lotId ?? "",
         expiryDate: line.expiryDate ? line.expiryDate.toISOString() : null,
       })),
   }));
@@ -423,7 +479,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     id: count.id,
     siteId: count.siteId,
     countedAt: count.countedAt.toISOString(),
-    createdBy: count.createdBy ?? '',
+    createdBy: count.createdBy ?? "",
     status: count.status,
     lines: countLineRows
       .filter((line) => line.countId === count.id)
@@ -450,7 +506,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     explanation: anomaly.explanation,
     status: anomaly.status,
     resolutionNote: anomaly.resolutionNote,
-    createdBy: anomaly.createdBy ?? '',
+    createdBy: anomaly.createdBy ?? "",
     createdAt: anomaly.createdAt.toISOString(),
     resolvedBy: anomaly.resolvedBy,
     resolvedAt: anomaly.resolvedAt ? anomaly.resolvedAt.toISOString() : null,
@@ -473,14 +529,18 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     proposedAt: request.proposedAt.toISOString(),
     decidedBy: request.decidedBy,
     decidedAt: request.decidedAt ? request.decidedAt.toISOString() : null,
-    transferId: transferRows.find((transfer) => transfer.replenishmentRequestId === request.id)?.id ?? null,
+    transferId:
+      transferRows.find(
+        (transfer) => transfer.replenishmentRequestId === request.id,
+      )?.id ?? null,
     events: requestEventRows
       .filter((event) => event.requestId === request.id)
       .map((event) => ({
         id: event.id,
         timestamp: event.createdAt.toISOString(),
-        actorId: event.actorId ?? '',
-        actorName: event.actorName || userNameById.get(event.actorId ?? '') || 'Système',
+        actorId: event.actorId ?? "",
+        actorName:
+          event.actorName || userNameById.get(event.actorId ?? "") || "Système",
         action: event.action,
         note: event.note,
         fromStatus: event.fromStatus,
@@ -507,10 +567,12 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         lotId: line.lotId,
         lotCode: line.lotCode,
         qty: line.dispatchedQty,
-        unitCostFcfa: line.unitCost,
+        unitCostFcfa: isOwner ? line.unitCost : null,
       })),
     dispatchedBy: transfer.dispatchedBy,
-    dispatchedAt: transfer.dispatchedAt ? transfer.dispatchedAt.toISOString() : null,
+    dispatchedAt: transfer.dispatchedAt
+      ? transfer.dispatchedAt.toISOString()
+      : null,
     receivedBy: transfer.receivedBy,
     receivedAt: transfer.receivedAt ? transfer.receivedAt.toISOString() : null,
     receiptNote: transfer.receiptNote,
@@ -520,23 +582,35 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
   const visiblePromotions = isSeller
     ? promotionRows.filter((promotion) =>
         promotionTargetRows.some(
-          (target) => target.promotionId === promotion.id && target.kind === 'SITE' && target.siteId === sellerSiteId
-        )
+          (target) =>
+            target.promotionId === promotion.id &&
+            target.kind === "SITE" &&
+            target.siteId === sellerSiteId,
+        ),
       )
     : promotionRows;
 
   const mappedPromotions: Promotion[] = visiblePromotions.map((promotion) => {
-    const targets = promotionTargetRows.filter((target) => target.promotionId === promotion.id);
+    const targets = promotionTargetRows.filter(
+      (target) => target.promotionId === promotion.id,
+    );
     return {
       id: promotion.id,
       name: promotion.name,
       description: promotion.description,
       discountType: promotion.discountType,
       discountValue: promotion.discountValue,
-      targetScope: promotion.targetScope === 'CATEGORY' ? 'CATEGORY' : 'PRODUCTS',
-      targetProductIds: targets.filter((target) => target.kind === 'PRODUCT').map((target) => target.productId ?? ''),
-      targetCategoryId: targets.find((target) => target.kind === 'CATEGORY')?.categoryId ?? null,
-      targetSiteIds: targets.filter((target) => target.kind === 'SITE').map((target) => target.siteId ?? ''),
+      targetScope:
+        promotion.targetScope === "CATEGORY" ? "CATEGORY" : "PRODUCTS",
+      targetProductIds: targets
+        .filter((target) => target.kind === "PRODUCT")
+        .map((target) => target.productId ?? ""),
+      targetCategoryId:
+        targets.find((target) => target.kind === "CATEGORY")?.categoryId ??
+        null,
+      targetSiteIds: targets
+        .filter((target) => target.kind === "SITE")
+        .map((target) => target.siteId ?? ""),
       startsAt: promotion.startsAt.toISOString(),
       endsAt: promotion.endsAt ? promotion.endsAt.toISOString() : null,
       includeFutureRestocks: promotion.includeFutureRestocks,
@@ -552,7 +626,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
           consumedQuota: quota.consumedQuota,
           remainingQuota: quota.remainingQuota,
         })),
-      createdBy: promotion.createdBy ?? '',
+      createdBy: promotion.createdBy ?? "",
       createdAt: promotion.createdAt.toISOString(),
     };
   });
@@ -569,7 +643,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       subtotalNormalFcfa: sale.subtotalNormal,
       discountTotalFcfa: sale.discountTotal,
       netTotalFcfa: sale.netTotal,
-      totalCogsFcfa: sale.totalCogs,
+      totalCogsFcfa: isOwner ? sale.totalCogs : null,
       status: sale.status,
       refundReason: sale.refundReason,
       refundedAt: sale.refundedAt ? sale.refundedAt.toISOString() : null,
@@ -589,14 +663,14 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         lineTotalNormalFcfa: line.lineTotalNormal,
         lineDiscountTotalFcfa: line.lineDiscountTotal,
         lineTotalFcfa: line.lineTotal,
-        cogsFcfa: line.cogs,
+        cogsFcfa: isOwner ? line.cogs : null,
         lotAllocations: allocationRows
           .filter((allocation) => allocation.saleLineId === line.id)
           .map((allocation) => ({
             lotId: allocation.lotId,
             lotCode: allocation.lotCode,
             qty: allocation.qty,
-            unitCostFcfa: allocation.unitCost,
+            unitCostFcfa: isOwner ? allocation.unitCost : null,
           })),
       })),
     };
@@ -625,7 +699,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         amountFcfa: movement.amount,
         reference: movement.reference,
         note: movement.note,
-        createdBy: movement.createdBy ?? '',
+        createdBy: movement.createdBy ?? "",
         createdAt: movement.createdAt.toISOString(),
       })),
   }));
@@ -650,27 +724,32 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         percentage: allocation.percentage,
       })),
     recurringTemplateId: expense.recurringTemplateId,
-    createdBy: expense.createdBy ?? '',
+    createdBy: expense.createdBy ?? "",
     createdAt: expense.createdAt.toISOString(),
   }));
 
-  const mappedRecurring: RecurringExpenseTemplate[] = recurringRows.map((template) => ({
-    id: template.id,
-    title: template.title,
-    categoryId: template.categoryId,
-    siteScope: template.siteScope,
-    plannedAmountFcfa: template.plannedAmount,
-    recurrence: template.recurrence as RecurringExpenseTemplate['recurrence'],
-    nextDueDate: template.nextDueDate.toISOString(),
-    lastPaidDate: template.lastPaidDate ? template.lastPaidDate.toISOString() : null,
-    // Un cycle déjà réglé dont l'échéance est atteinte redevient exigible :
-    // le statut affiché ne ment jamais sur ce qui reste à payer.
-    status:
-      template.status === 'PAID' && template.nextDueDate.getTime() <= Date.now()
-        ? ('DUE' as RecurringExpenseTemplate['status'])
-        : template.status,
-    allocationMethod: template.allocationMethod as AllocationMethod,
-  }));
+  const mappedRecurring: RecurringExpenseTemplate[] = recurringRows.map(
+    (template) => ({
+      id: template.id,
+      title: template.title,
+      categoryId: template.categoryId,
+      siteScope: template.siteScope,
+      plannedAmountFcfa: template.plannedAmount,
+      recurrence: template.recurrence as RecurringExpenseTemplate["recurrence"],
+      nextDueDate: template.nextDueDate.toISOString(),
+      lastPaidDate: template.lastPaidDate
+        ? template.lastPaidDate.toISOString()
+        : null,
+      // Un cycle déjà réglé dont l'échéance est atteinte redevient exigible :
+      // le statut affiché ne ment jamais sur ce qui reste à payer.
+      status:
+        template.status === "PAID" &&
+        template.nextDueDate.getTime() <= Date.now()
+          ? ("DUE" as RecurringExpenseTemplate["status"])
+          : template.status,
+      allocationMethod: template.allocationMethod as AllocationMethod,
+    }),
+  );
 
   return {
     version: 1,
@@ -679,7 +758,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       name: organization.name,
       country: organization.country,
       city: organization.city,
-      currency: 'FCFA',
+      currency: "FCFA",
       legalName: organization.legalName,
       taxId: organization.taxId,
       tradeRegister: organization.tradeRegister,
@@ -689,11 +768,16 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       receiptFooter: organization.receiptFooter,
     },
     sites: siteRows
-      .filter((site) => !isSeller || site.id === sellerSiteId || site.type === 'CENTRAL_WAREHOUSE')
+      .filter(
+        (site) =>
+          !isSeller ||
+          site.id === sellerSiteId ||
+          site.type === "CENTRAL_WAREHOUSE",
+      )
       .map((site) => ({
         id: site.id,
         organizationId: site.organizationId,
-        code: site.code as Site['code'],
+        code: site.code as Site["code"],
         name: site.name,
         type: site.type,
         location: site.location,
@@ -707,7 +791,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       description: category.description,
       displayOrder: category.displayOrder,
       isActive: category.isActive,
-      createdBy: category.createdBy ?? '',
+      createdBy: category.createdBy ?? "",
       createdAt: category.createdAt.toISOString(),
     })),
     products: productRows.map((product) => ({
@@ -728,8 +812,10 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       productId: version.productId,
       piecesPerCarton: version.piecesPerCarton,
       effectiveFrom: version.effectiveFrom.toISOString(),
-      effectiveTo: version.effectiveTo ? version.effectiveTo.toISOString() : null,
-      createdBy: version.createdBy ?? '',
+      effectiveTo: version.effectiveTo
+        ? version.effectiveTo.toISOString()
+        : null,
+      createdBy: version.createdBy ?? "",
       createdAt: version.createdAt.toISOString(),
     })),
     priceVersions: priceRows.map((version) => ({
@@ -739,8 +825,10 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       priceAmountFcfa: version.priceAmount,
       reason: version.reason,
       effectiveFrom: version.effectiveFrom.toISOString(),
-      effectiveTo: version.effectiveTo ? version.effectiveTo.toISOString() : null,
-      createdBy: version.createdBy ?? '',
+      effectiveTo: version.effectiveTo
+        ? version.effectiveTo.toISOString()
+        : null,
+      createdBy: version.createdBy ?? "",
       createdAt: version.createdAt.toISOString(),
     })),
     thresholds: thresholdRows.map((threshold) => ({
@@ -748,7 +836,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       productId: threshold.productId,
       siteId: threshold.siteId,
       minQty: threshold.minQty,
-      updatedBy: threshold.updatedBy ?? '',
+      updatedBy: threshold.updatedBy ?? "",
       updatedAt: threshold.updatedAt.toISOString(),
     })),
     suppliers: supplierRows.map((supplier) => ({
@@ -765,8 +853,12 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       availableQty: balance.availableQty,
       inTransitQty: balance.inTransitQty,
       reservedQty: balance.reservedQty,
-      lastCountAt: balance.lastCountAt ? balance.lastCountAt.toISOString() : null,
-      lastReceiptAt: balance.lastReceiptAt ? balance.lastReceiptAt.toISOString() : null,
+      lastCountAt: balance.lastCountAt
+        ? balance.lastCountAt.toISOString()
+        : null,
+      lastReceiptAt: balance.lastReceiptAt
+        ? balance.lastReceiptAt.toISOString()
+        : null,
       lastOutAt: balance.lastOutAt ? balance.lastOutAt.toISOString() : null,
     })),
     movements: movementRows.map((movement) => ({
@@ -780,7 +872,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       type: movement.type,
       businessRef: movement.businessRef,
       note: movement.note,
-      createdBy: movement.createdBy ?? '',
+      createdBy: movement.createdBy ?? "",
       createdAt: movement.createdAt.toISOString(),
     })),
     stockCounts: mappedCounts,
@@ -790,13 +882,13 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       siteId: alert.siteId,
       productId: alert.productId,
       triggerType: alert.triggerType,
-      urgency: alert.urgency === 'URGENT' ? 'URGENT' : 'NORMAL',
+      urgency: alert.urgency === "URGENT" ? "URGENT" : "NORMAL",
       indicatedQty: alert.indicatedQty,
       currentQtySnapshot: alert.currentQtySnapshot,
       thresholdSnapshot: alert.thresholdSnapshot,
       note: alert.note,
       status: alert.status,
-      createdBy: alert.createdBy ?? '',
+      createdBy: alert.createdBy ?? "",
       createdAt: alert.createdAt.toISOString(),
     })),
     replenishmentRequests: mappedRequests,
@@ -813,7 +905,9 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     recurringExpenses: mappedRecurring,
     expenses: mappedExpenses,
     messages: messages.map<Message>((message) => ({ ...message })),
-    notifications: notifications.map<AppNotification>((notification) => ({ ...notification })),
+    notifications: notifications.map<AppNotification>((notification) => ({
+      ...notification,
+    })),
     auditLogs: audit,
     idempotencyKeys: [],
   };

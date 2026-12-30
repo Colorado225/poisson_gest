@@ -583,8 +583,8 @@ export function OwnerCashAndSalesView() {
                   s.subtotalNormalFcfa,
                   s.discountTotalFcfa,
                   s.netTotalFcfa,
-                  s.totalCogsFcfa,
-                  s.netTotalFcfa - s.totalCogsFcfa,
+                  s.totalCogsFcfa ?? 0,
+                  s.netTotalFcfa - (s.totalCogsFcfa ?? 0),
                   s.status,
                 ])
               )
@@ -703,7 +703,7 @@ export function OwnerCashAndSalesView() {
                 </div>
                 <div>
                   <div className="text-[10px] font-sans text-slate-500">Marge</div>
-                  <div className="font-bold text-teal-700 dark:text-teal-300">{formatFcfa(sale.netTotalFcfa - sale.totalCogsFcfa)}</div>
+                  <div className="font-bold text-teal-700 dark:text-teal-300">{formatFcfa(sale.netTotalFcfa - (sale.totalCogsFcfa ?? 0))}</div>
                 </div>
                 <div>
                   <div className="text-[10px] font-sans text-slate-500">Paiement</div>
@@ -759,7 +759,7 @@ export function OwnerCashAndSalesView() {
                     {sale.discountTotalFcfa > 0 ? `-${formatFcfa(sale.discountTotalFcfa)}` : '—'}
                   </td>
                   <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900 dark:text-slate-100">{formatFcfa(sale.netTotalFcfa)}</td>
-                  <td className="py-3 px-4 text-right font-mono-num text-slate-700 dark:text-slate-300">{formatFcfa(sale.netTotalFcfa - sale.totalCogsFcfa)}</td>
+                  <td className="py-3 px-4 text-right font-mono-num text-slate-700 dark:text-slate-300">{formatFcfa(sale.netTotalFcfa - (sale.totalCogsFcfa ?? 0))}</td>
                   <td className="py-3 px-4">
                     <StatusText tone={sale.status === 'COMPLETED' ? 'success' : 'danger'}>
                       {sale.status === 'COMPLETED' ? 'Validée' : 'Remboursée'}
@@ -805,7 +805,7 @@ export function OwnerCashAndSalesView() {
           </div>
         </form>
       </Modal>
-    </div>
+    </div >
   );
 }
 
@@ -825,7 +825,7 @@ export function OwnerReportsView() {
           if (l.productId === prod.id) {
             soldQty += l.qty;
             netRevenue += l.lineTotalFcfa;
-            cogs += l.cogsFcfa;
+            cogs += l.cogsFcfa ?? 0;
             discount += l.lineDiscountTotalFcfa;
           }
         }
@@ -853,7 +853,7 @@ export function OwnerReportsView() {
     return shops.map((shop) => {
       const shopSales = completed.filter((s) => s.siteId === shop.id);
       const netRevenue = shopSales.reduce((s, x) => s + x.netTotalFcfa, 0);
-      const cogs = shopSales.reduce((s, x) => s + x.totalCogsFcfa, 0);
+      const cogs = shopSales.reduce((s, x) => s + (x.totalCogsFcfa ?? 0), 0);
       const grossMargin = netRevenue - cogs;
       const allocatedExpenses = state.expenses
         .filter((e) => e.status === 'VALIDATED')
@@ -1169,36 +1169,36 @@ export function OwnerReportsView() {
             </div>
             {/* Desktop table */}
             <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900/40 text-slate-500">
-                  <th className="py-3 px-4 font-semibold">Campagne</th>
-                  <th className="py-3 px-4 font-semibold">Boutiques</th>
-                  <th className="py-3 px-4 font-semibold text-right">Lignes vendues</th>
-                  <th className="py-3 px-4 font-semibold text-right">CA promo net</th>
-                  <th className="py-3 px-4 font-semibold text-right">Remises accordées</th>
-                  <th className="py-3 px-4 font-semibold">Statut</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {promoPerformance.map((pp) => (
-                  <tr key={pp.promo.id}>
-                    <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100">{pp.promo.name}</td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{pp.sitesLabel}</td>
-                    <td className="py-3 px-4 text-right font-mono-num">{pp.ordersLines}</td>
-                    <td className="py-3 px-4 text-right font-mono-num font-bold">{formatFcfa(pp.promoRevenue)}</td>
-                    <td className="py-3 px-4 text-right font-mono-num text-teal-700 dark:text-teal-300">
-                      -{formatFcfa(pp.promoDiscount)}
-                    </td>
-                    <td className="py-3 px-4">
-                      <StatusText tone={pp.promo.status === 'ACTIVE' ? 'success' : pp.promo.status === 'EXHAUSTED' ? 'warning' : 'neutral'}>
-                        {pp.promo.status === 'ACTIVE' ? 'Active' : pp.promo.status === 'EXHAUSTED' ? 'Épuisée' : 'Terminée'}
-                      </StatusText>
-                    </td>
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900/40 text-slate-500">
+                    <th className="py-3 px-4 font-semibold">Campagne</th>
+                    <th className="py-3 px-4 font-semibold">Boutiques</th>
+                    <th className="py-3 px-4 font-semibold text-right">Lignes vendues</th>
+                    <th className="py-3 px-4 font-semibold text-right">CA promo net</th>
+                    <th className="py-3 px-4 font-semibold text-right">Remises accordées</th>
+                    <th className="py-3 px-4 font-semibold">Statut</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {promoPerformance.map((pp) => (
+                    <tr key={pp.promo.id}>
+                      <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100">{pp.promo.name}</td>
+                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{pp.sitesLabel}</td>
+                      <td className="py-3 px-4 text-right font-mono-num">{pp.ordersLines}</td>
+                      <td className="py-3 px-4 text-right font-mono-num font-bold">{formatFcfa(pp.promoRevenue)}</td>
+                      <td className="py-3 px-4 text-right font-mono-num text-teal-700 dark:text-teal-300">
+                        -{formatFcfa(pp.promoDiscount)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <StatusText tone={pp.promo.status === 'ACTIVE' ? 'success' : pp.promo.status === 'EXHAUSTED' ? 'warning' : 'neutral'}>
+                          {pp.promo.status === 'ACTIVE' ? 'Active' : pp.promo.status === 'EXHAUSTED' ? 'Épuisée' : 'Terminée'}
+                        </StatusText>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </>
         )}

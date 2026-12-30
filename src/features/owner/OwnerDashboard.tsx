@@ -75,7 +75,7 @@ export function OwnerDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => vo
 
   const metrics = useMemo(() => {
     const netRevenue = completedSales.reduce((s, x) => s + x.netTotalFcfa, 0);
-    const totalCogs = completedSales.reduce((s, x) => s + x.totalCogsFcfa, 0);
+    const totalCogs = completedSales.reduce((s, x) => s + (x.totalCogsFcfa ?? 0), 0);
     const grossMargin = netRevenue - totalCogs;
     const todayRevenue = state.sales
       .filter(
@@ -153,7 +153,7 @@ export function OwnerDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => vo
           : 0;
       const cogs = daySales
         .filter((s) => siteFilter === 'ALL' || s.siteId === siteFilter)
-        .reduce((sum, s) => sum + s.totalCogsFcfa, 0);
+        .reduce((sum, s) => sum + (s.totalCogsFcfa ?? 0), 0);
       days.push({
         label,
         boutiqueA: revA,
@@ -174,10 +174,10 @@ export function OwnerDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => vo
       .reduce((s, x) => s + x.netTotalFcfa, 0);
     const cogsA = periodSales
       .filter((s) => s.siteId === shopA?.id)
-      .reduce((s, x) => s + x.totalCogsFcfa, 0);
+      .reduce((s, x) => s + (x.totalCogsFcfa ?? 0), 0);
     const cogsB = periodSales
       .filter((s) => s.siteId === shopB?.id)
-      .reduce((s, x) => s + x.totalCogsFcfa, 0);
+      .reduce((s, x) => s + (x.totalCogsFcfa ?? 0), 0);
     return [
       { name: 'Boutique A', ca: revA, marge: revA - cogsA },
       { name: 'Boutique B', ca: revB, marge: revB - cogsB },
@@ -218,9 +218,8 @@ export function OwnerDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => vo
               <button
                 key={opt.key}
                 onClick={() => setPeriod(opt.key as typeof period)}
-                className={`relative flex-1 sm:flex-initial px-3.5 min-h-[38px] rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                  active ? 'text-white' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
+                className={`relative flex-1 sm:flex-initial px-3.5 min-h-[38px] rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${active ? 'text-white' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
               >
                 {active && (
                   <motion.span

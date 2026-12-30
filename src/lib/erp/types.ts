@@ -3,20 +3,20 @@
 // Weights for KG products are ALWAYS stored in integer grams.
 // Currency values are ALWAYS integer FCFA (XOF).
 
-export type Role = 'OWNER' | 'CENTRAL_MANAGER' | 'SELLER';
+export type Role = "OWNER" | "CENTRAL_MANAGER" | "SELLER";
 
-export type SiteType = 'CENTRAL_WAREHOUSE' | 'SHOP';
+export type SiteType = "CENTRAL_WAREHOUSE" | "SHOP";
 
-export type StockUnit = 'PIECE' | 'KG';
+export type StockUnit = "PIECE" | "KG";
 
-export type PaymentMethod = 'CASH' | 'MOBILE_MONEY';
+export type PaymentMethod = "CASH" | "MOBILE_MONEY";
 
 export type Organization = {
   id: string;
   name: string;
   country: string;
   city: string;
-  currency: 'FCFA';
+  currency: "FCFA";
   /** Raison sociale imprimée sur les documents de vente. */
   legalName: string;
   /** Numéro de compte contribuable (NCC). Vide = document non fiscal. */
@@ -33,7 +33,7 @@ export type Organization = {
 export type Site = {
   id: string;
   organizationId: string;
-  code: 'CENTRAL' | 'SHOP_A' | 'SHOP_B';
+  code: "CENTRAL" | "SHOP_A" | "SHOP_B";
   name: string;
   type: SiteType;
   location: string;
@@ -140,7 +140,7 @@ export type PortReceiptLine = {
   actualQty: number; // pieces or grams (ONLY this enters stock!)
   discrepancyQty: number; // actual - theoretical
   measuredWeightGrams: number | null;
-  unitCostFcfa: number; // cost per PIECE or per KG
+  unitCostFcfa: number | null; // cost per PIECE or per KG - only visible to OWNER
   lotId: string;
   expiryDate: string | null;
 };
@@ -156,8 +156,8 @@ export type InventoryLot = {
   unit: StockUnit;
   receivedQty: number; // pieces or grams
   availableQty: number; // pieces or grams
-  unitCostFcfa: number; // per PIECE or per KG
-  status: 'AVAILABLE' | 'DEPLETED' | 'QUARANTINED';
+  unitCostFcfa: number | null; // per PIECE or per KG - only visible to OWNER
+  status: "AVAILABLE" | "DEPLETED" | "QUARANTINED";
 };
 
 export type StockBalance = {
@@ -172,12 +172,12 @@ export type StockBalance = {
 };
 
 export type StockMovementType =
-  | 'PORT_RECEIPT'
-  | 'TRANSFER_DISPATCH'
-  | 'TRANSFER_RECEIPT'
-  | 'SALE'
-  | 'RETURN_ACCEPTED'
-  | 'INVENTORY_ADJUSTMENT_APPROVED';
+  | "PORT_RECEIPT"
+  | "TRANSFER_DISPATCH"
+  | "TRANSFER_RECEIPT"
+  | "SALE"
+  | "RETURN_ACCEPTED"
+  | "INVENTORY_ADJUSTMENT_APPROVED";
 
 export type StockMovement = {
   id: string;
@@ -208,7 +208,7 @@ export type StockCount = {
   siteId: string;
   countedAt: string;
   createdBy: string;
-  status: 'MATCHED' | 'HAS_ANOMALIES';
+  status: "MATCHED" | "HAS_ANOMALIES";
   lines: StockCountLine[];
 };
 
@@ -216,14 +216,14 @@ export type StockAnomaly = {
   id: string;
   siteId: string;
   productId: string;
-  sourceType: 'DAILY_COUNT' | 'TRANSFER_DISCREPANCY' | 'PORT_RECEIPT';
+  sourceType: "DAILY_COUNT" | "TRANSFER_DISCREPANCY" | "PORT_RECEIPT";
   sourceRef: string;
   theoreticalQty: number;
   observedQty: number;
   discrepancyQty: number;
   unit: StockUnit;
   explanation: string;
-  status: 'PENDING_OWNER' | 'APPROVED_ADJUSTMENT' | 'REJECTED';
+  status: "PENDING_OWNER" | "APPROVED_ADJUSTMENT" | "REJECTED";
   resolutionNote: string;
   createdBy: string;
   createdAt: string;
@@ -232,32 +232,32 @@ export type StockAnomaly = {
 };
 
 export type ReplenishmentStatus =
-  | 'ALERT_CREATED'
-  | 'NEED_REVIEW'
-  | 'PROPOSED_BY_CENTRAL'
-  | 'PENDING_OWNER_APPROVAL'
-  | 'APPROVED'
-  | 'REJECTED'
-  | 'PREPARING'
-  | 'DISPATCHED'
-  | 'PARTIALLY_RECEIVED'
-  | 'RECEIVED'
-  | 'COMPLETED'
-  | 'CANCELLED'
-  | 'DISCREPANCY'
-  | 'EXPIRED';
+  | "ALERT_CREATED"
+  | "NEED_REVIEW"
+  | "PROPOSED_BY_CENTRAL"
+  | "PENDING_OWNER_APPROVAL"
+  | "APPROVED"
+  | "REJECTED"
+  | "PREPARING"
+  | "DISPATCHED"
+  | "PARTIALLY_RECEIVED"
+  | "RECEIVED"
+  | "COMPLETED"
+  | "CANCELLED"
+  | "DISCREPANCY"
+  | "EXPIRED";
 
 export type ReplenishmentAlert = {
   id: string;
   siteId: string;
   productId: string;
-  triggerType: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'SELLER_SIGNAL';
-  urgency: 'NORMAL' | 'URGENT';
+  triggerType: "LOW_STOCK" | "OUT_OF_STOCK" | "SELLER_SIGNAL";
+  urgency: "NORMAL" | "URGENT";
   indicatedQty: number | null;
   currentQtySnapshot: number;
   thresholdSnapshot: number;
   note: string;
-  status: 'ACTIVE' | 'CONVERTED' | 'RESOLVED';
+  status: "ACTIVE" | "CONVERTED" | "RESOLVED";
   createdBy: string;
   createdAt: string;
 };
@@ -295,19 +295,19 @@ export type ReplenishmentRequest = {
 };
 
 export type TransferStatus =
-  | 'PREPARING'
-  | 'DISPATCHED'
-  | 'PARTIALLY_RECEIVED'
-  | 'RECEIVED'
-  | 'DISCREPANCY'
-  | 'COMPLETED'
-  | 'CANCELLED';
+  | "PREPARING"
+  | "DISPATCHED"
+  | "PARTIALLY_RECEIVED"
+  | "RECEIVED"
+  | "DISCREPANCY"
+  | "COMPLETED"
+  | "CANCELLED";
 
 export type TransferLotAllocation = {
   lotId: string;
   lotCode: string;
   qty: number;
-  unitCostFcfa: number;
+  unitCostFcfa: number | null; // only visible to OWNER
 };
 
 export type StockTransfer = {
@@ -332,9 +332,14 @@ export type StockTransfer = {
   createdAt: string;
 };
 
-export type DiscountType = 'PERCENTAGE' | 'FIXED_AMOUNT';
+export type DiscountType = "PERCENTAGE" | "FIXED_AMOUNT";
 
-export type PromotionStatus = 'ACTIVE' | 'PAUSED' | 'EXHAUSTED' | 'ENDED' | 'SCHEDULED';
+export type PromotionStatus =
+  | "ACTIVE"
+  | "PAUSED"
+  | "EXHAUSTED"
+  | "ENDED"
+  | "SCHEDULED";
 
 export type PromotionQuotaAllocation = {
   productId: string;
@@ -365,7 +370,7 @@ export type Promotion = {
   description: string;
   discountType: DiscountType;
   discountValue: number; // percentage (1..90) or fixed FCFA amount per unit (PIECE or KG)
-  targetScope: 'PRODUCTS' | 'CATEGORY';
+  targetScope: "PRODUCTS" | "CATEGORY";
   targetProductIds: string[];
   targetCategoryId: string | null;
   targetSiteIds: string[];
@@ -382,7 +387,7 @@ export type SaleLotAllocation = {
   lotId: string;
   lotCode: string;
   qty: number;
-  unitCostFcfa: number;
+  unitCostFcfa: number | null; // only visible to OWNER
 };
 
 export type SaleLine = {
@@ -399,7 +404,7 @@ export type SaleLine = {
   lineTotalNormalFcfa: number;
   lineDiscountTotalFcfa: number;
   lineTotalFcfa: number;
-  cogsFcfa: number; // calculated from exact allocated lot costs
+  cogsFcfa: number | null; // calculated from exact allocated lot costs - only visible to OWNER
   lotAllocations: SaleLotAllocation[];
 };
 
@@ -413,8 +418,8 @@ export type Sale = {
   subtotalNormalFcfa: number;
   discountTotalFcfa: number;
   netTotalFcfa: number;
-  totalCogsFcfa: number;
-  status: 'COMPLETED' | 'REFUNDED';
+  totalCogsFcfa: number | null; // only visible to OWNER
+  status: "COMPLETED" | "REFUNDED";
   refundReason: string | null;
   refundedAt: string | null;
   idempotencyKey: string;
@@ -425,7 +430,12 @@ export type Sale = {
 export type CashMovement = {
   id: string;
   sessionId: string;
-  type: 'OPENING_FLOAT' | 'CASH_SALE' | 'MOBILE_MONEY_SALE' | 'CASH_OUT' | 'REFUND_OUT';
+  type:
+    | "OPENING_FLOAT"
+    | "CASH_SALE"
+    | "MOBILE_MONEY_SALE"
+    | "CASH_OUT"
+    | "REFUND_OUT";
   amountFcfa: number;
   reference: string;
   note: string;
@@ -437,7 +447,7 @@ export type CashSession = {
   id: string;
   siteId: string;
   sellerId: string;
-  status: 'OPEN' | 'CLOSED';
+  status: "OPEN" | "CLOSED";
   openingFloatFcfa: number;
   expectedCashFcfa: number;
   mobileMoneyTotalFcfa: number;
@@ -456,9 +466,14 @@ export type ExpenseCategory = {
   isActive: boolean;
 };
 
-export type ExpenseRecurrence = 'ONE_TIME' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'ANNUAL';
+export type ExpenseRecurrence =
+  | "ONE_TIME"
+  | "WEEKLY"
+  | "MONTHLY"
+  | "QUARTERLY"
+  | "ANNUAL";
 
-export type AllocationMethod = 'DIRECT' | 'EQUAL' | 'REVENUE_SHARE' | 'CUSTOM';
+export type AllocationMethod = "DIRECT" | "EQUAL" | "REVENUE_SHARE" | "CUSTOM";
 
 export type ExpenseAllocation = {
   siteId: string;
@@ -472,10 +487,10 @@ export type RecurringExpenseTemplate = {
   categoryId: string;
   siteScope: string; // siteId or "COMPANY"
   plannedAmountFcfa: number;
-  recurrence: Exclude<ExpenseRecurrence, 'ONE_TIME'>;
+  recurrence: Exclude<ExpenseRecurrence, "ONE_TIME">;
   nextDueDate: string;
   lastPaidDate: string | null;
-  status: 'DUE' | 'UPCOMING' | 'PAID';
+  status: "DUE" | "UPCOMING" | "PAID";
   allocationMethod: AllocationMethod;
 };
 
@@ -489,7 +504,7 @@ export type Expense = {
   paymentMethod: PaymentMethod;
   reference: string;
   notes: string;
-  status: 'VALIDATED' | 'CANCELLED';
+  status: "VALIDATED" | "CANCELLED";
   allocationMethod: AllocationMethod;
   allocations: ExpenseAllocation[];
   recurringTemplateId: string | null;
@@ -500,7 +515,7 @@ export type Expense = {
 export type Message = {
   id: string;
   senderId: string;
-  recipientScope: 'ALL' | 'CENTRAL' | 'SHOP_A' | 'SHOP_B' | string;
+  recipientScope: "ALL" | "CENTRAL" | "SHOP_A" | "SHOP_B" | string;
   subject: string;
   body: string;
   createdAt: string;
@@ -510,22 +525,22 @@ export type Message = {
 export type AppNotification = {
   id: string;
   type:
-    | 'LOW_STOCK'
-    | 'OUT_OF_STOCK'
-    | 'SELLER_SIGNAL'
-    | 'REPLENISHMENT_REQUEST'
-    | 'REPLENISHMENT_APPROVED'
-    | 'REPLENISHMENT_REJECTED'
-    | 'TRANSFER_DISPATCHED'
-    | 'TRANSFER_RECEIVED'
-    | 'TRANSFER_DISCREPANCY'
-    | 'STOCK_ANOMALY'
-    | 'PROMO_ACTIVATED'
-    | 'PROMO_LOW_QUOTA'
-    | 'PROMO_EXHAUSTED'
-    | 'CASH_CLOSED'
-    | 'CASH_DISCREPANCY'
-    | 'EXPENSE_DUE';
+    | "LOW_STOCK"
+    | "OUT_OF_STOCK"
+    | "SELLER_SIGNAL"
+    | "REPLENISHMENT_REQUEST"
+    | "REPLENISHMENT_APPROVED"
+    | "REPLENISHMENT_REJECTED"
+    | "TRANSFER_DISPATCHED"
+    | "TRANSFER_RECEIVED"
+    | "TRANSFER_DISCREPANCY"
+    | "STOCK_ANOMALY"
+    | "PROMO_ACTIVATED"
+    | "PROMO_LOW_QUOTA"
+    | "PROMO_EXHAUSTED"
+    | "CASH_CLOSED"
+    | "CASH_DISCREPANCY"
+    | "EXPENSE_DUE";
   title: string;
   description: string;
   targetRoles: Role[];
