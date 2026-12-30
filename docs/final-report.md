@@ -16,10 +16,10 @@ implémentées et couvertes par des tests automatisés.
 | Indicateur | Résultat |
 |---|---|
 | Compilation TypeScript stricte | 0 erreur (`npm run lint`) |
-| Tests Vitest | 10 fichiers, 55 tests, 100 % verts (`npm test`) |
+| Tests Vitest | 11 fichiers, 61 tests, 100 % verts (`npm test`) |
 | Tables PostgreSQL | 56 (+30 énumérations), 2 migrations versionnées |
-| Services métier | 15 modules + 34 commandes typées |
-| Pages protégées | 25 pages rôle + connexion + compte + messages + notifications |
+| Services métier | 16 modules + 35 commandes typées |
+| Pages protégées | 25 pages rôle + connexion + compte + tickets + messages + notifications |
 | Gardes de rôle | vérifiés (redirections 307 conformes) |
 
 ## 2. Phases MAJ.md — état
@@ -40,7 +40,8 @@ implémentées et couvertes par des tests automatisés.
 | 11. Tableaux de bord KPI | CA, COGS, marge, charges, résultat, valeur de stock, écoulement, couverture, classements séparés | `analytics.service`, `/proprietaire/rapports` |
 | 12. Messagerie et notifications | Conversations par périmètre, notifications métier, lecture par utilisateur | `messaging.service`, `notification.service`, `/messages`, `/notifications` |
 | 13. UI premium | Shell responsive, Motion (`MotionConfig reducedMotion`), primitives, thème clair/sombre, shadcn | `components/layout`, `components/ui` |
-| 14. Tests et documentation | Suites A–H, e2e, 15 documents, rapport de migration | `tests/`, `e2e/`, `docs/` |
+| 14. Documents de vente | Ticket 80 mm et facture simplifiée A4 imprimables, numéro = référence de vente, montants figés, accès par boutique | `ticket.service`, `/tickets/[id]`, tests J |
+| 15. Tests et documentation | Suites A–J, e2e, 15 documents, rapport de migration | `tests/`, `e2e/`, `docs/` |
 
 ## 3. Détail fonctionnel
 
@@ -63,6 +64,14 @@ l'échéance »** avec montant réellement payé et moyen de paiement, comptabil
 immédiate, ventilation, avancement automatique de l'échéance et protection
 contre le double règlement.
 
+### Ticket de caisse et facture simplifiée (nouveau)
+`/tickets/[id]` rend un document hors coquille applicative : ticket 80 mm par
+défaut, **facture A4** avec `?format=a4`, feuille de style d'impression dédiée
+(`@page`), en-tête établissement, lignes avec remises de promotion, totaux
+contrôlés, moyen de paiement, vendeur et mention « Vente remboursée » le cas
+échéant. Accessible depuis « Imprimer le ticket » au POS, l'historique des
+ventes du vendeur et le journal des ventes du propriétaire.
+
 ### Transverse
 Messagerie interne, notifications, **espace « Mon compte »** (identité, sessions
 actives, changement de mot de passe avec fermeture de toutes les sessions),
@@ -75,25 +84,31 @@ analyses, audit).
 - **Base** : migrations appliquées sur base vide, seed complet, 56 tables.
 - **Pages** : `/connexion` 200 ; les 25 pages rôle répondent 200 avec session ;
   `/` redirige selon le rôle ; accès interdit → 307 vers l'espace légitime.
-- **Tests** : 49 tests Vitest verts, dont immuabilité par triggers et idempotence.
+- **Tickets** : `/tickets/[id]` 200 (propriétaire et vendeur de la boutique),
+  404 pour l'entrepôt et pour une vente d'une autre boutique ; `?format=a4` 200.
+- **Tests** : 61 tests Vitest verts, dont immuabilité par triggers, idempotence,
+  cloisonnement des tickets et prévision/paiement des charges.
 - **Sécurité** : cookies httpOnly, sessions révocables, rate limit, aucun mot de
   passe en clair, aucune route d'inscription propriétaire.
 
 ## 5. Limites restantes (assumées)
 
 1. **Playwright non exécuté ici** : aucun navigateur n'est installé dans
-   l'environnement (téléchargement indisponible). Les 9 scénarios sont écrits et
+   l'environnement (téléchargement indisponible). Les 11 scénarios sont écrits et
    listés ; les parcours ont été validés par requêtes HTTP authentifiées.
 2. **Pas d'envoi d'e-mail/SMS** : les mots de passe temporaires sont affichés au
    propriétaire, qui les transmet hors application. Intégration fournisseur à prévoir.
-3. **Pas de pièces jointes** dans la messagerie (texte uniquement) ni d'impression
-   thermique native (le ticket est affiché et exportable).
+3. **Pas de pièces jointes** dans la messagerie (texte uniquement). L'impression
+   du ticket passe par la boîte de dialogue du navigateur (80 mm ou A4) : pas
+   d'impression thermique directe (ESC/POS) ni d'envoi numérique du ticket.
 4. **PGlite = développement/tests** : le moteur embarqué ne doit jamais servir la
    production (mono-processus, stockage local).
 5. **Mots de passe historiques** non migrés : chaque utilisateur reçoit un mot de
    passe temporaire (les hachages n'existaient pas côté serveur).
-6. **Pas de facturation fiscale** (mentions légales ivoiriennes, numérotation
-   normalisée) : hors périmètre de `MAJ.md`, à traiter dans une itération dédiée.
+6. **Facturation fiscale normalisée** (mentions légales ivoiriennes, NCC/RCCM,
+   TVA, numérotation certifiée) : le document actuel est un **ticket / facture
+   simplifiée** non fiscal, dont le numéro est la référence de vente. Une
+   intégration e-facture (DGI) reste une itération dédiée.
 7. **Rotation du secret** `AUTH_SECRET` = déconnexion de tous les utilisateurs.
 8. **Exports volumineux** : les CSV sont générés côté client à partir de
    l'instantané chargé ; au-delà de plusieurs dizaines de milliers de lignes, une
@@ -108,4 +123,7 @@ analyses, audit).
 3. Mettre en place la supervision (erreurs 5xx, `COMMAND_FAILED`, échecs de
    connexion) et un tableau de bord d'exploitation.
 4. Planifier l'exercice de restauration trimestriel et mesurer le RTO réel.
+5. Ajouter les mentions fiscales (NCC, RCCM, TVA) et l'impression thermique
+   ESC/POS pour les boutiques équipées, en conservant la référence de vente
+   comme numéro de pièce.
 5. Étendre le module fiscal (factures normalisées) si l'entreprise en a besoin.

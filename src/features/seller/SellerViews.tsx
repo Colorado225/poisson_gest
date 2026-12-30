@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -498,10 +499,15 @@ export function SellerPosView() {
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
-              <button onClick={() => window.print()} className="erp-btn-secondary w-full">
+              <Link
+                href={`/tickets/${receiptSale.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="erp-btn-secondary w-full"
+              >
                 <Printer className="w-4 h-4" />
-                Imprimer
-              </button>
+                Imprimer le ticket
+              </Link>
               <button onClick={() => setReceiptSale(null)} className="erp-btn-primary w-full">
                 Nouvelle vente
               </button>
@@ -552,7 +558,7 @@ export function SellerPosView() {
                       {formatFcfa(s.netTotalFcfa)}
                     </div>
                     <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-400">
-                      Voir reçu
+                      Voir reçu · Ticket
                     </div>
                   </div>
                 </motion.button>
@@ -592,13 +598,22 @@ export function SellerPosView() {
                           {s.status === 'COMPLETED' ? 'Validée' : 'Remboursée'}
                         </StatusText>
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
                         <button
                           onClick={() => setReceiptSale(s)}
                           className="text-sky-700 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
                         >
                           Voir reçu
                         </button>
+                        <span className="text-slate-300 dark:text-slate-600 px-1.5">·</span>
+                        <Link
+                          href={`/tickets/${s.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-slate-600 dark:text-slate-300 font-semibold hover:underline"
+                        >
+                          Ticket
+                        </Link>
                       </td>
                     </tr>
                   ))}

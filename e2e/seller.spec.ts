@@ -24,6 +24,17 @@ test.describe('Espace vendeur', () => {
     }
   });
 
+  test('le ticket de caisse est imprimable depuis l’historique', async ({ page }) => {
+    await page.goto('/boutique/vente');
+    const ticketLink = page.getByRole('link', { name: 'Ticket' }).first();
+    await expect(ticketLink).toBeVisible();
+    await ticketLink.click();
+    const ticketPage = await page.context().waitForEvent('page');
+    await expect(ticketPage.getByText(/Ticket de caisse|Facture simplifiée/)).toBeVisible();
+    await expect(ticketPage.getByRole('button', { name: 'Imprimer' })).toBeVisible();
+    await ticketPage.close();
+  });
+
   test('la caisse du jour est accessible', async ({ page }) => {
     await page.goto('/boutique/caisse');
     await expect(page.getByText(/caisse/i).first()).toBeVisible();

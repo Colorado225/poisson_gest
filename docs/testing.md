@@ -15,10 +15,11 @@ jeu de démonstration chargé pour chaque fichier).
 | **F — Finances** | `tests/f-analytics.test.ts` | CA = somme des lignes, transferts hors CA, résultat opérationnel, séparation KG/PIECE, impact d'une vente. |
 | **G — Journal et idempotence** | `tests/g-journal.test.ts` | Mouvements immuables (triggers), audit inaltérable, unicité de clé d'idempotence, journalisation des décisions. |
 | **I — Charges récurrentes** | `tests/i-recurring-expenses.test.ts` | Prévision non comptée avant règlement, dépense validée + ventilation, audit, double règlement refusé (y compris via le formulaire), refus non-propriétaire, cycle suivant exigible, montant nul refusé. |
+| **J — Tickets de caisse** | `tests/j-tickets.test.ts` | Ticket du vendeur depuis sa boutique, montants figés et cohérents, refus d'une autre boutique, propriétaire autorisé et entrepôt refusé, identifiant inconnu, tarif modifié sans effet, vente remboursée encore imprimable. |
 | **H — Commandes et périmètre** | `tests/h-commands.test.ts` | Exécution via `runCommand`, commande inconnue refusée, permissions côté serveur, instantané filtré par établissement. |
 | **Format / argent** | `tests/format-money.test.ts` | FCFA entiers, grammes, lignes PIECE/KG, plafonnement des remises, COGS, divisions par zéro. |
 
-**Total : 55 tests**, tous verts (`npm test`).
+**Total : 61 tests**, tous verts (`npm test`).
 
 ## 2. Couverture des exigences MAJ.md (A → G)
 
@@ -63,6 +64,7 @@ npm run lint   # tsc --noEmit : 0 erreur
 | `/proprietaire/approvisionnements` | demandes en attente, boutons approuver/refuser |
 | `/boutique/vente` | POS, panier, encaissement (caisse ouverte) |
 | `/compte` | identité, sessions actives, changement de mot de passe |
+| `/tickets/[id]` | ticket 80 mm / facture A4, `?format=a4` pour le format facture |
 | `/messages` | conversations filtrées par rôle |
 | `/notifications` | alertes de stock, écarts, approbations |
 

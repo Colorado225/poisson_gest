@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Download, Plus, RotateCcw, ShieldCheck, Undo2, Upload, UserPlus } from 'lucide-react';
 import { useErp } from '../../lib/erp/store';
 import { formatDateShort, formatDateTime, formatFcfa, formatNumberFr, formatQty, formatRoleLabel } from '../../lib/erp/format';
@@ -708,15 +709,24 @@ export function OwnerCashAndSalesView() {
                   <div className="font-sans font-semibold text-slate-700 dark:text-slate-300">{sale.paymentMethod === 'CASH' ? 'Espèces' : 'MM'}</div>
                 </div>
               </div>
-              {sale.status === 'COMPLETED' && (
-                <button
-                  onClick={() => setRefundId(sale.id)}
-                  className="erp-btn-danger w-full !py-2 !text-xs"
+              <div className="grid grid-cols-2 gap-2">
+                <Link
+                  href={`/tickets/${sale.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="erp-btn-secondary w-full !py-2 !text-xs"
                 >
-                  <Undo2 className="w-3.5 h-3.5" />
-                  Retour / Remboursement
-                </button>
-              )}
+                  Ticket
+                </Link>
+                {sale.status === 'COMPLETED' ? (
+                  <button onClick={() => setRefundId(sale.id)} className="erp-btn-danger w-full !py-2 !text-xs">
+                    <Undo2 className="w-3.5 h-3.5" />
+                    Retour
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-slate-500 self-center text-center">Restituée</span>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -754,7 +764,16 @@ export function OwnerCashAndSalesView() {
                       {sale.status === 'COMPLETED' ? 'Validée' : 'Remboursée'}
                     </StatusText>
                   </td>
-                  <td className="py-3 px-4 text-right">
+                  <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <Link
+                      href={`/tickets/${sale.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-sky-700 dark:text-sky-400 font-semibold hover:underline"
+                    >
+                      Ticket
+                    </Link>
+                    <span className="text-slate-300 dark:text-slate-600 px-1.5">·</span>
                     {sale.status === 'COMPLETED' ? (
                       <button
                         onClick={() => setRefundId(sale.id)}

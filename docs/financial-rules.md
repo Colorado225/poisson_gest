@@ -52,20 +52,38 @@
   enregistré et notifié au propriétaire — jamais « ajusté » pour masquer l'écart.
 - Une session clôturée est verrouillée (test `E5`).
 
-## 6. Classements et unités
+## 6. Documents de vente (ticket / facture simplifiée)
+
+- Le numéro du document est la **référence de vente** (`VTE-000123`), unique par
+  organisation. Aucune numérotation parallèle : le ticket ne peut pas diverger
+  du journal des ventes.
+- Le document est un **instantané** : nom du produit, prix normal, remise de
+  promotion et total net proviennent des lignes figées de la vente. Un
+  changement de tarif ultérieur ne réécrit jamais un ticket déjà émis (test `J5`).
+- Contrôles de cohérence affichés : Σ lignes = total net et sous-total − remises
+  = total net (test `J1`).
+- Une vente remboursée reste imprimable et porte la mention « Vente remboursée »
+  avec la date et le motif : un remboursement n'efface jamais la vente d'origine
+  (test `J6`).
+- Aucun montant hors données réelles : pas de champ client libre, pas de remise
+  manuelle — les remises sont uniquement celles du moteur de promotion.
+
+## 7. Classements et unités
 
 - `topByQuantity` expose deux classements séparés : `PIECE` et `KG`.
 - `sellThroughByProduct` porte l'unité de chaque produit.
 - `topByRevenue` classe par montant (comparable entre unités) — jamais par quantité.
 
-## 7. Journalisation
+## 8. Journalisation
 
 Chaque opération financière (vente, remboursement, charge, clôture, ajustement)
 écrit une entrée `audit_logs` et un mouvement immuable lorsque du stock est
 concerné.
 
-## 8. Vérifications automatisées
+## 9. Vérifications automatisées
 
 `F1` CA = Σ lignes nettes et insensibilité aux transferts ; `F2` résultat
 opérationnel = marge − charges ; `F3` séparation KG/PIECE ; `F4` impact d'une
-vente sur le CA et la marge du site ; `E5` écart de caisse documenté.
+vente sur le CA et la marge du site ; `E5` écart de caisse documenté ;
+`I1–I5` charges récurrentes (prévision ≠ paiement) ; `J1–J6` tickets
+(instantané figé, accès par boutique, remboursement toujours lisible).

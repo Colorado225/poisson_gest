@@ -20,6 +20,7 @@ export type Permission =
   | 'TRANSFER_RECEIVE'
   | 'SELLER_SIGNAL_CREATE'
   | 'SALE_CREATE'
+  | 'SALE_READ'
   | 'SALE_REFUND'
   | 'CASH_OPERATE'
   | 'CASH_VIEW_ALL'
@@ -45,6 +46,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'TRANSFER_RECEIVE',
     'SELLER_SIGNAL_CREATE',
     'SALE_CREATE',
+    'SALE_READ',
     'SALE_REFUND',
     'CASH_OPERATE',
     'CASH_VIEW_ALL',
@@ -62,7 +64,14 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'TRANSFER_RECEIVE',
     'MESSAGE_SEND',
   ],
-  SELLER: ['SELLER_SIGNAL_CREATE', 'TRANSFER_RECEIVE', 'SALE_CREATE', 'CASH_OPERATE', 'MESSAGE_SEND'],
+  SELLER: [
+    'SELLER_SIGNAL_CREATE',
+    'TRANSFER_RECEIVE',
+    'SALE_CREATE',
+    'SALE_READ',
+    'CASH_OPERATE',
+    'MESSAGE_SEND',
+  ],
 };
 
 export type Actor = {

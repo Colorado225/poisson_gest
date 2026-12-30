@@ -31,6 +31,7 @@ SELLER (vendeur)
 | `TRANSFER_RECEIVE` | ✅ | ✅ | ✅ (sa boutique) |
 | `SELLER_SIGNAL_CREATE` | ✅ | — | ✅ |
 | `SALE_CREATE`, `CASH_OPERATE` | ✅ | — | ✅ |
+| `SALE_READ` (ticket de caisse) | ✅ | — | ✅ (sa boutique) |
 | `SALE_REFUND` | ✅ | — | — |
 | `CASH_VIEW_ALL`, `FINANCE_VIEW`, `AUDIT_VIEW`, `EXPENSE_MANAGE`, `USER_MANAGE` | ✅ | — | — |
 | `MESSAGE_SEND` | ✅ | ✅ | ✅ |
@@ -58,8 +59,9 @@ autre boutique reçoit un refus explicite (test `A3`).
 | Service | `assertPermission(actor, permission, siteId?)` avant toute écriture. |
 | Base | Contraintes `CHECK`, clés étrangères, triggers d'immuabilité. |
 
-Masquer un bouton n'est jamais une mesure de sécurité : chaque test A–H vérifie
-le refus **serveur**, même quand l'interface l'aurait permis.
+Masquer un bouton n'est jamais une mesure de sécurité : chaque suite de tests
+(A–J) vérifie le refus **serveur**, même quand l'interface l'aurait permis.
+Répartition effective : OWNER 23 permissions, CENTRAL_MANAGER 6, SELLER 6.
 
 ## 5. Premier propriétaire (amorçage sécurisé)
 
@@ -85,7 +87,15 @@ de **changer son propre mot de passe** (`changePasswordAction`) : ancien mot de
 passe vérifié côté serveur, politique de robustesse, puis fermeture de toutes
 les sessions et retour à la page de connexion.
 
-## 7. Déconnexion et révocation
+## 7. Ticket de caisse et confidentialité des ventes
+
+`getSaleTicket(actor, saleId)` applique `assertPermission(actor, 'SALE_READ',
+sale.siteId)` : le vendeur ne peut imprimer que les ventes de **sa** boutique,
+le propriétaire toutes, l'entrepôt aucune. Un identifiant appartenant à une
+autre boutique — ou inexistant — renvoie la même page 404 : impossible de
+distinguer « inexistant » de « interdit ».
+
+## 8. Déconnexion et révocation
 
 - `signOutAction` détruit la session en base et efface le cookie.
 - Désactivation d'un compte → sessions révoquées (`revoked_at`) + `session_version`
