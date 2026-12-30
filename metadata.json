@@ -1,0 +1,6 @@
+{
+  "name": "PoissonneriePro CI",
+  "description": "ERP professionnel de gestion multi-établissements pour poissonnerie en Côte d'Ivoire : entrepôt central, boutiques A et B, stocks par lots FEFO/FIFO, réapprovisionnements validés, promotions à quota, ventes, caisse et pilotage financier.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

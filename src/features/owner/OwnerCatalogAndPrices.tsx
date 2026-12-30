@@ -1,0 +1,687 @@
+import React, { useState } from 'react';
+import { History, Package, Pencil, Plus } from 'lucide-react';
+import { useErp } from '../../lib/erp/store';
+import { formatDateTime, formatFcfa, formatPricePerUnit } from '../../lib/erp/format';
+import { Field, Modal, MotionCard, MotionGrid, PageHeader, ProductThumb, StatusText } from '../../components/ui/Primitives';
+import type { StockUnit } from '../../lib/erp/types';
+
+export function OwnerCatalogView() {
+  const {
+    state,
+    getActivePrice,
+    getActivePackaging,
+    getUserName,
+    createCategory,
+    updateCategory,
+    toggleCategoryActive,
+    createProduct,
+    updateProduct,
+    toggleProductActive,
+    updatePackaging,
+  } = useErp();
+  const [catOpen, setCatOpen] = useState(false);
+  const [prodOpen, setProdOpen] = useState(false);
+  const [pkgProductId, setPkgProductId] = useState<string | null>(null);
+  const [editCatId, setEditCatId] = useState<string | null>(null);
+  const [editProdId, setEditProdId] = useState<string | null>(null);
+
+  const [catName, setCatName] = useState('');
+  const [catDesc, setCatDesc] = useState('');
+
+  const [editCatForm, setEditCatForm] = useState({ name: '', description: '' });
+  const [editProdForm, setEditProdForm] = useState({
+    categoryId: '',
+    sku: '',
+    name: '',
+    description: '',
+    stockUnit: 'PIECE' as StockUnit,
+  });
+
+  const [prodForm, setProdForm] = useState({
+    categoryId: state.categories[0]?.id ?? '',
+    sku: '',
+    name: '',
+    description: '',
+    stockUnit: 'PIECE' as StockUnit,
+    piecesPerCarton: '10',
+    priceAmountFcfa: '3000',
+  });
+  const [pkgPieces, setPkgPieces] = useState('');
+
+  const handleAddCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (createCategory({ name: catName, description: catDesc })) {
+      setCatName('');
+      setCatDesc('');
+      setCatOpen(false);
+    }
+  };
+
+  const handleAddProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      createProduct({
+        ...prodForm,
+        piecesPerCarton: Number(prodForm.piecesPerCarton),
+        priceAmountFcfa: Number(prodForm.priceAmountFcfa),
+      })
+    ) {
+      setProdOpen(false);
+      setProdForm({
+        categoryId: state.categories[0]?.id ?? '',
+        sku: '',
+        name: '',
+        description: '',
+        stockUnit: 'PIECE',
+        piecesPerCarton: '10',
+        priceAmountFcfa: '3000',
+      });
+    }
+  };
+
+  const handleUpdatePkg = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pkgProductId) return;
+    if (updatePackaging({ productId: pkgProductId, piecesPerCarton: Number(pkgPieces) })) {
+      setPkgProductId(null);
+    }
+  };
+
+  const handleEditCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editCatId) return;
+    if (updateCategory({ categoryId: editCatId, name: editCatForm.name, description: editCatForm.description })) {
+      setEditCatId(null);
+    }
+  };
+
+  const handleEditProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editProdId) return;
+    if (
+      updateProduct({
+        productId: editProdId,
+        categoryId: editProdForm.categoryId,
+        sku: editProdForm.sku,
+        name: editProdForm.name,
+        description: editProdForm.description,
+      })
+    ) {
+      setEditProdId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Catalogue partagé"
+        description="Référentiel unique administré par le propriétaire. Règle absolue : seuls les poissons d’origine entiers existent (unités PIECE ou KG, jamais de stock découpé ni de carton vendu comme produit)."
+        actions={
+          <>
+            <button onClick={() => setCatOpen(true)} className="erp-btn-secondary">
+              <Plus className="w-4 h-4" />
+              Catégorie
+            </button>
+            <button onClick={() => setProdOpen(true)} className="erp-btn-primary">
+              <Plus className="w-4 h-4" />
+              Nouveau produit
+            </button>
+          </>
+        }
+      />
+
+      {/* Categories strip */}
+      <MotionGrid className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+        {state.categories.map((cat) => {
+          const count = state.products.filter((p) => p.categoryId === cat.id).length;
+          return (
+            <MotionCard key={cat.id} className={`p-4 ${cat.isActive ? '' : 'opacity-70'}`}>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{cat.name}</h3>
+                <span className="font-mono-num text-xs text-slate-500">{count} produit(s)</span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{cat.description}</p>
+              <div className="mt-3 pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px]">
+                <StatusText tone={cat.isActive ? 'success' : 'neutral'}>
+                  {cat.isActive ? 'Active' : 'Archivée'}
+                </StatusText>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => {
+                      setEditCatId(cat.id);
+                      setEditCatForm({ name: cat.name, description: cat.description ?? '' });
+                    }}
+                    className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 font-semibold hover:underline cursor-pointer"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    Modifier
+                  </button>
+                  <button
+                    onClick={() => toggleCategoryActive(cat.id)}
+                    className="text-sky-700 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+                  >
+                    {cat.isActive ? 'Désactiver' : 'Réactiver'}
+                  </button>
+                </div>
+              </div>
+            </MotionCard>
+          );
+        })}
+      </MotionGrid>
+
+      {/* Products grid */}
+      <MotionGrid className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5">
+        {state.products.map((prod) => {
+          const cat = state.categories.find((c) => c.id === prod.categoryId);
+          const price = getActivePrice(prod.id);
+          const pkg = getActivePackaging(prod.id);
+          return (
+            <MotionCard key={prod.id} className="overflow-hidden flex flex-col group">
+              <div className="aspect-[16/10] sm:aspect-[4/3] w-full bg-slate-100 dark:bg-slate-800 relative overflow-hidden">
+                <ProductThumb src={prod.imageUrl} alt={prod.name} className="w-full h-full rounded-none transition-transform duration-300 ease-out group-hover:scale-105" />
+              </div>
+              <div className="p-4 flex-1 flex flex-col gap-3">
+                <div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {cat?.name ?? '—'} · {prod.sku}
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                    {prod.name}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+                    {prod.description}
+                  </p>
+                </div>
+
+                <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Tarif actif</span>
+                    <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
+                      {formatPricePerUnit(price, prod.stockUnit)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Unité stock</span>
+                    <span className="font-semibold text-sky-700 dark:text-sky-300">
+                      {prod.stockUnit === 'KG' ? 'Kilogramme (grammes)' : 'Pièce entière'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Carton (logistique)</span>
+                    <button
+                      onClick={() => {
+                        setPkgProductId(prod.id);
+                        setPkgPieces(String(pkg));
+                      }}
+                      className="font-mono-num font-semibold text-teal-700 dark:text-teal-300 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Package className="w-3.5 h-3.5" />
+                      {pkg} pcs/carton
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between pt-1.5 border-t border-[var(--border-subtle)]">
+                    <StatusText tone={prod.isActive ? 'success' : 'neutral'}>
+                      {prod.isActive ? 'Commercialisable' : 'Archivé'}
+                    </StatusText>
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => {
+                          setEditProdId(prod.id);
+                          setEditProdForm({
+                            categoryId: prod.categoryId,
+                            sku: prod.sku,
+                            name: prod.name,
+                            description: prod.description ?? '',
+                            stockUnit: prod.stockUnit,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 font-semibold hover:underline cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        Modifier
+                      </button>
+                      <button
+                        onClick={() => toggleProductActive(prod.id)}
+                        className="text-sky-700 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+                      >
+                        {prod.isActive ? 'Désactiver' : 'Réactiver'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </MotionCard>
+          );
+        })}
+      </MotionGrid>
+
+      {/* Packaging Version History (MAJ.md 4.2) */}
+      <div className="erp-card overflow-hidden">
+        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-2">
+          <History className="w-4 h-4 text-slate-500" />
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+            Historique des versions de conditionnement carton
+          </h2>
+        </div>
+        {/* Mobile packaging history */}
+        <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+          {state.packagingVersions.map((pv) => {
+            const prod = state.products.find((p) => p.id === pv.productId);
+            return (
+              <div key={pv.id} className="p-4 flex items-start justify-between gap-3 text-xs">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{prod?.name ?? pv.productId}</div>
+                  <div className="text-[11px] text-slate-500">{formatDateTime(pv.effectiveFrom)} · {getUserName(pv.createdBy)}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-mono-num font-bold text-slate-900 dark:text-slate-100">{pv.piecesPerCarton} pcs</div>
+                  <div className={`text-[11px] font-semibold ${pv.effectiveTo === null ? 'text-teal-700 dark:text-teal-300' : 'text-slate-400'}`}>
+                    {pv.effectiveTo === null ? 'Active' : 'Archivée'}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {/* Desktop table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900/40 text-slate-500">
+                <th className="py-2.5 px-4 font-semibold">Produit</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Pièces théor. / carton</th>
+                <th className="py-2.5 px-4 font-semibold">Date d'effet</th>
+                <th className="py-2.5 px-4 font-semibold">Statut</th>
+                <th className="py-2.5 px-4 font-semibold">Auteur</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {state.packagingVersions.map((pv) => {
+                const prod = state.products.find((p) => p.id === pv.productId);
+                return (
+                  <tr key={pv.id}>
+                    <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-slate-100">{prod?.name ?? pv.productId}</td>
+                    <td className="py-2.5 px-4 text-right font-mono-num font-bold">{pv.piecesPerCarton} pcs</td>
+                    <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">{formatDateTime(pv.effectiveFrom)}</td>
+                    <td className="py-2.5 px-4 font-semibold">
+                      {pv.effectiveTo === null ? (
+                        <span className="text-teal-700 dark:text-teal-300">Active</span>
+                      ) : (
+                        <span className="text-slate-400">Archivée</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{getUserName(pv.createdBy)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Category Modal */}
+      <Modal open={catOpen} onClose={() => setCatOpen(false)} title="Nouvelle catégorie">
+        <form onSubmit={handleAddCategory} className="space-y-4">
+          <Field label="Nom de la catégorie">
+            <input required value={catName} onChange={(e) => setCatName(e.target.value)} className="erp-input" placeholder="Ex : Crustacés entiers" />
+          </Field>
+          <Field label="Description">
+            <textarea rows={2} value={catDesc} onChange={(e) => setCatDesc(e.target.value)} className="erp-input" />
+          </Field>
+          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setCatOpen(false)} className="erp-btn-secondary">Annuler</button>
+            <button type="submit" className="erp-btn-primary">Créer</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Product Modal */}
+      <Modal open={prodOpen} onClose={() => setProdOpen(false)} title="Créer un produit entier" description="Seules les unités PIECE et KG sont autorisées. Aucun produit découpé.">
+        <form onSubmit={handleAddProduct} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Nom commercial">
+              <input required value={prodForm.name} onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })} className="erp-input" placeholder="Ex : Capitaine entier" />
+            </Field>
+            <Field label="Référence (SKU)">
+              <input required value={prodForm.sku} onChange={(e) => setProdForm({ ...prodForm, sku: e.target.value })} className="erp-input font-mono-num" placeholder="CAP-ENT-05" />
+            </Field>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Catégorie">
+              <select required value={prodForm.categoryId} onChange={(e) => setProdForm({ ...prodForm, categoryId: e.target.value })} className="erp-input">
+                {state.categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Unité de stock & vente">
+              <select value={prodForm.stockUnit} onChange={(e) => setProdForm({ ...prodForm, stockUnit: e.target.value as StockUnit })} className="erp-input">
+                <option value="PIECE">PIECE (à la pièce entière)</option>
+                <option value="KG">KG (au poids réel en grammes)</option>
+              </select>
+            </Field>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Pièces théoriques / carton">
+              <input type="number" min="1" required value={prodForm.piecesPerCarton} onChange={(e) => setProdForm({ ...prodForm, piecesPerCarton: e.target.value })} className="erp-input font-mono-num" />
+            </Field>
+            <Field label={`Tarif initial (FCFA / ${prodForm.stockUnit === 'KG' ? 'kg' : 'pièce'})`}>
+              <input type="number" min="100" step="50" required value={prodForm.priceAmountFcfa} onChange={(e) => setProdForm({ ...prodForm, priceAmountFcfa: e.target.value })} className="erp-input font-mono-num" />
+            </Field>
+          </div>
+          <Field label="Description">
+            <textarea rows={2} value={prodForm.description} onChange={(e) => setProdForm({ ...prodForm, description: e.target.value })} className="erp-input" />
+          </Field>
+          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setProdOpen(false)} className="erp-btn-secondary">Annuler</button>
+            <button type="submit" className="erp-btn-primary">Ajouter au catalogue</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Packaging version Modal */}
+      <Modal
+        open={Boolean(pkgProductId)}
+        onClose={() => setPkgProductId(null)}
+        title="Conditionnement carton"
+        description="Crée une nouvelle version datée sans jamais modifier rétroactivement les réceptions passées."
+      >
+        <form onSubmit={handleUpdatePkg} className="space-y-4">
+          <Field label="Pièces théoriques par carton">
+            <input type="number" min="1" required value={pkgPieces} onChange={(e) => setPkgPieces(e.target.value)} className="erp-input font-mono-num" />
+          </Field>
+          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setPkgProductId(null)} className="erp-btn-secondary">Annuler</button>
+            <button type="submit" className="erp-btn-primary">Enregistrer nouvelle version</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Category Modal */}
+      <Modal open={Boolean(editCatId)} onClose={() => setEditCatId(null)} title="Modifier la catégorie">
+        <form onSubmit={handleEditCategory} className="space-y-4">
+          <Field label="Nom de la catégorie">
+            <input
+              required
+              value={editCatForm.name}
+              onChange={(e) => setEditCatForm({ ...editCatForm, name: e.target.value })}
+              className="erp-input"
+            />
+          </Field>
+          <Field label="Description">
+            <textarea
+              rows={2}
+              value={editCatForm.description}
+              onChange={(e) => setEditCatForm({ ...editCatForm, description: e.target.value })}
+              className="erp-input"
+            />
+          </Field>
+          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setEditCatId(null)} className="erp-btn-secondary">Annuler</button>
+            <button type="submit" className="erp-btn-primary">Enregistrer</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Product Modal */}
+      <Modal
+        open={Boolean(editProdId)}
+        onClose={() => setEditProdId(null)}
+        title="Modifier la fiche produit"
+        description="L’unité de stock (PIECE ou KG) reste verrouillée afin de préserver l’intégrité des stocks et de l’historique."
+      >
+        <form onSubmit={handleEditProduct} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Nom commercial">
+              <input
+                required
+                value={editProdForm.name}
+                onChange={(e) => setEditProdForm({ ...editProdForm, name: e.target.value })}
+                className="erp-input"
+              />
+            </Field>
+            <Field label="Référence (SKU)">
+              <input
+                required
+                value={editProdForm.sku}
+                onChange={(e) => setEditProdForm({ ...editProdForm, sku: e.target.value })}
+                className="erp-input font-mono-num"
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Catégorie">
+              <select
+                required
+                value={editProdForm.categoryId}
+                onChange={(e) => setEditProdForm({ ...editProdForm, categoryId: e.target.value })}
+                className="erp-input"
+              >
+                {state.categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Unité de stock (verrouillée)">
+              <input
+                readOnly
+                disabled
+                value={editProdForm.stockUnit === 'KG' ? 'KG (poids en grammes)' : 'PIECE (pièce entière)'}
+                className="erp-input opacity-70 cursor-not-allowed"
+              />
+            </Field>
+          </div>
+          <Field label="Description">
+            <textarea
+              rows={2}
+              value={editProdForm.description}
+              onChange={(e) => setEditProdForm({ ...editProdForm, description: e.target.value })}
+              className="erp-input"
+            />
+          </Field>
+          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setEditProdId(null)} className="erp-btn-secondary">Annuler</button>
+            <button type="submit" className="erp-btn-primary">Enregistrer</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+export function OwnerPricesView() {
+  const { state, getActivePrice, getUserName, updatePrice } = useErp();
+  const [editProdId, setEditProdId] = useState<string | null>(null);
+  const [newPrice, setNewPrice] = useState('');
+  const [reason, setReason] = useState('');
+
+  const handleSavePrice = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editProdId) return;
+    if (updatePrice({ productId: editProdId, priceAmountFcfa: Number(newPrice), reason })) {
+      setEditProdId(null);
+      setReason('');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Gestion centralisée des tarifs"
+        description="Le propriétaire est l’unique autorité tarifaire. Chaque modification crée une nouvelle version historisée ; les ventes passées conservent le prix appliqué à l’instant T."
+      />
+
+      {/* Mobile tariff cards */}
+      <MotionGrid className="md:hidden grid grid-cols-1 gap-3.5">
+        {state.products.map((prod) => (
+          <MotionCard key={prod.id} className="p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <ProductThumb src={prod.imageUrl} alt={prod.name} className="w-11 h-11 rounded-xl shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{prod.name}</div>
+                  <div className="text-[11px] text-slate-500">{prod.sku} · {prod.stockUnit === 'KG' ? 'Au kg' : 'Pièce entière'}</div>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <div className="text-[10px] text-slate-500">Tarif actif</div>
+                <div className="font-mono-num text-base font-extrabold text-slate-900 dark:text-slate-100">
+                  {formatFcfa(getActivePrice(prod.id))}
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                setEditProdId(prod.id);
+                setNewPrice(String(getActivePrice(prod.id)));
+                setReason('');
+              }}
+              className="erp-btn-secondary w-full"
+            >
+              Modifier le tarif
+            </button>
+          </MotionCard>
+        ))}
+      </MotionGrid>
+      {/* Desktop table */}
+      <div className="hidden md:block erp-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900/40 text-slate-500 dark:text-slate-400">
+                <th className="py-3 px-4 font-semibold">Produit</th>
+                <th className="py-3 px-4 font-semibold">Unité</th>
+                <th className="py-3 px-4 font-semibold text-right">Tarif normal actif</th>
+                <th className="py-3 px-4 font-semibold text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {state.products.map((prod) => (
+                <tr key={prod.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                  <td className="py-3 px-4">
+                    <div className="flex items-center gap-3">
+                      <ProductThumb src={prod.imageUrl} alt={prod.name} className="w-9 h-9 rounded-lg" />
+                      <div>
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">{prod.name}</div>
+                        <div className="text-[11px] text-slate-500">{prod.sku}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                    {prod.stockUnit === 'KG' ? 'Kilogramme' : 'Pièce entière'}
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">
+                    {formatFcfa(getActivePrice(prod.id))}
+                  </td>
+                  <td className="py-3 px-4 text-right">
+                    <button
+                      onClick={() => {
+                        setEditProdId(prod.id);
+                        setNewPrice(String(getActivePrice(prod.id)));
+                        setReason('');
+                      }}
+                      className="text-sky-700 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+                    >
+                      Modifier le tarif
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Price history */}
+      <div className="erp-card overflow-hidden">
+        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-2">
+          <History className="w-4 h-4 text-slate-500" />
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+            Historique complet des versions de prix
+          </h2>
+        </div>
+        {/* Mobile price history */}
+        <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+          {state.priceVersions.map((pv) => {
+            const prod = state.products.find((p) => p.id === pv.productId);
+            return (
+              <div key={pv.id} className="p-4 space-y-1 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{prod?.name ?? pv.productId}</div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400">{pv.reason}</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono-num font-bold text-slate-900 dark:text-slate-100">{formatPricePerUnit(pv.priceAmountFcfa, pv.unit)}</div>
+                    <div className={`text-[11px] font-semibold ${pv.effectiveTo === null ? 'text-teal-700 dark:text-teal-300' : 'text-slate-400'}`}>
+                      {pv.effectiveTo === null ? 'Actif' : 'Archivé'}
+                    </div>
+                  </div>
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {formatDateTime(pv.effectiveFrom)} · {getUserName(pv.createdBy)}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {/* Desktop table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900/40 text-slate-500">
+                <th className="py-2.5 px-4 font-semibold">Produit</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Prix</th>
+                <th className="py-2.5 px-4 font-semibold">Motif</th>
+                <th className="py-2.5 px-4 font-semibold">Début</th>
+                <th className="py-2.5 px-4 font-semibold">Statut</th>
+                <th className="py-2.5 px-4 font-semibold">Auteur</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {state.priceVersions.map((pv) => {
+                const prod = state.products.find((p) => p.id === pv.productId);
+                return (
+                  <tr key={pv.id}>
+                    <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-slate-100">{prod?.name ?? pv.productId}</td>
+                    <td className="py-2.5 px-4 text-right font-mono-num font-semibold">{formatPricePerUnit(pv.priceAmountFcfa, pv.unit)}</td>
+                    <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{pv.reason}</td>
+                    <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">{formatDateTime(pv.effectiveFrom)}</td>
+                    <td className="py-2.5 px-4 text-xs font-semibold">
+                      {pv.effectiveTo === null ? (
+                        <span className="text-teal-700 dark:text-teal-300">Actif</span>
+                      ) : (
+                        <span className="text-slate-400">Archivé</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{getUserName(pv.createdBy)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <Modal
+        open={Boolean(editProdId)}
+        onClose={() => setEditProdId(null)}
+        title="Nouvelle version tarifaire"
+        description="Les vendeurs voient immédiatement le nouveau prix sans pouvoir le modifier."
+      >
+        <form onSubmit={handleSavePrice} className="space-y-4">
+          <Field label="Nouveau prix unitaire (FCFA)">
+            <input type="number" min="100" step="50" required value={newPrice} onChange={(e) => setNewPrice(e.target.value)} className="erp-input font-mono-num" />
+          </Field>
+          <Field label="Motif du changement">
+            <input required value={reason} onChange={(e) => setReason(e.target.value)} className="erp-input" placeholder="Ex : Hausse du cours au port autonome" />
+          </Field>
+          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setEditProdId(null)} className="erp-btn-secondary">Annuler</button>
+            <button type="submit" className="erp-btn-primary">Appliquer le tarif</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

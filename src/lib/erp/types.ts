@@ -1,0 +1,574 @@
+// Domain types for PoissonneriePro CI ERP
+// Absolute rule (MAJ.md 4.1): ONLY "PIECE" | "KG" units exist. Never "CUT".
+// Weights for KG products are ALWAYS stored in integer grams.
+// Currency values are ALWAYS integer FCFA (XOF).
+
+export type Role = 'OWNER' | 'CENTRAL_MANAGER' | 'SELLER';
+
+export type SiteType = 'CENTRAL_WAREHOUSE' | 'SHOP';
+
+export type StockUnit = 'PIECE' | 'KG';
+
+export type PaymentMethod = 'CASH' | 'MOBILE_MONEY';
+
+export type Organization = {
+  id: string;
+  name: string;
+  country: string;
+  city: string;
+  currency: 'FCFA';
+};
+
+export type Site = {
+  id: string;
+  organizationId: string;
+  code: 'CENTRAL' | 'SHOP_A' | 'SHOP_B';
+  name: string;
+  type: SiteType;
+  location: string;
+  isActive: boolean;
+};
+
+export type User = {
+  id: string;
+  organizationId: string;
+  name: string;
+  email: string;
+  role: Role;
+  assignedSiteId: string | null; // null for OWNER (accesses all sites)
+  isActive: boolean;
+  passwordSalt?: string;
+  passwordHash?: string;
+  createdAt: string;
+};
+
+export type ProductCategory = {
+  id: string;
+  organizationId: string;
+  name: string;
+  description: string;
+  displayOrder: number;
+  isActive: boolean;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type Product = {
+  id: string;
+  organizationId: string;
+  categoryId: string;
+  sku: string;
+  name: string;
+  description: string;
+  stockUnit: StockUnit;
+  imageUrl?: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ProductPackagingVersion = {
+  id: string;
+  productId: string;
+  piecesPerCarton: number;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type ProductPriceVersion = {
+  id: string;
+  productId: string;
+  unit: StockUnit;
+  priceAmountFcfa: number; // Price per PIECE or per KG (1000g)
+  reason: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type ProductStockThreshold = {
+  id: string;
+  productId: string;
+  siteId: string;
+  minQty: number; // pieces or grams depending on product.stockUnit
+  updatedBy: string;
+  updatedAt: string;
+};
+
+export type Supplier = {
+  id: string;
+  name: string;
+  origin: string;
+  contact: string;
+};
+
+export type PortReceipt = {
+  id: string;
+  reference: string;
+  supplierName: string;
+  origin: string;
+  receivedAt: string;
+  siteId: string; // Always CENTRAL
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  lines: PortReceiptLine[];
+};
+
+export type PortReceiptLine = {
+  id: string;
+  receiptId: string;
+  productId: string;
+  cartonsReceived: number;
+  packagingVersionId: string | null;
+  piecesPerCartonSnapshot: number;
+  theoreticalQty: number; // pieces or grams
+  actualQty: number; // pieces or grams (ONLY this enters stock!)
+  discrepancyQty: number; // actual - theoretical
+  measuredWeightGrams: number | null;
+  unitCostFcfa: number; // cost per PIECE or per KG
+  lotId: string;
+  expiryDate: string | null;
+};
+
+export type InventoryLot = {
+  id: string;
+  lotCode: string;
+  productId: string;
+  siteId: string;
+  receiptId: string;
+  receivedAt: string;
+  expiryDate: string | null;
+  unit: StockUnit;
+  receivedQty: number; // pieces or grams
+  availableQty: number; // pieces or grams
+  unitCostFcfa: number; // per PIECE or per KG
+  status: 'AVAILABLE' | 'DEPLETED' | 'QUARANTINED';
+};
+
+export type StockBalance = {
+  siteId: string;
+  productId: string;
+  availableQty: number; // pieces or grams
+  inTransitQty: number; // incoming transfer in transit (on destination) or outgoing reserved
+  reservedQty: number; // reserved at central for approved transfers
+  lastCountAt: string | null;
+  lastReceiptAt: string | null;
+  lastOutAt: string | null;
+};
+
+export type StockMovementType =
+  | 'PORT_RECEIPT'
+  | 'TRANSFER_DISPATCH'
+  | 'TRANSFER_RECEIPT'
+  | 'SALE'
+  | 'RETURN_ACCEPTED'
+  | 'INVENTORY_ADJUSTMENT_APPROVED';
+
+export type StockMovement = {
+  id: string;
+  productId: string;
+  lotId: string | null;
+  sourceSiteId: string | null;
+  destinationSiteId: string | null;
+  qty: number; // positive magnitude in product unit (pieces or grams)
+  unit: StockUnit;
+  type: StockMovementType;
+  businessRef: string;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type StockCountLine = {
+  id: string;
+  productId: string;
+  theoreticalQty: number;
+  physicalQty: number;
+  discrepancyQty: number;
+  comment: string;
+};
+
+export type StockCount = {
+  id: string;
+  siteId: string;
+  countedAt: string;
+  createdBy: string;
+  status: 'MATCHED' | 'HAS_ANOMALIES';
+  lines: StockCountLine[];
+};
+
+export type StockAnomaly = {
+  id: string;
+  siteId: string;
+  productId: string;
+  sourceType: 'DAILY_COUNT' | 'TRANSFER_DISCREPANCY' | 'PORT_RECEIPT';
+  sourceRef: string;
+  theoreticalQty: number;
+  observedQty: number;
+  discrepancyQty: number;
+  unit: StockUnit;
+  explanation: string;
+  status: 'PENDING_OWNER' | 'APPROVED_ADJUSTMENT' | 'REJECTED';
+  resolutionNote: string;
+  createdBy: string;
+  createdAt: string;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+};
+
+export type ReplenishmentStatus =
+  | 'ALERT_CREATED'
+  | 'NEED_REVIEW'
+  | 'PROPOSED_BY_CENTRAL'
+  | 'PENDING_OWNER_APPROVAL'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'PREPARING'
+  | 'DISPATCHED'
+  | 'PARTIALLY_RECEIVED'
+  | 'RECEIVED'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'DISCREPANCY';
+
+export type ReplenishmentAlert = {
+  id: string;
+  siteId: string;
+  productId: string;
+  triggerType: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'SELLER_SIGNAL';
+  urgency: 'NORMAL' | 'URGENT';
+  indicatedQty: number | null;
+  currentQtySnapshot: number;
+  thresholdSnapshot: number;
+  note: string;
+  status: 'ACTIVE' | 'CONVERTED' | 'RESOLVED';
+  createdBy: string;
+  createdAt: string;
+};
+
+export type ReplenishmentEvent = {
+  id: string;
+  timestamp: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  note: string;
+  fromStatus: ReplenishmentStatus | null;
+  toStatus: ReplenishmentStatus;
+};
+
+export type ReplenishmentRequest = {
+  id: string;
+  reference: string;
+  targetSiteId: string; // SHOP_A or SHOP_B
+  productId: string;
+  unit: StockUnit;
+  alertId: string | null;
+  proposedQty: number;
+  approvedQty: number | null;
+  status: ReplenishmentStatus;
+  reason: string;
+  centralNote: string;
+  ownerNote: string;
+  proposedBy: string;
+  proposedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  transferId: string | null;
+  events: ReplenishmentEvent[];
+};
+
+export type TransferStatus =
+  | 'PREPARING'
+  | 'DISPATCHED'
+  | 'PARTIALLY_RECEIVED'
+  | 'RECEIVED'
+  | 'DISCREPANCY'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type TransferLotAllocation = {
+  lotId: string;
+  lotCode: string;
+  qty: number;
+  unitCostFcfa: number;
+};
+
+export type StockTransfer = {
+  id: string;
+  reference: string;
+  replenishmentRequestId: string;
+  sourceSiteId: string; // Always CENTRAL
+  destinationSiteId: string; // SHOP_A or SHOP_B
+  productId: string;
+  unit: StockUnit;
+  approvedQty: number;
+  dispatchedQty: number;
+  receivedQty: number;
+  discrepancyQty: number; // dispatched - received (when received < dispatched)
+  lotAllocations: TransferLotAllocation[];
+  status: TransferStatus;
+  dispatchedBy: string | null;
+  dispatchedAt: string | null;
+  receivedBy: string | null;
+  receivedAt: string | null;
+  receiptNote: string;
+  createdAt: string;
+};
+
+export type DiscountType = 'PERCENTAGE' | 'FIXED_AMOUNT';
+
+export type PromotionStatus = 'ACTIVE' | 'PAUSED' | 'EXHAUSTED' | 'ENDED' | 'SCHEDULED';
+
+export type PromotionQuotaAllocation = {
+  productId: string;
+  siteId: string;
+  unit: StockUnit;
+  initialQuota: number; // pieces or grams
+  consumedQuota: number; // pieces or grams
+  remainingQuota: number; // pieces or grams
+};
+
+export type PromotionUsage = {
+  id: string;
+  promotionId: string;
+  saleId: string;
+  saleLineId: string;
+  productId: string;
+  siteId: string;
+  qty: number;
+  unit: StockUnit;
+  discountAmountFcfa: number;
+  usedAt: string;
+  reversed: boolean;
+};
+
+export type Promotion = {
+  id: string;
+  name: string;
+  description: string;
+  discountType: DiscountType;
+  discountValue: number; // percentage (1..90) or fixed FCFA amount per unit (PIECE or KG)
+  targetScope: 'PRODUCTS' | 'CATEGORY';
+  targetProductIds: string[];
+  targetCategoryId: string | null;
+  targetSiteIds: string[];
+  startsAt: string;
+  endsAt: string | null;
+  includeFutureRestocks: boolean;
+  status: PromotionStatus;
+  allocations: PromotionQuotaAllocation[];
+  createdBy: string;
+  createdAt: string;
+};
+
+export type SaleLotAllocation = {
+  lotId: string;
+  lotCode: string;
+  qty: number;
+  unitCostFcfa: number;
+};
+
+export type SaleLine = {
+  id: string;
+  productId: string;
+  productNameSnapshot: string;
+  unit: StockUnit;
+  qty: number; // pieces or grams
+  normalUnitPriceFcfa: number;
+  promotionId: string | null;
+  promotionNameSnapshot: string | null;
+  discountPerUnitFcfa: number;
+  finalUnitPriceFcfa: number;
+  lineTotalNormalFcfa: number;
+  lineDiscountTotalFcfa: number;
+  lineTotalFcfa: number;
+  cogsFcfa: number; // calculated from exact allocated lot costs
+  lotAllocations: SaleLotAllocation[];
+};
+
+export type Sale = {
+  id: string;
+  reference: string;
+  siteId: string;
+  sellerId: string;
+  cashSessionId: string;
+  paymentMethod: PaymentMethod;
+  subtotalNormalFcfa: number;
+  discountTotalFcfa: number;
+  netTotalFcfa: number;
+  totalCogsFcfa: number;
+  status: 'COMPLETED' | 'REFUNDED';
+  refundReason: string | null;
+  refundedAt: string | null;
+  idempotencyKey: string;
+  createdAt: string;
+  lines: SaleLine[];
+};
+
+export type CashMovement = {
+  id: string;
+  sessionId: string;
+  type: 'OPENING_FLOAT' | 'CASH_SALE' | 'MOBILE_MONEY_SALE' | 'CASH_OUT' | 'REFUND_OUT';
+  amountFcfa: number;
+  reference: string;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type CashSession = {
+  id: string;
+  siteId: string;
+  sellerId: string;
+  status: 'OPEN' | 'CLOSED';
+  openingFloatFcfa: number;
+  expectedCashFcfa: number;
+  mobileMoneyTotalFcfa: number;
+  countedCashFcfa: number | null;
+  discrepancyFcfa: number | null;
+  openingNote: string;
+  closingNote: string;
+  openedAt: string;
+  closedAt: string | null;
+  movements: CashMovement[];
+};
+
+export type ExpenseCategory = {
+  id: string;
+  name: string;
+  isActive: boolean;
+};
+
+export type ExpenseRecurrence = 'ONE_TIME' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'ANNUAL';
+
+export type AllocationMethod = 'DIRECT' | 'EQUAL' | 'REVENUE_SHARE' | 'CUSTOM';
+
+export type ExpenseAllocation = {
+  siteId: string;
+  amountFcfa: number;
+  percentage: number;
+};
+
+export type RecurringExpenseTemplate = {
+  id: string;
+  title: string;
+  categoryId: string;
+  siteScope: string; // siteId or "COMPANY"
+  plannedAmountFcfa: number;
+  recurrence: Exclude<ExpenseRecurrence, 'ONE_TIME'>;
+  nextDueDate: string;
+  lastPaidDate: string | null;
+  status: 'DUE' | 'UPCOMING' | 'PAID';
+  allocationMethod: AllocationMethod;
+};
+
+export type Expense = {
+  id: string;
+  title: string;
+  categoryId: string;
+  siteScope: string; // siteId or "COMPANY"
+  amountFcfa: number;
+  date: string;
+  paymentMethod: PaymentMethod;
+  reference: string;
+  notes: string;
+  status: 'VALIDATED' | 'CANCELLED';
+  allocationMethod: AllocationMethod;
+  allocations: ExpenseAllocation[];
+  recurringTemplateId: string | null;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type Message = {
+  id: string;
+  senderId: string;
+  recipientScope: 'ALL' | 'CENTRAL' | 'SHOP_A' | 'SHOP_B' | string;
+  subject: string;
+  body: string;
+  createdAt: string;
+  readByUserIds: string[];
+};
+
+export type AppNotification = {
+  id: string;
+  type:
+    | 'LOW_STOCK'
+    | 'OUT_OF_STOCK'
+    | 'SELLER_SIGNAL'
+    | 'REPLENISHMENT_REQUEST'
+    | 'REPLENISHMENT_APPROVED'
+    | 'REPLENISHMENT_REJECTED'
+    | 'TRANSFER_DISPATCHED'
+    | 'TRANSFER_RECEIVED'
+    | 'TRANSFER_DISCREPANCY'
+    | 'STOCK_ANOMALY'
+    | 'PROMO_ACTIVATED'
+    | 'PROMO_LOW_QUOTA'
+    | 'PROMO_EXHAUSTED'
+    | 'CASH_CLOSED'
+    | 'CASH_DISCREPANCY'
+    | 'EXPENSE_DUE';
+  title: string;
+  description: string;
+  targetRoles: Role[];
+  targetSiteId: string | null;
+  businessRef: string | null;
+  createdAt: string;
+  readByUserIds: string[];
+};
+
+export type AuditLog = {
+  id: string;
+  actorId: string;
+  actorName: string;
+  actorRole: Role;
+  action: string;
+  entityType: string;
+  entityId: string;
+  summary: string;
+  siteId: string | null;
+  createdAt: string;
+};
+
+export type ErpDatabaseState = {
+  version: number;
+  organization: Organization;
+  sites: Site[];
+  users: User[];
+  categories: ProductCategory[];
+  products: Product[];
+  packagingVersions: ProductPackagingVersion[];
+  priceVersions: ProductPriceVersion[];
+  thresholds: ProductStockThreshold[];
+  suppliers: Supplier[];
+  portReceipts: PortReceipt[];
+  lots: InventoryLot[];
+  balances: StockBalance[];
+  movements: StockMovement[];
+  stockCounts: StockCount[];
+  anomalies: StockAnomaly[];
+  alerts: ReplenishmentAlert[];
+  replenishmentRequests: ReplenishmentRequest[];
+  transfers: StockTransfer[];
+  promotions: Promotion[];
+  promotionUsages: PromotionUsage[];
+  sales: Sale[];
+  cashSessions: CashSession[];
+  expenseCategories: ExpenseCategory[];
+  recurringExpenses: RecurringExpenseTemplate[];
+  expenses: Expense[];
+  messages: Message[];
+  notifications: AppNotification[];
+  auditLogs: AuditLog[];
+  idempotencyKeys: string[];
+};
+
+export type ServiceResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string };
