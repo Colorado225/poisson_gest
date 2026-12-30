@@ -72,3 +72,49 @@ vercel --prod        # ou: npm ci && npm run build && npm start
 1. Redéployer le commit précédent.
 2. Si une migration est en cause : restaurer l'instantané Neon antérieur.
 3. Vérifier les trois espaces, puis informer les utilisateurs.
+
+
+## Provisionnement Neon (CLI)
+
+```bash
+npm i -g neon@latest            # ou : npx neon@latest …
+neon init -y --org-id <org> --project-id <projet> --branch production \
+  --services postgres,auth,ai-gateway,functions,realtime
+neon deploy                     # applique neon.ts et écrit les variables dans .env.local
+npm run db:migrate              # migrations Drizzle en connexion DIRECTE
+npm run db:preflight            # vérifie connexion, schéma, migrations, données
+npm run build && npm start
+```
+
+`neon init` écrit `neon.ts` (politique versionnée des services) et `.neon`
+(lien local, ignoré par Git). `neon deploy` exige une authentification :
+
+- `NEON_API_KEY` en variable d'environnement (secret de la plateforme), ou
+- `echo "$KEY" | neon profile create DEFAULT --api-key -`, ou
+- `neon login` depuis un poste avec navigateur (pas de session sans affichage).
+
+### Choix de connexion (compétence `neon-postgres`)
+
+| Usage | Chaîne |
+|---|---|
+| Runtime applicatif (Next.js sur Vercel) | `DATABASE_URL` **poolée** (`-pooler`), driver `pg` (node-postgres) |
+| Migrations, `pg_dump`, maintenance | `DATABASE_URL_UNPOOLED` **directe** |
+
+Sur Vercel, le pool `pg` est attaché au runtime via
+`attachDatabasePool` (`@vercel/functions`) : les connexions sont réutilisées
+entre requêtes et fermées à la mise en veille. Hors Vercel, ce branchement est
+un no-op — le moteur embarqué PGlite reste utilisé en développement.
+
+### Services Neon et application
+
+| Service (`neon.ts`) | État dans l'application |
+|---|---|
+| `postgres` | **câblé** : Drizzle + `pg`, 3 migrations, preflight |
+| `auth` | non câblé : l'authentification applicative (bcrypt, sessions serveur, RBAC) reste la source de vérité |
+| `ai-gateway` | non câblé : aucune fonctionnalité IA dans l'ERP |
+| `functions` | non câblé : la logique métier vit dans les services Next.js |
+| `realtime` | non câblé : l'instantané ERP est rechargé par Server Actions |
+
+Câbler `auth` reviendrait à remplacer le modèle d'authentification et de
+permissions existant (tests B et RBAC) : décision produit à prendre, hors
+périmètre d'un simple déploiement.

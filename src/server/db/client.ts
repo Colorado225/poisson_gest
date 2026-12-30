@@ -42,8 +42,23 @@ function createPool(url: string): Pool {
     max: Number(process.env.DATABASE_POOL_MAX ?? 10),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 15_000,
+    // Neon : le pooler impose TLS ; le certificat est vérifié par le pooler.
     ...(isNeon ? { ssl: { rejectUnauthorized: false } } : {}),
   });
+}
+
+/**
+ * Vercel Fluid compute : le pool `pg` est attaché au cycle de vie de l'instance
+ * (les connexions sont réutilisées entre requêtes et libérées proprement à la
+ * mise en veille). No-op hors Vercel — voir la compétence `neon-postgres`.
+ */
+async function attachPoolToRuntime(pool: Pool): Promise<void> {
+  try {
+    const { attachDatabasePool } = await import('@vercel/functions');
+    attachDatabasePool(pool);
+  } catch {
+    // Hors Vercel (dev local, tests, autre hébergeur) : rien à attacher.
+  }
 }
 
 async function createDatabase(): Promise<Database> {
@@ -51,6 +66,7 @@ async function createDatabase(): Promise<Database> {
 
   if (url) {
     const pool = createPool(url);
+    if (process.env.VERCEL) await attachPoolToRuntime(pool);
     globalForDb.__ppPool = pool;
     const db = drizzleNodePg(pool, { schema, casing: 'snake_case' });
     return db as unknown as Database;
