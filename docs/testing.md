@@ -78,3 +78,26 @@ Le seed crée un historique de 4 jours (arrivages, transferts approuvés, ventes
 sessions de caisse clôturées dont une avec écart, promotion Tilapia −15 % en
 Boutique B, charges ventilées). Les tests ajoutent leurs propres données dans
 une base en mémoire jetable : aucun état résiduel entre deux exécutions.
+
+## Intégration continue (GitHub Actions)
+
+`.github/workflows/ci.yml`, déclenché sur `push` (branches `main` et `arena/**`),
+`pull_request` vers `main` et manuellement (`workflow_dispatch`) :
+
+| Job | Contenu | Prérequis |
+|---|---|---|
+| `quality` | `npx tsc --noEmit` puis `npx vitest run` (15 fichiers, 84 tests, PGlite en mémoire) | aucun service externe |
+| `build` | `npm run build` puis vérification de `.next/BUILD_ID` | `AUTH_SECRET` de test |
+| `e2e` | `npx playwright install --with-deps chromium` puis `npx playwright test` (15 scénarios) | `SEED_DEMO_DATA=true` |
+
+Notes d'implémentation :
+
+- Les tests Vitest n'ont besoin d'aucune base : PGlite s'exécute dans le runner.
+- Le job `build` tourne sans `DATABASE_URL` (pages dynamiques) : il vérifie la
+  compilation, pas la connexion à une base.
+- Le job `e2e` lance le serveur par le `webServer` Playwright (`npm run dev`) :
+  les comptes de démonstration ne sont proposés qu'en mode **non-production**
+  (`isDemoMode()`), un `npm start` de production les masquerait.
+- `AUTH_SECRET` est fourni par le workflow pour que les sessions soient signées
+  dès la première requête (aucun secret réel n'est exposé).
+- Les traces Playwright sont conservées 7 jours en artefact en cas d'échec.

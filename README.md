@@ -82,6 +82,7 @@ src/server/
   policies/              RBAC et contrôle d'établissement
   services/              Logique métier transactionnelle (18 services)
 drizzle/                 Migrations SQL versionnées + journal
+.github/workflows/       CI : types, tests, build, parcours Playwright
 scripts/                 migrate / seed-demo / create-owner
 tests/                   Vitest (A–N) + helpers PGlite
 e2e/                     Playwright (authentification, 3 espaces)

@@ -17,6 +17,7 @@ implémentées et couvertes par des tests automatisés.
 |---|---|
 | Compilation TypeScript stricte | 0 erreur (`npm run lint`) |
 | Tests Vitest | 15 fichiers, 84 tests, 100 % verts (`npm test`) |
+| CI | GitHub Actions : types, tests, build, Playwright (`.github/workflows/ci.yml`) |
 | Tables PostgreSQL | 56 (+30 énumérations), 2 migrations versionnées |
 | Services métier | 18 modules + 36 commandes typées |
 | Pages protégées | 26 pages rôle + connexion + compte + tickets + messages + notifications |
@@ -129,9 +130,10 @@ analyses, audit).
 
 ## 5. Limites restantes (assumées)
 
-1. **Playwright non exécuté ici** : aucun navigateur n'est installé dans
-   l'environnement (téléchargement indisponible). Les 15 scénarios sont écrits et
-   listés ; les parcours ont été validés par requêtes HTTP authentifiées.
+1. **Playwright non exécuté dans ce sandbox** : aucun navigateur ne peut y être
+   téléchargé. Les 15 scénarios sont écrits, listés, et désormais joués par le
+   workflow GitHub Actions (`chromium` + `--with-deps`) ; les parcours ont aussi
+   été validés ici par requêtes HTTP authentifiées.
 2. **Pas d'envoi d'e-mail/SMS** : les mots de passe temporaires sont affichés au
    propriétaire, qui les transmet hors application. Intégration fournisseur à prévoir.
 3. **Pas de pièces jointes** dans la messagerie (texte uniquement). L'impression
@@ -155,8 +157,10 @@ analyses, audit).
 
 ## 6. Recommandations pour la suite
 
-1. Exécuter `npm run e2e` en CI avec un navigateur installé, puis ajouter des
-   scénarios de non-régression sur les parcours critiques (approbation, vente).
+1. ~~Exécuter `npm run e2e` en CI avec un navigateur installé~~ → workflow
+   `.github/workflows/ci.yml` livré (types, tests, build, Playwright). Reste à
+   observer les premiers résultats côté GitHub et à ajouter des scénarios de
+   non-régression sur les parcours critiques (approbation, vente).
 2. Brancher un fournisseur d'e-mail transactionnel pour la distribution des mots
    de passe temporaires et les alertes critiques.
 3. ~~Mettre en place la supervision (`COMMAND_FAILED`, échecs de connexion) et un
