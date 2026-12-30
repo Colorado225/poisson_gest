@@ -17,6 +17,17 @@ export type Organization = {
   country: string;
   city: string;
   currency: 'FCFA';
+  /** Raison sociale imprimée sur les documents de vente. */
+  legalName: string;
+  /** Numéro de compte contribuable (NCC). Vide = document non fiscal. */
+  taxId: string;
+  /** Registre du commerce et du crédit mobilier (RCCM). */
+  tradeRegister: string;
+  phone: string;
+  address: string;
+  /** Taux de TVA ivoirien appliqué aux prix TTC (0 = aucune mention de TVA). */
+  vatRatePercent: number;
+  receiptFooter: string;
 };
 
 export type Site = {

@@ -9,7 +9,7 @@ les tables métier). Migrations versionnées : `drizzle/0000_initial_schema.sql`
 
 | Table | Rôle |
 |---|---|
-| `organizations` | Entreprise (devise FCFA, pays, ville). |
+| `organizations` | Entreprise (devise FCFA, pays, ville) + mentions des documents de vente : `legal_name`, `tax_id` (NCC), `trade_register` (RCCM), `phone`, `address`, `vat_rate_percent` (0–30, `CHECK`), `receipt_footer`. |
 | `sites` | `CENTRAL_WAREHOUSE` \| `SHOP` (Vridi, Cocody, Yopougon). |
 | `users` | Comptes, rôle, `assigned_site_id`, `password_hash`, `session_version`, `is_active`. |
 | `user_sessions` | Sessions opaques (jeton haché, expiration, révocation). |

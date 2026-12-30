@@ -33,9 +33,17 @@ export default async function TicketPage({ params, searchParams }: PageProps) {
 
   const ticket = result.data;
   const isInvoice = format === 'a4';
+  const isNarrow = format === '58';
   const pageCss = isInvoice
     ? '@page { size: A4; margin: 14mm; }'
-    : '@page { size: 80mm auto; margin: 4mm; }';
+    : isNarrow
+      ? '@page { size: 58mm auto; margin: 3mm; }'
+      : '@page { size: 80mm auto; margin: 4mm; }';
+  const widthClass = isInvoice
+    ? 'max-w-[190mm] p-10'
+    : isNarrow
+      ? 'w-[54mm] p-2.5 text-[10px]'
+      : 'w-[76mm] p-4';
 
   return (
     <div className="min-h-screen bg-slate-100 print:bg-white">
@@ -49,26 +57,37 @@ export default async function TicketPage({ params, searchParams }: PageProps) {
           <ArrowLeft className="w-4 h-4" />
           Retour à mon espace
         </Link>
-        <div className="flex items-center gap-2">
-          <Link
-            href={`/tickets/${ticket.saleId}${isInvoice ? '' : '?format=a4'}`}
-            className="erp-btn-secondary !py-2 !px-3 !text-xs"
-          >
-            {isInvoice ? 'Format ticket 80 mm' : 'Format facture A4'}
-          </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {(['58', '80', 'a4'] as const).map((kind) => {
+            const active = kind === format || (!format && kind === '80');
+            const label = kind === 'a4' ? 'Facture A4' : `Ticket ${kind} mm`;
+            return (
+              <Link
+                key={kind}
+                href={`/tickets/${ticket.saleId}${kind === '80' ? '' : `?format=${kind}`}`}
+                className={
+                  active
+                    ? 'erp-btn-primary !py-2 !px-3 !text-xs'
+                    : 'erp-btn-secondary !py-2 !px-3 !text-xs'
+                }
+              >
+                {label}
+              </Link>
+            );
+          })}
           <PrintButton />
         </div>
       </div>
 
       <main
-        className={
-          isInvoice
-            ? 'bg-white text-slate-900 mx-auto my-6 max-w-[190mm] p-10 shadow-sm print:my-0 print:max-w-none print:p-0 print:shadow-none'
-            : 'bg-white text-slate-900 mx-auto my-6 w-[76mm] p-4 shadow-sm print:my-0 print:w-auto print:p-0 print:shadow-none'
-        }
+        className={`bg-white text-slate-900 mx-auto my-6 shadow-sm print:my-0 print:w-auto print:max-w-none print:p-0 print:shadow-none ${widthClass}`}
       >
         <header className="text-center border-b border-dashed border-slate-300 pb-3">
-          <div className="font-bold uppercase tracking-wide text-sm">{ticket.organizationName}</div>
+          <div className="font-bold uppercase tracking-wide text-sm">
+            {ticket.fiscal.legalName || ticket.organizationName}
+          </div>
+          {ticket.fiscal.address && <div className="text-[10px] leading-snug mt-0.5">{ticket.fiscal.address}</div>}
+          {ticket.fiscal.phone && <div className="text-[10px] leading-snug">Tél. {ticket.fiscal.phone}</div>}
           <div className="text-[11px] leading-snug mt-0.5">
             {ticket.siteName} ({ticket.siteCode})
             {ticket.siteLocation ? ` — ${ticket.siteLocation}` : ''}
@@ -78,6 +97,12 @@ export default async function TicketPage({ params, searchParams }: PageProps) {
           </div>
           <div className="text-[11px] font-mono mt-0.5">N° {ticket.reference}</div>
           <div className="text-[10px] mt-0.5">{formatDateTime(ticket.issuedAt)}</div>
+          {(ticket.fiscal.taxId || ticket.fiscal.tradeRegister) && (
+            <div className="text-[9px] leading-snug mt-1 font-mono">
+              {ticket.fiscal.taxId && <div>NCC : {ticket.fiscal.taxId}</div>}
+              {ticket.fiscal.tradeRegister && <div>RCCM : {ticket.fiscal.tradeRegister}</div>}
+            </div>
+          )}
         </header>
 
         <section className="py-3 text-[11px] space-y-2">
@@ -115,6 +140,18 @@ export default async function TicketPage({ params, searchParams }: PageProps) {
             <span>Total net</span>
             <span>{formatFcfa(ticket.netTotalFcfa)}</span>
           </div>
+          {ticket.fiscal.vatRatePercent > 0 && (
+            <>
+              <div className="flex justify-between text-[10px]">
+                <span>Montant HT</span>
+                <span>{formatFcfa(ticket.amountExVatFcfa)}</span>
+              </div>
+              <div className="flex justify-between text-[10px]">
+                <span>TVA {ticket.fiscal.vatRatePercent} % (incluse)</span>
+                <span>{formatFcfa(ticket.vatAmountFcfa)}</span>
+              </div>
+            </>
+          )}
           <div className="flex justify-between">
             <span>Paiement</span>
             <span>{paymentMethodLabel(ticket.paymentMethod)}</span>
@@ -131,12 +168,18 @@ export default async function TicketPage({ params, searchParams }: PageProps) {
 
         <footer className="mt-3 border-t border-dashed border-slate-300 pt-2 text-[10px] text-center space-y-0.5">
           <div>Servi par {ticket.sellerName}</div>
-          <div className="font-mono">{ticket.lines.length} article(s) · {ticket.reference}</div>
+          <div className="font-mono">
+            {ticket.lines.length} article(s) · {ticket.reference}
+          </div>
+          {ticket.fiscal.footer && <div>{ticket.fiscal.footer}</div>}
           <div className="flex items-center justify-center gap-1 pt-1">
             <ReceiptText className="w-3 h-3" />
             Merci de votre visite — {ticket.siteName}
           </div>
           <div>Aucun échange sans ce ticket.</div>
+          {!ticket.isFiscalDocument && (
+            <div className="pt-1 font-semibold uppercase tracking-wide">Document non fiscal</div>
+          )}
         </footer>
       </main>
     </div>

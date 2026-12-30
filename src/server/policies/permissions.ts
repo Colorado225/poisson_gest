@@ -28,6 +28,7 @@ export type Permission =
   | 'FINANCE_VIEW'
   | 'AUDIT_VIEW'
   | 'USER_MANAGE'
+  | 'ORG_SETTINGS_MANAGE'
   | 'MESSAGE_SEND';
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -54,6 +55,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'FINANCE_VIEW',
     'AUDIT_VIEW',
     'USER_MANAGE',
+    'ORG_SETTINGS_MANAGE',
     'MESSAGE_SEND',
   ],
   CENTRAL_MANAGER: [

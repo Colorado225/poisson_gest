@@ -680,6 +680,13 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       country: organization.country,
       city: organization.city,
       currency: 'FCFA',
+      legalName: organization.legalName,
+      taxId: organization.taxId,
+      tradeRegister: organization.tradeRegister,
+      phone: organization.phone,
+      address: organization.address,
+      vatRatePercent: organization.vatRatePercent,
+      receiptFooter: organization.receiptFooter,
     },
     sites: siteRows
       .filter((site) => !isSeller || site.id === sellerSiteId || site.type === 'CENTRAL_WAREHOUSE')

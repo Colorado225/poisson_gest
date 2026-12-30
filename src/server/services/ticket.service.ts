@@ -43,6 +43,20 @@ export type SaleTicket = {
   discountTotalFcfa: number;
   netTotalFcfa: number;
   lines: TicketLine[];
+  /** Mentions fiscales de l'organisation au moment de l'impression. */
+  fiscal: {
+    legalName: string;
+    taxId: string;
+    tradeRegister: string;
+    phone: string;
+    address: string;
+    footer: string;
+    vatRatePercent: number;
+  };
+  /** Les prix sont TTC : la TVA est extraite du total net, jamais ajoutée. */
+  vatAmountFcfa: number;
+  amountExVatFcfa: number;
+  isFiscalDocument: boolean;
 };
 
 const PAYMENT_LABEL: Record<'CASH' | 'MOBILE_MONEY', string> = {
@@ -66,6 +80,13 @@ export async function getSaleTicket(actor: Actor, saleId: string): Promise<Resul
         siteLocation: sites.location,
         sellerName: users.name,
         organizationName: organizations.name,
+        organizationLegalName: organizations.legalName,
+        organizationTaxId: organizations.taxId,
+        organizationTradeRegister: organizations.tradeRegister,
+        organizationPhone: organizations.phone,
+        organizationAddress: organizations.address,
+        organizationFooter: organizations.receiptFooter,
+        organizationVatRate: organizations.vatRatePercent,
       })
       .from(sales)
       .innerJoin(sites, eq(sites.id, sales.siteId))
@@ -84,6 +105,10 @@ export async function getSaleTicket(actor: Actor, saleId: string): Promise<Resul
       .from(saleLines)
       .where(eq(saleLines.saleId, row.sale.id))
       .orderBy(asc(saleLines.createdAt), asc(saleLines.productNameSnapshot));
+
+    const vatRatePercent = row.organizationVatRate;
+    const vatAmountFcfa =
+      vatRatePercent > 0 ? Math.round((row.sale.netTotal * vatRatePercent) / (100 + vatRatePercent)) : 0;
 
     return ok({
       saleId: row.sale.id,
@@ -112,6 +137,18 @@ export async function getSaleTicket(actor: Actor, saleId: string): Promise<Resul
         lineTotalFcfa: line.lineTotal,
         promotionName: line.promotionNameSnapshot,
       })),
+      fiscal: {
+        legalName: row.organizationLegalName,
+        taxId: row.organizationTaxId,
+        tradeRegister: row.organizationTradeRegister,
+        phone: row.organizationPhone,
+        address: row.organizationAddress,
+        footer: row.organizationFooter,
+        vatRatePercent,
+      },
+      vatAmountFcfa,
+      amountExVatFcfa: row.sale.netTotal - vatAmountFcfa,
+      isFiscalDocument: row.organizationTaxId.length > 0,
     });
   } catch (error) {
     return fail(toUserMessage(error));

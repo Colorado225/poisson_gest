@@ -54,6 +54,9 @@
 
 ## 6. Documents de vente (ticket / facture simplifiée)
 
+Trois formats imprimables d'un même document : **58 mm**, **80 mm** (défaut) et
+**A4** (`?format=58|a4`), avec une feuille de style `@page` dédiée.
+
 - Le numéro du document est la **référence de vente** (`VTE-000123`), unique par
   organisation. Aucune numérotation parallèle : le ticket ne peut pas diverger
   du journal des ventes.
@@ -67,6 +70,17 @@
   (test `J6`).
 - Aucun montant hors données réelles : pas de champ client libre, pas de remise
   manuelle — les remises sont uniquement celles du moteur de promotion.
+- **Mentions fiscales** saisies par le propriétaire (`Paramètres`) et imprimées
+  telles quelles : raison sociale, NCC, RCCM, téléphone, adresse, mention de
+  pied. Sans NCC, le document porte **« Document non fiscal »**.
+- **TVA** : les prix du système sont TTC. Le taux configuré (0–30 %) sert
+  uniquement à **extraire** la taxe déjà comprise dans le total net :
+  `TVA = arrondi(net × taux / (100 + taux))`, `HT = net − TVA`, et
+  `HT + TVA = net` est vérifié par test (`K2`). Aucune taxe n'est ajoutée à
+  l'encaissement.
+- Le numéro reste la référence de vente : la facturation **normalisée DGI**
+  (e-facture, numérotation certifiée) n'est pas couverte et reste explicitement
+  hors périmètre.
 
 ## 7. Classements et unités
 

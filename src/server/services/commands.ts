@@ -16,6 +16,7 @@ import * as expenses from './expense.service';
 import * as usersService from './user.service';
 import * as messaging from './messaging.service';
 import * as notifications from './notification.service';
+import * as organization from './organization.service';
 
 /**
  * Point d'entrée unique des mutations métier.
@@ -60,6 +61,7 @@ const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('MARK_MESSAGE_READ'), input: z.object({ messageId: z.uuid() }) }),
   z.object({ type: z.literal('CREATE_USER'), input: z.unknown() }),
   z.object({ type: z.literal('TOGGLE_USER_ACTIVE'), input: z.object({ userId: z.uuid() }) }),
+  z.object({ type: z.literal('UPDATE_ORGANIZATION_SETTINGS'), input: z.unknown() }),
 ]);
 
 export type ErpCommand = z.infer<typeof commandSchema>;
@@ -147,6 +149,8 @@ export async function runCommand(actor: Actor, raw: unknown): Promise<Result<Com
         return usersService.createUser(actor, command.input);
       case 'TOGGLE_USER_ACTIVE':
         return usersService.toggleUserActive(actor, command.input.userId);
+      case 'UPDATE_ORGANIZATION_SETTINGS':
+        return organization.updateFiscalSettings(actor, command.input);
     }
   })();
 

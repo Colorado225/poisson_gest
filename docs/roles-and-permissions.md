@@ -33,7 +33,7 @@ SELLER (vendeur)
 | `SALE_CREATE`, `CASH_OPERATE` | ✅ | — | ✅ |
 | `SALE_READ` (ticket de caisse) | ✅ | — | ✅ (sa boutique) |
 | `SALE_REFUND` | ✅ | — | — |
-| `CASH_VIEW_ALL`, `FINANCE_VIEW`, `AUDIT_VIEW`, `EXPENSE_MANAGE`, `USER_MANAGE` | ✅ | — | — |
+| `CASH_VIEW_ALL`, `FINANCE_VIEW`, `AUDIT_VIEW`, `EXPENSE_MANAGE`, `USER_MANAGE`, `ORG_SETTINGS_MANAGE` | ✅ | — | — |
 | `MESSAGE_SEND` | ✅ | ✅ | ✅ |
 
 Source unique : `ROLE_PERMISSIONS` dans `src/server/policies/permissions.ts`.
@@ -61,7 +61,7 @@ autre boutique reçoit un refus explicite (test `A3`).
 
 Masquer un bouton n'est jamais une mesure de sécurité : chaque suite de tests
 (A–J) vérifie le refus **serveur**, même quand l'interface l'aurait permis.
-Répartition effective : OWNER 23 permissions, CENTRAL_MANAGER 6, SELLER 6.
+Répartition effective : OWNER 24 permissions, CENTRAL_MANAGER 6, SELLER 6.
 
 ## 5. Premier propriétaire (amorçage sécurisé)
 

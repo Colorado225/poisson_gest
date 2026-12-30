@@ -14,15 +14,29 @@ import { sql } from 'drizzle-orm';
 import { roleEnum, siteTypeEnum } from './enums';
 
 /** Entreprise propriétaire du système (mono-organisation au périmètre initial). */
-export const organizations = pgTable('organizations', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  name: text('name').notNull(),
-  country: text('country').notNull().default('Côte d’Ivoire'),
-  city: text('city').notNull().default('Abidjan'),
-  currency: text('currency').notNull().default('FCFA'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const organizations = pgTable(
+  'organizations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    country: text('country').notNull().default('Côte d’Ivoire'),
+    city: text('city').notNull().default('Abidjan'),
+    currency: text('currency').notNull().default('FCFA'),
+    // Mentions portées par les documents de vente (ticket / facture simplifiée).
+    legalName: text('legal_name').notNull().default(''),
+    taxId: text('tax_id').notNull().default(''),
+    tradeRegister: text('trade_register').notNull().default(''),
+    phone: text('phone').notNull().default(''),
+    address: text('address').notNull().default(''),
+    vatRatePercent: integer('vat_rate_percent').notNull().default(0),
+    receiptFooter: text('receipt_footer').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('organization_vat_rate_range', sql`${table.vatRatePercent} >= 0 AND ${table.vatRatePercent} <= 30`),
+  ]
+);
 
 /** Établissements : un entrepôt central + des boutiques de détail. */
 export const sites = pgTable(

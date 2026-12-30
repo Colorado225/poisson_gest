@@ -178,6 +178,15 @@ type ErpContextValue = {
   markMessageRead: (messageId: string) => Promise<void>;
   toggleUserActive: (userId: string) => Promise<boolean>;
   createUser: (input: { name: string; email: string; role: Role; assignedSiteId: string | null }) => Promise<boolean>;
+  updateOrganizationSettings: (input: {
+    legalName: string;
+    taxId: string;
+    tradeRegister: string;
+    phone: string;
+    address: string;
+    vatRatePercent: number;
+    receiptFooter: string;
+  }) => Promise<boolean>;
 };
 
 const ErpContext = createContext<ErpContextValue | null>(null);
@@ -434,6 +443,8 @@ export function ErpProvider({
     },
     toggleUserActive: (userId) =>
       mutate('TOGGLE_USER_ACTIVE', { userId }, 'Statut utilisateur mis à jour.'),
+    updateOrganizationSettings: (input) =>
+      mutate('UPDATE_ORGANIZATION_SETTINGS', input, 'Mentions fiscales enregistrées.'),
     createUser: async (input) => {
       const response = await dispatch('CREATE_USER', input);
       if (!response.ok) return false;

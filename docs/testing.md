@@ -16,10 +16,11 @@ jeu de démonstration chargé pour chaque fichier).
 | **G — Journal et idempotence** | `tests/g-journal.test.ts` | Mouvements immuables (triggers), audit inaltérable, unicité de clé d'idempotence, journalisation des décisions. |
 | **I — Charges récurrentes** | `tests/i-recurring-expenses.test.ts` | Prévision non comptée avant règlement, dépense validée + ventilation, audit, double règlement refusé (y compris via le formulaire), refus non-propriétaire, cycle suivant exigible, montant nul refusé. |
 | **J — Tickets de caisse** | `tests/j-tickets.test.ts` | Ticket du vendeur depuis sa boutique, montants figés et cohérents, refus d'une autre boutique, propriétaire autorisé et entrepôt refusé, identifiant inconnu, tarif modifié sans effet, vente remboursée encore imprimable. |
+| **K — Mentions fiscales** | `tests/k-fiscal-mentions.test.ts` | Enregistrement audité par le propriétaire seul, extraction de TVA TTC=`HT`+`TVA`, validation NCC/RCCM/téléphone/taux, document « non fiscal » sans NCC. |
 | **H — Commandes et périmètre** | `tests/h-commands.test.ts` | Exécution via `runCommand`, commande inconnue refusée, permissions côté serveur, instantané filtré par établissement. |
 | **Format / argent** | `tests/format-money.test.ts` | FCFA entiers, grammes, lignes PIECE/KG, plafonnement des remises, COGS, divisions par zéro. |
 
-**Total : 61 tests**, tous verts (`npm test`).
+**Total : 66 tests**, tous verts (`npm test`).
 
 ## 2. Couverture des exigences MAJ.md (A → G)
 
@@ -64,7 +65,7 @@ npm run lint   # tsc --noEmit : 0 erreur
 | `/proprietaire/approvisionnements` | demandes en attente, boutons approuver/refuser |
 | `/boutique/vente` | POS, panier, encaissement (caisse ouverte) |
 | `/compte` | identité, sessions actives, changement de mot de passe |
-| `/tickets/[id]` | ticket 80 mm / facture A4, `?format=a4` pour le format facture |
+| `/tickets/[id]` | ticket 58 mm / 80 mm / facture A4 (`?format=58`, `?format=a4`), mentions fiscales et ventilation TVA |
 | `/messages` | conversations filtrées par rôle |
 | `/notifications` | alertes de stock, écarts, approbations |
 

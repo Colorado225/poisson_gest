@@ -1496,7 +1496,46 @@ export function OwnerUsersView() {
 }
 
 export function OwnerSettingsView() {
-  const { state } = useErp();
+  const { state, updateOrganizationSettings } = useErp();
+  const org = state.organization;
+  const [fiscal, setFiscal] = useState({
+    legalName: org.legalName,
+    taxId: org.taxId,
+    tradeRegister: org.tradeRegister,
+    phone: org.phone,
+    address: org.address,
+    vatRatePercent: String(org.vatRatePercent),
+    receiptFooter: org.receiptFooter,
+  });
+  const [fiscalSaving, setFiscalSaving] = useState(false);
+
+  // Les mentions enregistrées ailleurs (autre onglet) rafraîchissent le formulaire.
+  React.useEffect(() => {
+    setFiscal({
+      legalName: org.legalName,
+      taxId: org.taxId,
+      tradeRegister: org.tradeRegister,
+      phone: org.phone,
+      address: org.address,
+      vatRatePercent: String(org.vatRatePercent),
+      receiptFooter: org.receiptFooter,
+    });
+  }, [org.legalName, org.taxId, org.tradeRegister, org.phone, org.address, org.vatRatePercent, org.receiptFooter]);
+
+  const handleFiscalSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setFiscalSaving(true);
+    await updateOrganizationSettings({
+      legalName: fiscal.legalName,
+      taxId: fiscal.taxId,
+      tradeRegister: fiscal.tradeRegister,
+      phone: fiscal.phone,
+      address: fiscal.address,
+      vatRatePercent: Number(fiscal.vatRatePercent || 0),
+      receiptFooter: fiscal.receiptFooter,
+    });
+    setFiscalSaving(false);
+  };
 
   const exportAudit = () => {
     downloadCsv(
@@ -1592,6 +1631,84 @@ export function OwnerSettingsView() {
             </button>
           </div>
         </div>
+      </div>
+
+      <div className="erp-card p-5 space-y-4">
+        <div className="space-y-1">
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Mentions fiscales des documents</h2>
+          <p className="text-xs text-slate-500">
+            Ces mentions sont imprimées sur chaque ticket et chaque facture simplifiée. Sans NCC renseigné, le
+            document porte la mention « Document non fiscal ».
+          </p>
+        </div>
+        <form onSubmit={handleFiscalSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Field label="Raison sociale">
+            <input
+              value={fiscal.legalName}
+              onChange={(e) => setFiscal({ ...fiscal, legalName: e.target.value })}
+              className="erp-input"
+              placeholder="PoissonneriePro CI SARL"
+            />
+          </Field>
+          <Field label="NCC (compte contribuable)">
+            <input
+              value={fiscal.taxId}
+              onChange={(e) => setFiscal({ ...fiscal, taxId: e.target.value.toUpperCase() })}
+              className="erp-input font-mono-num"
+              placeholder="1959311M"
+            />
+          </Field>
+          <Field label="RCCM">
+            <input
+              value={fiscal.tradeRegister}
+              onChange={(e) => setFiscal({ ...fiscal, tradeRegister: e.target.value.toUpperCase() })}
+              className="erp-input font-mono-num"
+              placeholder="CI-ABJ-2021-B-04217"
+            />
+          </Field>
+          <Field label="Téléphone">
+            <input
+              value={fiscal.phone}
+              onChange={(e) => setFiscal({ ...fiscal, phone: e.target.value })}
+              className="erp-input font-mono-num"
+              placeholder="+225 27 21 76 45 90"
+            />
+          </Field>
+          <Field label="Adresse">
+            <input
+              value={fiscal.address}
+              onChange={(e) => setFiscal({ ...fiscal, address: e.target.value })}
+              className="erp-input"
+              placeholder="Zone portuaire de Vridi, Abidjan"
+            />
+          </Field>
+          <Field label="TVA incluse dans les prix (%)">
+            <input
+              type="number"
+              min={0}
+              max={30}
+              value={fiscal.vatRatePercent}
+              onChange={(e) => setFiscal({ ...fiscal, vatRatePercent: e.target.value })}
+              className="erp-input font-mono-num"
+            />
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="Mention de pied de ticket">
+              <input
+                value={fiscal.receiptFooter}
+                onChange={(e) => setFiscal({ ...fiscal, receiptFooter: e.target.value })}
+                className="erp-input"
+                placeholder="Merci de votre visite — conservez ce ticket pour tout échange."
+              />
+            </Field>
+          </div>
+          <div className="sm:col-span-2 flex justify-end">
+            <button type="submit" disabled={fiscalSaving} className="erp-btn-primary disabled:opacity-60">
+              <ShieldCheck className="w-4 h-4" />
+              {fiscalSaving ? 'Enregistrement…' : 'Enregistrer les mentions'}
+            </button>
+          </div>
+        </form>
       </div>
 
       <div className="erp-card p-5 space-y-3">

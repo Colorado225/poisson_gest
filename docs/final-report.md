@@ -16,9 +16,9 @@ implémentées et couvertes par des tests automatisés.
 | Indicateur | Résultat |
 |---|---|
 | Compilation TypeScript stricte | 0 erreur (`npm run lint`) |
-| Tests Vitest | 11 fichiers, 61 tests, 100 % verts (`npm test`) |
+| Tests Vitest | 12 fichiers, 66 tests, 100 % verts (`npm test`) |
 | Tables PostgreSQL | 56 (+30 énumérations), 2 migrations versionnées |
-| Services métier | 16 modules + 35 commandes typées |
+| Services métier | 16 modules + 36 commandes typées |
 | Pages protégées | 25 pages rôle + connexion + compte + tickets + messages + notifications |
 | Gardes de rôle | vérifiés (redirections 307 conformes) |
 
@@ -40,8 +40,9 @@ implémentées et couvertes par des tests automatisés.
 | 11. Tableaux de bord KPI | CA, COGS, marge, charges, résultat, valeur de stock, écoulement, couverture, classements séparés | `analytics.service`, `/proprietaire/rapports` |
 | 12. Messagerie et notifications | Conversations par périmètre, notifications métier, lecture par utilisateur | `messaging.service`, `notification.service`, `/messages`, `/notifications` |
 | 13. UI premium | Shell responsive, Motion (`MotionConfig reducedMotion`), primitives, thème clair/sombre, shadcn | `components/layout`, `components/ui` |
-| 14. Documents de vente | Ticket 80 mm et facture simplifiée A4 imprimables, numéro = référence de vente, montants figés, accès par boutique | `ticket.service`, `/tickets/[id]`, tests J |
-| 15. Tests et documentation | Suites A–J, e2e, 15 documents, rapport de migration | `tests/`, `e2e/`, `docs/` |
+| 14. Documents de vente | Ticket 58/80 mm et facture simplifiée A4 imprimables, numéro = référence de vente, montants figés, accès par boutique | `ticket.service`, `/tickets/[id]`, tests J |
+| 15. Mentions fiscales | NCC, RCCM, raison sociale, téléphone, adresse, mention de pied et taux de TVA configurables par le propriétaire ; ventilation TVA extraite du TTC ; « Document non fiscal » sans NCC | `organization.service`, `Paramètres`, tests K |
+| 16. Tests et documentation | Suites A–K, e2e, 15 documents, rapport de migration | `tests/`, `e2e/`, `docs/` |
 
 ## 3. Détail fonctionnel
 
@@ -64,6 +65,15 @@ l'échéance »** avec montant réellement payé et moyen de paiement, comptabil
 immédiate, ventilation, avancement automatique de l'échéance et protection
 contre le double règlement.
 
+### Mentions fiscales (nouveau)
+Le propriétaire renseigne dans **Paramètres** la raison sociale, le NCC, le RCCM,
+le téléphone, l'adresse, la mention de pied et le taux de TVA appliqué aux prix
+TTC. Chaque enregistrement est validé (format NCC `1959311M`, RCCM
+`CI-ABJ-2021-B-04217`, téléphone, taux 0–30) et journalisé
+(`ORG_SETTINGS_UPDATED`). Les tickets affichent ces mentions, la ventilation
+`Montant HT` / `TVA incluse`, et basculent en « Document non fiscal » si le NCC
+est retiré.
+
 ### Ticket de caisse et facture simplifiée (nouveau)
 `/tickets/[id]` rend un document hors coquille applicative : ticket 80 mm par
 défaut, **facture A4** avec `?format=a4`, feuille de style d'impression dédiée
@@ -85,8 +95,10 @@ analyses, audit).
 - **Pages** : `/connexion` 200 ; les 25 pages rôle répondent 200 avec session ;
   `/` redirige selon le rôle ; accès interdit → 307 vers l'espace légitime.
 - **Tickets** : `/tickets/[id]` 200 (propriétaire et vendeur de la boutique),
-  404 pour l'entrepôt et pour une vente d'une autre boutique ; `?format=a4` 200.
-- **Tests** : 61 tests Vitest verts, dont immuabilité par triggers, idempotence,
+  404 pour l'entrepôt et pour une vente d'une autre boutique ; `?format=a4` et
+  `?format=58` 200, mentions NCC/RCCM et ventilation TVA rendues
+  (15 000 FCFA TTC → 12 712 HT + 2 288 TVA).
+- **Tests** : 66 tests Vitest verts, dont immuabilité par triggers, idempotence,
   cloisonnement des tickets et prévision/paiement des charges.
 - **Sécurité** : cookies httpOnly, sessions révocables, rate limit, aucun mot de
   passe en clair, aucune route d'inscription propriétaire.
@@ -94,21 +106,22 @@ analyses, audit).
 ## 5. Limites restantes (assumées)
 
 1. **Playwright non exécuté ici** : aucun navigateur n'est installé dans
-   l'environnement (téléchargement indisponible). Les 11 scénarios sont écrits et
+   l'environnement (téléchargement indisponible). Les 13 scénarios sont écrits et
    listés ; les parcours ont été validés par requêtes HTTP authentifiées.
 2. **Pas d'envoi d'e-mail/SMS** : les mots de passe temporaires sont affichés au
    propriétaire, qui les transmet hors application. Intégration fournisseur à prévoir.
 3. **Pas de pièces jointes** dans la messagerie (texte uniquement). L'impression
-   du ticket passe par la boîte de dialogue du navigateur (80 mm ou A4) : pas
-   d'impression thermique directe (ESC/POS) ni d'envoi numérique du ticket.
+   du ticket passe par la boîte de dialogue du navigateur (58/80 mm ou A4,
+   pilote d'imprimante du poste) : pas d'envoi ESC/POS direct ni de ticket
+   numérique par e-mail/SMS.
 4. **PGlite = développement/tests** : le moteur embarqué ne doit jamais servir la
    production (mono-processus, stockage local).
 5. **Mots de passe historiques** non migrés : chaque utilisateur reçoit un mot de
    passe temporaire (les hachages n'existaient pas côté serveur).
-6. **Facturation fiscale normalisée** (mentions légales ivoiriennes, NCC/RCCM,
-   TVA, numérotation certifiée) : le document actuel est un **ticket / facture
-   simplifiée** non fiscal, dont le numéro est la référence de vente. Une
-   intégration e-facture (DGI) reste une itération dédiée.
+6. **Facturation normalisée DGI** : les mentions (NCC, RCCM, TVA extraite du TTC)
+   sont désormais configurables et imprimées, mais la numérotation reste la
+   référence de vente — pas de certification e-facture ni de déclaration
+   automatisée, qui exigent un raccordement à la DGI.
 7. **Rotation du secret** `AUTH_SECRET` = déconnexion de tous les utilisateurs.
 8. **Exports volumineux** : les CSV sont générés côté client à partir de
    l'instantané chargé ; au-delà de plusieurs dizaines de milliers de lignes, une
@@ -123,7 +136,7 @@ analyses, audit).
 3. Mettre en place la supervision (erreurs 5xx, `COMMAND_FAILED`, échecs de
    connexion) et un tableau de bord d'exploitation.
 4. Planifier l'exercice de restauration trimestriel et mesurer le RTO réel.
-5. Ajouter les mentions fiscales (NCC, RCCM, TVA) et l'impression thermique
-   ESC/POS pour les boutiques équipées, en conservant la référence de vente
-   comme numéro de pièce.
+5. Brancher l'impression ESC/POS (58 mm) sur les postes de caisse équipés et
+   l'envoi du ticket par e-mail/SMS, en conservant la référence de vente comme
+   numéro de pièce.
 5. Étendre le module fiscal (factures normalisées) si l'entreprise en a besoin.

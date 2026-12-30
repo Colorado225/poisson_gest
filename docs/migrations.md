@@ -20,6 +20,7 @@ développement (PGlite) comme en production (Neon).
 |---|---|
 | `0000_initial_schema` | 56 tables, 30 énumérations, contraintes `CHECK` et index d'unicité. |
 | `0001_immutable_journal` | Fonction `prevent_journal_mutation()` + 4 triggers (mouvements, audit, allocations de vente, paiements) + `products_unit_allowed`. |
+| `0002_organization_fiscal_mentions` | Colonnes de mentions fiscales sur `organizations` (`legal_name`, `tax_id`, `trade_register`, `phone`, `address`, `vat_rate_percent`, `receipt_footer`) + contrainte `organization_vat_rate_range` (0–30). |
 
 ## 3. Cycle de travail
 

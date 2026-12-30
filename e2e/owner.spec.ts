@@ -24,6 +24,18 @@ test.describe('Espace propriétaire', () => {
     await expect(page.getByLabel('Nouveau mot de passe')).toBeVisible();
   });
 
+  test('les mentions fiscales sont éditables mais non enregistrées à vide', async ({ page }) => {
+    await page.goto('/proprietaire/parametres');
+    await expect(page.getByRole('heading', { name: 'Mentions fiscales des documents' })).toBeVisible();
+    const ncc = page.getByLabel('NCC (compte contribuable)');
+    await expect(ncc).toBeVisible();
+    await ncc.fill('ABC');
+    await page.getByRole('button', { name: /Enregistrer les mentions/ }).click();
+    await expect(page.getByText(/NCC invalide/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel('NCC (compte contribuable)')).not.toHaveValue('ABC');
+  });
+
   test('une charge récurrente ouvre la fenêtre de règlement', async ({ page }) => {
     await page.goto('/proprietaire/charges');
     const settle = page.getByRole('button', { name: /Régler l’échéance/ }).first();

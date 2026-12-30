@@ -75,7 +75,18 @@ export async function seedDemoDataIfEmpty(db: Database): Promise<void> {
 export async function seedDemoData(db: Database): Promise<{ organizationId: string; userIds: string[] }> {
   const [organization] = await db
     .insert(organizations)
-    .values({ ...DEFAULT_ORGANIZATION, name: `${DEFAULT_ORGANIZATION.name} (démo)` })
+    .values({
+      ...DEFAULT_ORGANIZATION,
+      name: `${DEFAULT_ORGANIZATION.name} (démo)`,
+      // Mentions fiscales de démonstration, modifiables dans Paramètres.
+      legalName: 'PoissonneriePro CI SARL',
+      taxId: '1959311M',
+      tradeRegister: 'CI-ABJ-2021-B-04217',
+      phone: '+225 27 21 76 45 90',
+      address: 'Zone portuaire de Vridi, Abidjan',
+      vatRatePercent: 18,
+      receiptFooter: 'Merci de votre visite — conservez ce ticket pour tout échange.',
+    })
     .returning({ id: organizations.id });
   if (!organization) throw new Error('Seed : organisation non créée.');
   const organizationId = organization.id;
