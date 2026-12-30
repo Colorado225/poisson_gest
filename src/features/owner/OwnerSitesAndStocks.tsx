@@ -114,21 +114,21 @@ export function OwnerStocksAndAnomaliesView() {
 
   const selectedAnomaly = state.anomalies.find((a) => a.id === selectedAnomalyId) ?? null;
 
-  const handleResolve = (decision: 'APPROVE_ADJUSTMENT' | 'REJECT') => {
+  const handleResolve = async (decision: 'APPROVE_ADJUSTMENT' | 'REJECT') => {
     if (!selectedAnomaly) return;
-    if (resolveAnomaly({ anomalyId: selectedAnomaly.id, decision, note: resolutionNote })) {
+    if (await resolveAnomaly({ anomalyId: selectedAnomaly.id, decision, note: resolutionNote })) {
       setSelectedAnomalyId(null);
       setResolutionNote('');
     }
   };
 
-  const handleSaveThreshold = (e: React.FormEvent) => {
+  const handleSaveThreshold = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!thresholdModal) return;
     const val = Number(newThresholdDisplay.replace(',', '.'));
     if (!Number.isFinite(val) || val < 0) return;
     const stored = thresholdModal.unit === 'KG' ? Math.round(val * 1000) : Math.round(val);
-    if (updateThreshold({ siteId: thresholdModal.siteId, productId: thresholdModal.productId, minQty: stored })) {
+    if (await updateThreshold({ siteId: thresholdModal.siteId, productId: thresholdModal.productId, minQty: stored })) {
       setThresholdModal(null);
     }
   };

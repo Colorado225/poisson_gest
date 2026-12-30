@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'arena/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+  # Secret de test : les sessions sont signées mais aucune donnée réelle n'existe.
+  AUTH_SECRET: 'ci-only-secret-0000000000000000000000000000'
+
+jobs:
+  quality:
+    name: Types et tests unitaires
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Installer les dépendances
+        run: npm ci
+      - name: Vérification TypeScript
+        run: npx tsc --noEmit
+      - name: Tests Vitest (PGlite en mémoire)
+        run: npx vitest run --reporter=dot
+
+  build:
+    name: Build de production
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Compilation Next.js
+        run: npm run build
+      - name: Vérifier la structure des routes
+        run: |
+          test -f .next/BUILD_ID
+          echo "BUILD_ID=$(cat .next/BUILD_ID)" >> "$GITHUB_OUTPUT"
+        id: next-build
+
+  e2e:
+    name: Parcours Playwright (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Installer Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Parcours de bout en bout
+        # Le serveur de démonstration (PGlite) démarre via le webServer Playwright :
+        # les comptes de démonstration ne sont proposés qu'en mode non-production.
+        env:
+          SEED_DEMO_DATA: 'true'
+        run: npx playwright test
+      - name: Conserver les traces en cas d'échec
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore

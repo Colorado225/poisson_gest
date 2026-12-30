@@ -35,12 +35,12 @@ export function OwnerReplenishmentsView() {
     setOwnerNote('');
   };
 
-  const handleDecision = (decision: 'APPROVE' | 'REJECT') => {
+  const handleDecision = async (decision: 'APPROVE' | 'REJECT') => {
     if (!decisionReq) return;
     const raw = Number(approvedQtyDisplay.replace(',', '.'));
     const storedQty = decisionReq.unit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
     if (
-      decideReplenishment({
+      await decideReplenishment({
         requestId: decisionReq.id,
         decision,
         approvedQty: decision === 'APPROVE' ? storedQty : undefined,
@@ -51,10 +51,10 @@ export function OwnerReplenishmentsView() {
     }
   };
 
-  const handleConfirmCancel = (e: React.FormEvent) => {
+  const handleConfirmCancel = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cancelReq) return;
-    if (cancelReplenishment({ requestId: cancelReq.id, ownerNote: cancelNote })) {
+    if (await cancelReplenishment({ requestId: cancelReq.id, ownerNote: cancelNote })) {
       setCancelReq(null);
       setCancelNote('');
     }
