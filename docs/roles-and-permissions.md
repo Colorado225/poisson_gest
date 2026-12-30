@@ -109,3 +109,15 @@ il n'ouvre aucune action et ne remplace jamais une session (voir
 - Désactivation d'un compte → sessions révoquées (`revoked_at`) + `session_version`
   invalidé.
 - Changement de mot de passe → toutes les sessions de l'utilisateur sont fermées.
+
+## 10. Exports de données
+
+| Rôle | Exports CSV (ventes, charges, stocks, audit) |
+|---|:--:|
+| `OWNER` | ✅ (`FINANCE_VIEW`) — paginés côté serveur, plafonnés |
+| `CENTRAL_MANAGER` | — |
+| `SELLER` | — |
+
+Chaque page est une requête `LIMIT/OFFSET` triée de façon déterministe
+(`exportPage`) : un export ne peut donc ni dépasser le périmètre de
+l'organisation, ni charger indéfiniment de lignes en mémoire (tests `M1–M6`).

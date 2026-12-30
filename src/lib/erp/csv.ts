@@ -6,17 +6,25 @@ function escapeCsvCell(value: string | number | null | undefined): string {
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
+/** Construit le contenu CSV (BOM UTF-8, séparateur « ; », fins de ligne CRLF). */
+export function rowsToCsv(
+  headers: string[],
+  rows: (string | number | null | undefined)[][]
+): string {
+  const lines = [
+    headers.map(escapeCsvCell).join(';'),
+    ...rows.map((row) => row.map(escapeCsvCell).join(';')),
+  ];
+  return `\uFEFF${lines.join('\r\n')}`;
+}
+
 export function downloadCsv(
   filename: string,
   headers: string[],
   rows: (string | number | null | undefined)[][]
 ): void {
-  const lines = [
-    headers.map(escapeCsvCell).join(';'),
-    ...rows.map((row) => row.map(escapeCsvCell).join(';')),
-  ];
   // UTF-8 BOM for proper French accent display in Excel
-  const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], {
+  const blob = new Blob([rowsToCsv(headers, rows)], {
     type: 'text/csv;charset=utf-8;',
   });
   const url = URL.createObjectURL(blob);

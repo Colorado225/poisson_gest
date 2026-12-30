@@ -80,10 +80,10 @@ src/server/
   dal/snapshot.ts        Instantané filtré par rôle et établissement
   db/                    Schéma Drizzle (11 modules), client, seed
   policies/              RBAC et contrôle d'établissement
-  services/              Logique métier transactionnelle (16 services)
+  services/              Logique métier transactionnelle (17 services)
 drizzle/                 Migrations SQL versionnées + journal
 scripts/                 migrate / seed-demo / create-owner
-tests/                   Vitest (A–L) + helpers PGlite
+tests/                   Vitest (A–M) + helpers PGlite
 e2e/                     Playwright (authentification, 3 espaces)
 docs/                    Documentation complète (voir index ci-dessous)
 ```
@@ -104,7 +104,7 @@ docs/                    Documentation complète (voir index ci-dessous)
 | [financial-rules.md](docs/financial-rules.md) | CA, COGS, marge, charges, résultat, KPI, documents de vente et mentions fiscales. |
 | [backup-and-restore.md](docs/backup-and-restore.md) | Sauvegardes Neon, `pg_dump`, restauration testée. |
 | [deployment.md](docs/deployment.md) | Mise en production Vercel + Neon, checklist. |
-| [testing.md](docs/testing.md) | Suites A–L, e2e, couverture des exigences. |
+| [testing.md](docs/testing.md) | Suites A–M, e2e, couverture des exigences. |
 | [printing-and-sharing.md](docs/printing-and-sharing.md) | Impression ESC/POS, formats 58/80/A4, lien de ticket signé. |
 | [final-report.md](docs/final-report.md) | Bilan d'implémentation et limites restantes. |
 

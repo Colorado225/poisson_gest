@@ -16,9 +16,9 @@ implémentées et couvertes par des tests automatisés.
 | Indicateur | Résultat |
 |---|---|
 | Compilation TypeScript stricte | 0 erreur (`npm run lint`) |
-| Tests Vitest | 13 fichiers, 72 tests, 100 % verts (`npm test`) |
+| Tests Vitest | 14 fichiers, 78 tests, 100 % verts (`npm test`) |
 | Tables PostgreSQL | 56 (+30 énumérations), 2 migrations versionnées |
-| Services métier | 16 modules + 36 commandes typées |
+| Services métier | 17 modules + 36 commandes typées |
 | Pages protégées | 25 pages rôle + connexion + compte + tickets + messages + notifications |
 | Gardes de rôle | vérifiés (redirections 307 conformes) |
 
@@ -43,7 +43,8 @@ implémentées et couvertes par des tests automatisés.
 | 14. Documents de vente | Ticket 58/80 mm et facture simplifiée A4 imprimables, numéro = référence de vente, montants figés, accès par boutique | `ticket.service`, `/tickets/[id]`, tests J |
 | 15. Mentions fiscales | NCC, RCCM, raison sociale, téléphone, adresse, mention de pied et taux de TVA configurables par le propriétaire ; ventilation TVA extraite du TTC ; « Document non fiscal » sans NCC | `organization.service`, `Paramètres`, tests K |
 | 16. Impression et partage | Flux ESC/POS 58/80 mm (Web Serial), translittération CP437, lien de ticket signé 7 jours | `escpos.ts`, `/tickets/[id]`, tests L |
-| 17. Tests et documentation | Suites A–L, e2e, 15 documents, rapport de migration | `tests/`, `e2e/`, `docs/` |
+| 17. Exports serveur | CSV paginés côté serveur (ventes, charges, stocks, audit), bornés et triés de façon déterministe | `export.service`, `Paramètres`, tests M |
+| 18. Tests et documentation | Suites A–M, e2e, 15 documents, rapport de migration | `tests/`, `e2e/`, `docs/` |
 
 ## 3. Détail fonctionnel
 
@@ -65,6 +66,12 @@ Programmation d'une charge (loyer, électricité, salaires), bouton **« Régler
 l'échéance »** avec montant réellement payé et moyen de paiement, comptabilisation
 immédiate, ventilation, avancement automatique de l'échéance et protection
 contre le double règlement.
+
+### Exports serveur paginés (nouveau)
+Depuis `Paramètres` : export CSV des **ventes**, **charges**, **stocks** et du
+**journal d'audit**, assemblé page par page par le serveur (`exportPage`) avec
+tri déterministe et plafond explicite — la taille de l'instantané chargé ne
+borne plus les exports. Réservé au propriétaire (`FINANCE_VIEW`).
 
 ### Impression thermique et partage (nouveau)
 Depuis `/tickets/[id]` : impression **ESC/POS** directe vers une imprimante
@@ -105,7 +112,7 @@ analyses, audit).
   404 pour l'entrepôt et pour une vente d'une autre boutique ; `?format=a4` et
   `?format=58` 200, mentions NCC/RCCM et ventilation TVA rendues
   (15 000 FCFA TTC → 12 712 HT + 2 288 TVA).
-- **Tests** : 72 tests Vitest verts, dont immuabilité par triggers, idempotence,
+- **Tests** : 78 tests Vitest verts, dont immuabilité par triggers, idempotence,
   cloisonnement des tickets et prévision/paiement des charges.
 - **Sécurité** : cookies httpOnly, sessions révocables, rate limit, aucun mot de
   passe en clair, aucune route d'inscription propriétaire.
@@ -131,9 +138,10 @@ analyses, audit).
    référence de vente — pas de certification e-facture ni de déclaration
    automatisée, qui exigent un raccordement à la DGI.
 7. **Rotation du secret** `AUTH_SECRET` = déconnexion de tous les utilisateurs.
-8. **Exports volumineux** : les CSV sont générés côté client à partir de
-   l'instantané chargé ; au-delà de plusieurs dizaines de milliers de lignes, une
-   génération serveur paginée sera nécessaire.
+8. **Exports volumineux** : désormais générés **côté serveur par pages
+   bornées** (500 lignes par défaut, 2 000 maximum, plafond de 20 000 lignes par
+   export). Au-delà, il faudra un export asynchrone (fichier stocké + lien de
+   téléchargement), la mémoire du navigateur restant la limite.
 
 ## 6. Recommandations pour la suite
 

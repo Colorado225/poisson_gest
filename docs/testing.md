@@ -18,10 +18,11 @@ jeu de démonstration chargé pour chaque fichier).
 | **J — Tickets de caisse** | `tests/j-tickets.test.ts` | Ticket du vendeur depuis sa boutique, montants figés et cohérents, refus d'une autre boutique, propriétaire autorisé et entrepôt refusé, identifiant inconnu, tarif modifié sans effet, vente remboursée encore imprimable. |
 | **K — Mentions fiscales** | `tests/k-fiscal-mentions.test.ts` | Enregistrement audité par le propriétaire seul, extraction de TVA TTC=`HT`+`TVA`, validation NCC/RCCM/téléphone/taux, document « non fiscal » sans NCC. |
 | **L — Impression et partage** | `tests/l-thermal-print.test.ts` | Flux ESC/POS (init, cadrage 32/48 colonnes, coupe, tiroir), translittération CP437, mentions de remboursement, jeton de partage signé (valide, expiré, falsifié, autre vente), cloisonnement conservé. |
+| **M — Exports paginés** | `tests/m-exports.test.ts` | Couverture exacte du volume sans doublon, page au-delà de la fin, valeurs réelles (stocks/charges), refus des rôles non habilités, pagination bornée, CSV sûr (BOM, séparateur, guillemets, formules neutralisées). |
 | **H — Commandes et périmètre** | `tests/h-commands.test.ts` | Exécution via `runCommand`, commande inconnue refusée, permissions côté serveur, instantané filtré par établissement. |
 | **Format / argent** | `tests/format-money.test.ts` | FCFA entiers, grammes, lignes PIECE/KG, plafonnement des remises, COGS, divisions par zéro. |
 
-**Total : 72 tests**, tous verts (`npm test`).
+**Total : 78 tests**, tous verts (`npm test`).
 
 ## 2. Couverture des exigences MAJ.md (A → G)
 

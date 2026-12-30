@@ -5,6 +5,7 @@ import { useErp } from '../../lib/erp/store';
 import { formatDateShort, formatDateTime, formatFcfa, formatNumberFr, formatQty, formatRoleLabel } from '../../lib/erp/format';
 import { computeCoverageDays, computeSellThroughRate } from '../../lib/erp/analytics';
 import { downloadCsv } from '../../lib/erp/csv';
+import { downloadDatasetCsv } from '../../lib/erp/csv-server';
 import { Field, KpiCard, Modal, MotionGrid, PageHeader, StatusText } from '../../components/ui/Primitives';
 import type { AllocationMethod, ExpenseRecurrence, PaymentMethod, Role } from '../../lib/erp/types';
 
@@ -1537,41 +1538,24 @@ export function OwnerSettingsView() {
     setFiscalSaving(false);
   };
 
-  const exportAudit = () => {
-    downloadCsv(
-      `poissonneriepro-journal-audit-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['Horodatage', 'Acteur', 'Role', 'Action', 'Entite', 'Reference', 'Resume'],
-      state.auditLogs.map((log) => [
-        formatDateTime(log.createdAt),
-        log.actorName,
-        formatRoleLabel(log.actorRole),
-        log.action,
-        log.entityType,
-        log.entityId,
-        log.summary,
-      ])
-    );
-  };
+  const [exporting, setExporting] = useState<string | null>(null);
+  const [exportInfo, setExportInfo] = useState<{ tone: 'ok' | 'error'; message: string } | null>(null);
 
-  const exportStock = () => {
-    downloadCsv(
-      `poissonneriepro-stocks-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['Etablissement', 'Produit', 'Unite', 'Disponible', 'Reserve', 'En transit', 'Seuil'],
-      state.balances.map((balance) => {
-        const product = state.products.find((item) => item.id === balance.productId);
-        const threshold = state.thresholds.find(
-          (item) => item.siteId === balance.siteId && item.productId === balance.productId
-        );
-        return [
-          state.sites.find((site) => site.id === balance.siteId)?.name ?? balance.siteId,
-          product?.name ?? balance.productId,
-          product?.stockUnit ?? '',
-          balance.availableQty,
-          balance.reservedQty,
-          balance.inTransitQty,
-          threshold?.minQty ?? 0,
-        ];
-      })
+  /**
+   * Export serveur paginé : la base est interrogée par lots bornés, la
+   * mémoire du navigateur ne reçoit que les pages nécessaires.
+   */
+  const exportDataset = async (dataset: 'sales' | 'expenses' | 'stock' | 'audit', label: string) => {
+    setExporting(dataset);
+    setExportInfo(null);
+    const result = await downloadDatasetCsv(dataset, (loaded, total) => {
+      setExportInfo({ tone: 'ok', message: `${label} : ${loaded} / ${total} lignes…` });
+    });
+    setExporting(null);
+    setExportInfo(
+      result.ok
+        ? { tone: 'ok', message: `${label} : ${result.rows ?? 0} lignes exportées.` }
+        : { tone: 'error', message: result.error ?? 'Export impossible.' }
     );
   };
 
@@ -1623,13 +1607,40 @@ export function OwnerSettingsView() {
             psql "$DATABASE_URL_UNPOOLED" &lt; backup.sql
           </div>
           <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 sm:gap-3 pt-1">
-            <button onClick={exportStock} className="erp-btn-secondary">
-              <Download className="w-4 h-4" /> Export stocks (CSV)
-            </button>
-            <button onClick={exportAudit} className="erp-btn-secondary">
-              <Download className="w-4 h-4" /> Journal d’audit (CSV)
-            </button>
+            {(
+              [
+                ['sales', 'Ventes'],
+                ['expenses', 'Charges'],
+                ['stock', 'Stocks'],
+                ['audit', 'Journal d’audit'],
+              ] as const
+            ).map(([dataset, label]) => (
+              <button
+                key={dataset}
+                onClick={() => exportDataset(dataset, label)}
+                disabled={exporting !== null}
+                className="erp-btn-secondary disabled:opacity-60"
+              >
+                <Download className="w-4 h-4" />
+                {exporting === dataset ? 'Export…' : `${label} (CSV)`}
+              </button>
+            ))}
           </div>
+          <p className="text-[11px] text-slate-500">
+            Export serveur paginé (500 lignes par page) : les volumes importants ne dépendent plus de la taille de
+            l’instantané chargé.
+          </p>
+          {exportInfo && (
+            <p
+              className={
+                exportInfo.tone === 'ok'
+                  ? 'text-[11px] font-semibold text-teal-700 dark:text-teal-300'
+                  : 'text-[11px] font-semibold text-rose-700 dark:text-rose-300'
+              }
+            >
+              {exportInfo.message}
+            </p>
+          )}
         </div>
       </div>
 
