@@ -233,7 +233,8 @@ export type ReplenishmentStatus =
   | 'RECEIVED'
   | 'COMPLETED'
   | 'CANCELLED'
-  | 'DISCREPANCY';
+  | 'DISCREPANCY'
+  | 'EXPIRED';
 
 export type ReplenishmentAlert = {
   id: string;

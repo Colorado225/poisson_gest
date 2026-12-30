@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -10,6 +11,7 @@ import {
   Fish,
   LayoutDashboard,
   LogOut,
+  UserRound,
   Menu,
   MessageSquare,
   Moon,
@@ -86,7 +88,6 @@ export function AppShell({
     theme,
     toggleTheme,
     signOut,
-    signInAsUser,
     getSiteName,
     unreadNotificationsCount,
     unreadMessagesCount,
@@ -377,35 +378,22 @@ export function AppShell({
 
       {/* Mobile role switch + Footer / Logout */}
       <div className="p-3 border-t border-white/10 space-y-2.5 bg-black/15 pb-safe">
-        <div className="md:hidden px-1">
-          <label className="block text-[11px] text-slate-400 mb-1">Changer de compte</label>
-          <select
-            value={currentUser.id}
-            onChange={(e) => {
-              signInAsUser(e.target.value);
-              setMobileOpen(false);
-            }}
-            aria-label="Changer de compte"
-            className="w-full min-h-[42px] text-xs font-semibold rounded-xl border border-white/20 bg-white/10 text-white px-3 py-2 focus:outline-none focus:border-sky-400"
-          >
-            {state.users
-              .filter((u) => u.isActive)
-              .map((u) => (
-                <option key={u.id} value={u.id} className="text-slate-900">
-                  {u.name} — {formatRoleLabel(u.role)}
-                </option>
-              ))}
-          </select>
-        </div>
-
         <div className="px-2 py-1">
           <div className="text-xs font-semibold text-white truncate">{currentUser.name}</div>
           <div className="text-[11px] text-slate-400 truncate">{currentUser.email}</div>
         </div>
+        <Link
+          href="/compte"
+          onClick={() => setMobileOpen(false)}
+          className="w-full min-h-[42px] flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-white/15 bg-white/5 text-xs font-semibold text-slate-200 hover:bg-white/12 hover:text-white transition-colors"
+        >
+          <UserRound className="w-4 h-4" />
+          Mon compte
+        </Link>
         <motion.button
           whileHover={{ scale: 1.02 }}
           whileTap={{ scale: 0.96 }}
-          onClick={signOut}
+          onClick={() => void signOut()}
           className="w-full min-h-[42px] flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-white/15 bg-white/5 text-xs font-semibold text-slate-200 hover:bg-white/12 hover:text-white transition-colors cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
@@ -486,22 +474,6 @@ export function AppShell({
               <span className="hidden sm:inline">Rechercher…</span>
               <span className="hidden lg:inline font-mono-num text-[10px] text-slate-400">Ctrl+K</span>
             </motion.button>
-
-            {/* Quick role switch on tablet/desktop (also inside mobile drawer) */}
-            <select
-              value={currentUser.id}
-              onChange={(e) => signInAsUser(e.target.value)}
-              aria-label="Changer de compte"
-              className="hidden md:block min-h-[40px] text-xs font-semibold rounded-xl border-[1.5px] border-[var(--border-card)] bg-[var(--bg-surface)] text-slate-800 dark:text-slate-100 px-3 py-1.5 shadow-sm cursor-pointer focus:outline-none focus:border-sky-600"
-            >
-              {state.users
-                .filter((u) => u.isActive)
-                .map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} — {formatRoleLabel(u.role)}
-                  </option>
-                ))}
-            </select>
 
             <motion.button
               whileHover={{ scale: 1.06 }}

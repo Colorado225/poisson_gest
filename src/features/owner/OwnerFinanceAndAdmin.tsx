@@ -2,14 +2,20 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Download, Plus, RotateCcw, ShieldCheck, Undo2, Upload, UserPlus } from 'lucide-react';
 import { useErp } from '../../lib/erp/store';
 import { formatDateShort, formatDateTime, formatFcfa, formatNumberFr, formatQty, formatRoleLabel } from '../../lib/erp/format';
-import { computeCoverageDays, computeSellThroughRate } from '../../lib/erp/services';
-import { parseAndValidateBackupJson } from '../../lib/erp/backup';
+import { computeCoverageDays, computeSellThroughRate } from '../../lib/erp/analytics';
 import { downloadCsv } from '../../lib/erp/csv';
 import { Field, KpiCard, Modal, MotionGrid, PageHeader, StatusText } from '../../components/ui/Primitives';
 import type { AllocationMethod, ExpenseRecurrence, PaymentMethod, Role } from '../../lib/erp/types';
 
 export function OwnerExpensesView() {
-  const { state, getSiteName, createExpense, createExpenseCategory, createRecurringExpense } = useErp();
+  const {
+    state,
+    getSiteName,
+    createExpense,
+    createExpenseCategory,
+    createRecurringExpense,
+    payRecurringExpense,
+  } = useErp();
   const [open, setOpen] = useState(false);
   const [catOpen, setCatOpen] = useState(false);
   const [recOpen, setRecOpen] = useState(false);
@@ -35,6 +41,34 @@ export function OwnerExpensesView() {
     recurringTemplateId: null as string | null,
   });
 
+  const [settlement, setSettlement] = useState<{
+    templateId: string;
+    title: string;
+    amountFcfa: string;
+    paymentMethod: PaymentMethod;
+  } | null>(null);
+
+  const openSettlement = (template: { id: string; title: string; plannedAmountFcfa: number }) => {
+    setSettlement({
+      templateId: template.id,
+      title: template.title,
+      amountFcfa: String(template.plannedAmountFcfa),
+      paymentMethod: 'CASH',
+    });
+  };
+
+  const handleSettle = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!settlement) return;
+    const paid = await payRecurringExpense({
+      templateId: settlement.templateId,
+      amountFcfa: Number(settlement.amountFcfa),
+      paymentMethod: settlement.paymentMethod,
+      note: `Règlement de l’échéance « ${settlement.title} ».`,
+    });
+    if (paid) setSettlement(null);
+  };
+
   const totalValidated = state.expenses
     .filter((e) => e.status === 'VALIDATED')
     .reduce((s, e) => s + e.amountFcfa, 0);
@@ -43,10 +77,10 @@ export function OwnerExpensesView() {
     .filter((r) => r.status !== 'PAID')
     .reduce((s, r) => s + r.plannedAmountFcfa, 0);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (
-      createExpense({
+      await createExpense({
         title: form.title,
         categoryId: form.categoryId,
         siteScope: form.siteScope,
@@ -154,23 +188,10 @@ export function OwnerExpensesView() {
                 </span>
                 {r.status !== 'PAID' ? (
                   <button
-                    onClick={() => {
-                      setForm({
-                        title: r.title,
-                        categoryId: r.categoryId,
-                        siteScope: r.siteScope,
-                        amountFcfa: String(r.plannedAmountFcfa),
-                        paymentMethod: 'CASH',
-                        allocationMethod: r.allocationMethod,
-                        customShopAPercent: '50',
-                        notes: 'Paiement échéance récurrente',
-                        recurringTemplateId: r.id,
-                      });
-                      setOpen(true);
-                    }}
+                    onClick={() => openSettlement(r)}
                     className="erp-btn-secondary !py-2 !px-3 !text-xs"
                   >
-                    Marquer payée
+                    Régler l’échéance
                   </button>
                 ) : (
                   <span className="text-slate-400">Réglée</span>
@@ -207,23 +228,10 @@ export function OwnerExpensesView() {
                   <td className="py-3 px-4 text-right">
                     {r.status !== 'PAID' ? (
                       <button
-                        onClick={() => {
-                          setForm({
-                            title: r.title,
-                            categoryId: r.categoryId,
-                            siteScope: r.siteScope,
-                            amountFcfa: String(r.plannedAmountFcfa),
-                            paymentMethod: 'CASH',
-                            allocationMethod: r.allocationMethod,
-                            customShopAPercent: '50',
-                            notes: 'Paiement échéance récurrente',
-                            recurringTemplateId: r.id,
-                          });
-                          setOpen(true);
-                        }}
+                        onClick={() => openSettlement(r)}
                         className="text-sky-700 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
                       >
-                        Marquer payée
+                        Régler l’échéance
                       </button>
                     ) : (
                       <span className="text-slate-400">Réglée</span>
@@ -371,12 +379,72 @@ export function OwnerExpensesView() {
         </form>
       </Modal>
 
+      {/* Settlement Modal */}
+      <Modal
+        open={Boolean(settlement)}
+        onClose={() => setSettlement(null)}
+        title="Régler une charge récurrente"
+        description="La prévision n’est comptabilisée qu’après ce règlement : saisissez le montant réellement payé."
+      >
+        {settlement && (
+          <form onSubmit={handleSettle} className="space-y-4">
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-[var(--border-subtle)] p-3 text-xs space-y-1">
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500">Charge</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">{settlement.title}</span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500">Montant prévu</span>
+                <span className="font-mono-num font-semibold">
+                  {formatFcfa(
+                    state.recurringExpenses.find((item) => item.id === settlement.templateId)?.plannedAmountFcfa ?? 0
+                  )}
+                </span>
+              </div>
+            </div>
+
+            <Field label="Montant réellement payé (FCFA)">
+              <input
+                type="number"
+                min={1}
+                required
+                value={settlement.amountFcfa}
+                onChange={(event) => setSettlement({ ...settlement, amountFcfa: event.target.value })}
+                className="erp-input font-mono-num"
+              />
+            </Field>
+
+            <Field label="Moyen de paiement">
+              <select
+                value={settlement.paymentMethod}
+                onChange={(event) =>
+                  setSettlement({ ...settlement, paymentMethod: event.target.value as PaymentMethod })
+                }
+                className="erp-input"
+              >
+                <option value="CASH">Espèces</option>
+                <option value="MOBILE_MONEY">Mobile Money</option>
+              </select>
+            </Field>
+
+            <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setSettlement(null)} className="erp-btn-secondary">
+                Annuler
+              </button>
+              <button type="submit" className="erp-btn-primary">
+                Enregistrer le règlement
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
       {/* New Expense Category Modal */}
       <Modal open={catOpen} onClose={() => setCatOpen(false)} title="Nouvelle catégorie de charge">
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            if (createExpenseCategory({ name: newExpCatName })) {
+            if (await createExpenseCategory({ name: newExpCatName })) {
               setNewExpCatName('');
               setCatOpen(false);
             }
@@ -407,10 +475,10 @@ export function OwnerExpensesView() {
         description="Les charges prévues ne sont jamais comptabilisées comme payées tant que vous n’avez pas validé leur règlement."
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (
-              createRecurringExpense({
+              await createRecurringExpense({
                 title: recForm.title,
                 categoryId: recForm.categoryId,
                 siteScope: recForm.siteScope,
@@ -485,10 +553,10 @@ export function OwnerCashAndSalesView() {
   const [refundId, setRefundId] = useState<string | null>(null);
   const [refundReason, setRefundReason] = useState('');
 
-  const handleRefund = (e: React.FormEvent) => {
+  const handleRefund = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!refundId) return;
-    if (refundSale({ saleId: refundId, reason: refundReason })) {
+    if (await refundSale({ saleId: refundId, reason: refundReason })) {
       setRefundId(null);
       setRefundReason('');
     }
@@ -1237,10 +1305,10 @@ export function OwnerUsersView() {
     assignedSiteId: state.sites.find((s) => s.code === 'SHOP_A')?.id ?? '',
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (
-      createUser({
+      await createUser({
         name: form.name,
         email: form.email,
         role: form.role,
@@ -1409,68 +1477,51 @@ export function OwnerUsersView() {
 }
 
 export function OwnerSettingsView() {
-  const { state, resetDemoData, restoreBackupState, notifyToast } = useErp();
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [pendingRestore, setPendingRestore] = useState<{
-    rawJson: string;
-    fileName: string;
-    productsCount: number;
-    salesCount: number;
-    movementsCount: number;
-  } | null>(null);
+  const { state } = useErp();
 
-  const handleExportBackup = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `poissonneriepro-ci-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const exportAudit = () => {
+    downloadCsv(
+      `poissonneriepro-journal-audit-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Horodatage', 'Acteur', 'Role', 'Action', 'Entite', 'Reference', 'Resume'],
+      state.auditLogs.map((log) => [
+        formatDateTime(log.createdAt),
+        log.actorName,
+        formatRoleLabel(log.actorRole),
+        log.action,
+        log.entityType,
+        log.entityId,
+        log.summary,
+      ])
+    );
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (file.size > 15 * 1024 * 1024) {
-      notifyToast('error', 'Fichier trop volumineux (limite 15 Mo).');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const rawJson = typeof reader.result === 'string' ? reader.result : '';
-      const validation = parseAndValidateBackupJson(rawJson);
-      if (!validation.ok) {
-        notifyToast('error', validation.error);
-        return;
-      }
-      setPendingRestore({
-        rawJson,
-        fileName: file.name,
-        productsCount: validation.data.products.length,
-        salesCount: validation.data.sales.length,
-        movementsCount: validation.data.movements.length,
-      });
-    };
-    reader.onerror = () => {
-      notifyToast('error', 'Impossible de lire le fichier sélectionné.');
-    };
-    reader.readAsText(file);
-  };
-
-  const confirmRestore = () => {
-    if (!pendingRestore) return;
-    if (restoreBackupState(pendingRestore.rawJson)) {
-      setPendingRestore(null);
-    }
+  const exportStock = () => {
+    downloadCsv(
+      `poissonneriepro-stocks-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Etablissement', 'Produit', 'Unite', 'Disponible', 'Reserve', 'En transit', 'Seuil'],
+      state.balances.map((balance) => {
+        const product = state.products.find((item) => item.id === balance.productId);
+        const threshold = state.thresholds.find(
+          (item) => item.siteId === balance.siteId && item.productId === balance.productId
+        );
+        return [
+          state.sites.find((site) => site.id === balance.siteId)?.name ?? balance.siteId,
+          product?.name ?? balance.productId,
+          product?.stockUnit ?? '',
+          balance.availableQty,
+          balance.reservedQty,
+          balance.inTransitQty,
+          threshold?.minQty ?? 0,
+        ];
+      })
+    );
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Paramètres & sauvegardes"
-        description="Configuration de l’organisation PoissonneriePro CI, export/restauration contrôlée de sauvegarde JSON et réinitialisation de l’environnement de démonstration."
+        title="Paramètres & gouvernance des données"
+        description="Configuration de l’organisation, source de vérité PostgreSQL (Neon) et exports d’exploitation contrôlés."
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -1489,80 +1540,50 @@ export function OwnerSettingsView() {
               <span className="text-slate-500">Devise</span>
               <span className="font-mono-num font-semibold">{state.organization.currency} (XOF)</span>
             </div>
-            <div className="flex justify-between py-2">
+            <div className="flex justify-between py-2 border-b border-[var(--border-subtle)]">
               <span className="text-slate-500">Unités autorisées</span>
               <span className="font-semibold">PIECE · KG (sans découpe)</span>
+            </div>
+            <div className="flex justify-between py-2">
+              <span className="text-slate-500">Établissements</span>
+              <span className="font-semibold">{state.sites.length}</span>
             </div>
           </div>
         </div>
 
-        <div className="erp-card p-5 space-y-4">
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Sauvegarde & restauration locale</h2>
+        <div className="erp-card p-5 space-y-3">
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Source de vérité & sauvegardes</h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-            Les données fonctionnent actuellement dans le stockage local de votre navigateur (Cloud SQL non activé).
-            Exportez un instantané JSON complet, restaurez une sauvegarde validée ou réinitialisez la démonstration.
+            Les données opérationnelles vivent exclusivement dans PostgreSQL (Neon). Les sauvegardes
+            sont gérées par la base : instantanés Neon (restauration à un instant précis) et
+            <span className="font-semibold"> pg_dump</span> planifié. Aucun fichier JSON local n’est une source
+            opérationnelle.
           </p>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json,.json"
-            onChange={handleFileChange}
-            className="hidden"
-          />
-          <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 sm:gap-3">
-            <button onClick={handleExportBackup} className="erp-btn-secondary">
-              <Download className="w-4 h-4" />
-              Exporter JSON
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3 font-mono-num text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+            npm run db:migrate<br />
+            pg_dump "$DATABASE_URL_UNPOOLED" &gt; backup.sql<br />
+            psql "$DATABASE_URL_UNPOOLED" &lt; backup.sql
+          </div>
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 sm:gap-3 pt-1">
+            <button onClick={exportStock} className="erp-btn-secondary">
+              <Download className="w-4 h-4" /> Export stocks (CSV)
             </button>
-            <button onClick={() => fileInputRef.current?.click()} className="erp-btn-primary">
-              <Upload className="w-4 h-4" />
-              Restaurer JSON
-            </button>
-            <button onClick={resetDemoData} className="erp-btn-danger">
-              <RotateCcw className="w-4 h-4" />
-              Réinitialiser démo
+            <button onClick={exportAudit} className="erp-btn-secondary">
+              <Download className="w-4 h-4" /> Journal d’audit (CSV)
             </button>
           </div>
         </div>
       </div>
 
-      <Modal
-        open={Boolean(pendingRestore)}
-        onClose={() => setPendingRestore(null)}
-        title="Confirmer la restauration de sauvegarde"
-        description="Le fichier a été validé (structure, quantités positives, compte propriétaire actif et aucune unité CUT). Cette action remplacera l’état local actuel."
-      >
-        {pendingRestore && (
-          <div className="space-y-4 text-xs">
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-[var(--border-subtle)] space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Fichier</span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">{pendingRestore.fileName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Produits</span>
-                <span className="font-mono-num font-semibold">{pendingRestore.productsCount}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Ventes enregistrées</span>
-                <span className="font-mono-num font-semibold">{pendingRestore.salesCount}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Mouvements de stock</span>
-                <span className="font-mono-num font-semibold">{pendingRestore.movementsCount}</span>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setPendingRestore(null)} className="erp-btn-secondary">
-                Annuler
-              </button>
-              <button type="button" onClick={confirmRestore} className="erp-btn-primary">
-                Remplacer et restaurer
-              </button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      <div className="erp-card p-5 space-y-3">
+        <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Sécurité & sessions</h2>
+        <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5 list-disc pl-5">
+          <li>Sessions serveur opaques, cookie httpOnly, expiration 12 h, révocation immédiate à la désactivation d’un compte.</li>
+          <li>Mots de passe hachés (bcrypt, coût 12) ; aucun mot de passe en clair n’est stocké ni journalisé.</li>
+          <li>Chaque mutation est autorisée côté serveur (rôle, établissement, permission) puis journalisée.</li>
+          <li>Les pièces jointes et exports sont réservés aux rôles autorisés (propriétaire pour les charges).</li>
+        </ul>
+      </div>
     </div>
   );
 }

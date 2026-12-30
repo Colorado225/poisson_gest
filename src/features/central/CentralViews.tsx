@@ -168,7 +168,7 @@ export function CentralReceiptsView() {
   const cartonsNum = Number(form.cartonsReceived) || 0;
   const theoreticalPiece = cartonsNum * activePkg;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProduct) return;
     const rawActual = Number(form.actualQtyDisplay.replace(',', '.'));
@@ -178,7 +178,7 @@ export function CentralReceiptsView() {
         : Math.round(rawActual);
 
     if (
-      recordPortReceipt({
+      await recordPortReceipt({
         supplierName: form.supplierName,
         origin: form.origin,
         productId: selectedProduct.id,
@@ -450,12 +450,12 @@ export function CentralDailyCountView() {
   const prod = state.products.find((p) => p.id === productId);
   const theoretical = state.balances.find((b) => b.siteId === central?.id && b.productId === productId)?.availableQty ?? 0;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!central || !prod) return;
     const raw = Number(physicalDisplay.replace(',', '.'));
     const stored = prod.stockUnit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
-    if (recordDailyCount({ siteId: central.id, productId: prod.id, physicalQty: stored, comment })) {
+    if (await recordDailyCount({ siteId: central.id, productId: prod.id, physicalQty: stored, comment })) {
       setPhysicalDisplay('');
       setComment('');
     }
@@ -541,13 +541,13 @@ export function CentralRequestsView() {
 
   const prod = state.products.find((p) => p.id === form.productId);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!prod) return;
     const raw = Number(form.proposedQtyDisplay.replace(',', '.'));
     const stored = prod.stockUnit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
     if (
-      proposeReplenishment({
+      await proposeReplenishment({
         targetSiteId: form.targetSiteId,
         productId: prod.id,
         proposedQty: stored,
@@ -728,12 +728,12 @@ export function CentralTransfersView() {
   const [slipTransfer, setSlipTransfer] = useState<StockTransfer | null>(null);
   const [qtyDisplay, setQtyDisplay] = useState('');
 
-  const handleDispatch = (e: React.FormEvent) => {
+  const handleDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!dispatching) return;
     const raw = Number(qtyDisplay.replace(',', '.'));
     const stored = dispatching.unit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
-    if (dispatchTransfer({ transferId: dispatching.id, dispatchQty: stored })) {
+    if (await dispatchTransfer({ transferId: dispatching.id, dispatchQty: stored })) {
       setDispatching(null);
     }
   };

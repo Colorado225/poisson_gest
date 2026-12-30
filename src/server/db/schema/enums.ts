@@ -1,0 +1,165 @@
+import { pgEnum } from 'drizzle-orm/pg-core';
+
+/**
+ * PostgreSQL enum types.
+ *
+ * Absolute rule (MAJ.md §4.1): the only stock units are `PIECE` and `KG`.
+ * No `CUT` value exists anywhere in the database, so a cut-fish stock can never
+ * be persisted: the constraint is enforced by PostgreSQL itself.
+ */
+export const roleEnum = pgEnum('role', ['OWNER', 'CENTRAL_MANAGER', 'SELLER']);
+
+export const siteTypeEnum = pgEnum('site_type', ['CENTRAL_WAREHOUSE', 'SHOP']);
+
+export const stockUnitEnum = pgEnum('stock_unit', ['PIECE', 'KG']);
+
+export const stockMovementTypeEnum = pgEnum('stock_movement_type', [
+  'PORT_RECEIPT',
+  'TRANSFER_DISPATCH',
+  'TRANSFER_RECEIPT',
+  'SALE',
+  'RETURN_ACCEPTED',
+  'INVENTORY_ADJUSTMENT_APPROVED',
+]);
+
+export const lotStatusEnum = pgEnum('lot_status', ['AVAILABLE', 'DEPLETED', 'QUARANTINED']);
+
+export const stockCountStatusEnum = pgEnum('stock_count_status', ['MATCHED', 'HAS_ANOMALIES']);
+
+export const anomalySourceEnum = pgEnum('anomaly_source', [
+  'DAILY_COUNT',
+  'TRANSFER_DISCREPANCY',
+  'PORT_RECEIPT',
+]);
+
+export const anomalyStatusEnum = pgEnum('anomaly_status', [
+  'PENDING_OWNER',
+  'APPROVED_ADJUSTMENT',
+  'REJECTED',
+]);
+
+export const replenishmentAlertTriggerEnum = pgEnum('replenishment_alert_trigger', [
+  'LOW_STOCK',
+  'OUT_OF_STOCK',
+  'SELLER_SIGNAL',
+]);
+
+export const replenishmentAlertStatusEnum = pgEnum('replenishment_alert_status', [
+  'ACTIVE',
+  'CONVERTED',
+  'RESOLVED',
+]);
+
+export const replenishmentStatusEnum = pgEnum('replenishment_status', [
+  'ALERT_CREATED',
+  'NEED_REVIEW',
+  'PROPOSED_BY_CENTRAL',
+  'PENDING_OWNER_APPROVAL',
+  'APPROVED',
+  'REJECTED',
+  'PREPARING',
+  'DISPATCHED',
+  'PARTIALLY_RECEIVED',
+  'RECEIVED',
+  'COMPLETED',
+  'CANCELLED',
+  'DISCREPANCY',
+  'EXPIRED',
+]);
+
+export const replenishmentDecisionEnum = pgEnum('replenishment_decision', [
+  'APPROVE',
+  'REJECT',
+  'REQUEST_DETAILS',
+  'CANCEL',
+]);
+
+export const transferStatusEnum = pgEnum('transfer_status', [
+  'PREPARING',
+  'DISPATCHED',
+  'PARTIALLY_RECEIVED',
+  'RECEIVED',
+  'DISCREPANCY',
+  'COMPLETED',
+  'CANCELLED',
+]);
+
+export const discountTypeEnum = pgEnum('discount_type', ['PERCENTAGE', 'FIXED_AMOUNT']);
+
+export const promotionStatusEnum = pgEnum('promotion_status', [
+  'ACTIVE',
+  'PAUSED',
+  'EXHAUSTED',
+  'ENDED',
+  'SCHEDULED',
+]);
+
+export const promotionTargetKindEnum = pgEnum('promotion_target_kind', [
+  'PRODUCT',
+  'CATEGORY',
+  'SITE',
+]);
+
+export const paymentMethodEnum = pgEnum('payment_method', ['CASH', 'MOBILE_MONEY']);
+
+export const saleStatusEnum = pgEnum('sale_status', ['COMPLETED', 'REFUNDED']);
+
+export const cashSessionStatusEnum = pgEnum('cash_session_status', ['OPEN', 'CLOSED']);
+
+export const cashMovementTypeEnum = pgEnum('cash_movement_type', [
+  'OPENING_FLOAT',
+  'CASH_SALE',
+  'MOBILE_MONEY_SALE',
+  'CASH_OUT',
+  'REFUND_OUT',
+]);
+
+export const expenseRecurrenceEnum = pgEnum('expense_recurrence', [
+  'ONE_TIME',
+  'WEEKLY',
+  'MONTHLY',
+  'QUARTERLY',
+  'ANNUAL',
+]);
+
+export const allocationMethodEnum = pgEnum('allocation_method', [
+  'DIRECT',
+  'EQUAL',
+  'REVENUE_SHARE',
+  'CUSTOM',
+]);
+
+export const expenseStatusEnum = pgEnum('expense_status', ['VALIDATED', 'CANCELLED']);
+
+export const recurringExpenseStatusEnum = pgEnum('recurring_expense_status', [
+  'DUE',
+  'UPCOMING',
+  'PAID',
+]);
+
+export const notificationTypeEnum = pgEnum('notification_type', [
+  'LOW_STOCK',
+  'OUT_OF_STOCK',
+  'SELLER_SIGNAL',
+  'REPLENISHMENT_REQUEST',
+  'REPLENISHMENT_APPROVED',
+  'REPLENISHMENT_REJECTED',
+  'TRANSFER_DISPATCHED',
+  'TRANSFER_RECEIVED',
+  'TRANSFER_DISCREPANCY',
+  'STOCK_ANOMALY',
+  'PROMO_ACTIVATED',
+  'PROMO_LOW_QUOTA',
+  'PROMO_EXHAUSTED',
+  'CASH_CLOSED',
+  'CASH_DISCREPANCY',
+  'EXPENSE_DUE',
+]);
+
+export const conversationScopeEnum = pgEnum('conversation_scope', [
+  'ALL',
+  'CENTRAL',
+  'SHOP_A',
+  'SHOP_B',
+  'DIRECT',
+]);

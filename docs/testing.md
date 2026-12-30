@@ -1,27 +1,74 @@
-# Tests de non-régression (A à M)
+# Tests et vérifications
 
-La suite automatisée Vitest est définie dans [`tests/erp.test.ts`](../tests/erp.test.ts) et couvre l'ensemble des règles impératives de `MAJ.md` (Partie 22) :
+## 1. Suites automatisées (Vitest)
 
-| Suite | Couverture |
+Exécution : `npm test` (PostgreSQL en mémoire via PGlite, migrations appliquées,
+jeu de démonstration chargé pour chaque fichier).
+
+| Suite | Fichier | Couverture |
+|---|---|---|
+| **A — Règles métier** | `tests/a-business-rules.test.ts` | Unités PIECE/KG sans découpe, non-rétroactivité du conditionnement, cloisonnement boutique, RBAC (charges, finance, promotions), messages sans effet métier, montants entiers. |
+| **B — Authentification** | `tests/b-auth-security.test.ts` | bcrypt, robustesse, propriétaire unique, création de comptes, limitation de tentatives, démo désactivée hors moteur local, révocation de sessions, rotation de mot de passe. |
+| **C — Stocks et lots** | `tests/c-stock-lots.test.ts` | Quantité physique seule en stock, écart d'arrivage, FEFO puis FIFO, point journalier non destructif, décision propriétaire, mouvement d'ajustement. |
+| **D — Chaîne de réapprovisionnement** | `tests/d-workflow.test.ts` | Aucun transfert avant approbation, auto-approbation refusée, réservation central libérée à l'expédition, expédition partielle sans réservation orpheline, réception partielle, anomalie, clôture, traçabilité des lots. |
+| **E — Ventes et caisse** | `tests/e-sales-cash.test.ts` | Prix + quota + COGS, idempotence, épuisement de promotion, remboursement, écart de clôture, vente sans caisse refusée. |
+| **F — Finances** | `tests/f-analytics.test.ts` | CA = somme des lignes, transferts hors CA, résultat opérationnel, séparation KG/PIECE, impact d'une vente. |
+| **G — Journal et idempotence** | `tests/g-journal.test.ts` | Mouvements immuables (triggers), audit inaltérable, unicité de clé d'idempotence, journalisation des décisions. |
+| **I — Charges récurrentes** | `tests/i-recurring-expenses.test.ts` | Prévision non comptée avant règlement, dépense validée + ventilation, audit, double règlement refusé (y compris via le formulaire), refus non-propriétaire, cycle suivant exigible, montant nul refusé. |
+| **H — Commandes et périmètre** | `tests/h-commands.test.ts` | Exécution via `runCommand`, commande inconnue refusée, permissions côté serveur, instantané filtré par établissement. |
+| **Format / argent** | `tests/format-money.test.ts` | FCFA entiers, grammes, lignes PIECE/KG, plafonnement des remises, COGS, divisions par zéro. |
+
+**Total : 55 tests**, tous verts (`npm test`).
+
+## 2. Couverture des exigences MAJ.md (A → G)
+
+| Exigence MAJ.md | Tests |
 |---|---|
-| Test A — Permissions | Blocage vendeur (prix, promo, approbation, cross-boutique) et blocage responsable central (auto-approbation, dépenses) — 3 cas |
-| Test B — Approbation | Refus sans mouvement de stock, approbation avec quantité ajustée, blocage sur-expédition et sur-réception |
-| Test C — Stock | Arrivage réel uniquement + anomalie d'écart, point journalier non destructif jusqu'à validation propriétaire — 2 cas |
-| Test D — Promotions | Remise -15 % ciblée Boutique B uniquement, plein tarif Boutique A, épuisement automatique `EXHAUSTED`, idempotence, restitution au remboursement |
-| Test E — Caisse | Clôture avec écart documenté, verrouillage session clôturée, ouverture nouvelle session |
-| Test F — Finances | Répartition explicite des charges communes (`CUSTOM`), couverture `null` si ventes nulles, taux d'écoulement |
-| Test G — Règle de découpe | Refus strict de l'unité `CUT` et vérification d'intégrité `PIECE` / `KG` sur tout l'état |
-| Test H — Promos catégorie & restauration JSON | Quotas séparés `PIECE` / `KG` par catégorie entière, blocage des chevauchements, validation stricte JSON (rejet corrompu, `CUT`, absence de `OWNER` actif) — 2 cas |
-| Test I — Catalogue & charges | Archivage doux produits/catégories, catégories de dépenses et charges récurrentes (`DUE`, non comptées comme payées) réservés au propriétaire |
-| Test J — Traçabilité FEFO | Priorité d'allocation au lot ayant la date d'expiration la plus proche lors d'un transfert entrepôt vers boutique |
-| Test K — Messagerie cloisonnée | Blocage de la diffusion `ALL` et des messages cross-boutique pour les vendeurs ; autorisation des canaux conformes par rôle |
-| Test L — Annulation réapprovisionnement | Annulation propriétaire d'une demande approuvée non expédiée, libération du stock réservé, blocage d'expédition et interdiction après expédition ou aux non-propriétaires |
-| Test M — Édition catalogue & décaissement | Modification propriétaire des catégories et fiches produits (RBAC, unicité SKU, `stockUnit` verrouillé) et sortie de caisse `CASH_OUT` documentée (solde, motif, session clôturée, cross-boutique) — 2 cas |
+| A. Permissions et rôles | A3, A4, A5, A6, B5, H3, H4 |
+| B. Approbation avant réapprovisionnement | D1, D2, D3 |
+| C. Stocks, lots, point journalier | C1, C2, C3, A2 |
+| D. Promotions à quota | E1, E3, A5 |
+| E. Caisse et écarts | E5, B8 |
+| F. Finances et indicateurs | F1, F2, F3, F4, E1, I1 |
+| G. Immutabilité et idempotence | G1–G5, E2, E4 |
 
-Total : **18 tests automatisés** répartis sur les suites A à M.
+## 3. Tests de bout en bout (Playwright)
 
-## Exécution
+`e2e/auth.spec.ts`, `e2e/owner.spec.ts`, `e2e/seller.spec.ts` — 9 scénarios :
+redirection des pages protégées, connexion par mot de passe, connexion démo,
+indicateurs du tableau de bord, navigation, garde de rôle, vente et ticket, caisse.
+
+Prérequis : `npx playwright install chromium`, puis `npm run e2e`.
+
+> Dans l'environnement de développement utilisé pour cette livraison, aucun
+> navigateur Playwright n'est installé (téléchargement indisponible) : les
+> scénarios sont écrits et listés (`npx playwright test --list`) mais n'ont pas
+> été exécutés ici. Les parcours correspondants ont été vérifiés manuellement
+> par requêtes HTTP authentifiées (toutes les pages des trois espaces
+> répondent 200, les gardes renvoient les redirections attendues).
+
+## 4. Vérifications statiques
 
 ```bash
-npm test
+npm run lint   # tsc --noEmit : 0 erreur
 ```
+
+## 5. Vérification manuelle rapide
+
+| Étape | Attendu |
+|---|---|
+| `/` sans session | redirection `/connexion` |
+| Connexion propriétaire | `/proprietaire/dashboard` |
+| Vendeur → `/proprietaire/dashboard` | redirection `/boutique/vente` |
+| `/proprietaire/approvisionnements` | demandes en attente, boutons approuver/refuser |
+| `/boutique/vente` | POS, panier, encaissement (caisse ouverte) |
+| `/compte` | identité, sessions actives, changement de mot de passe |
+| `/messages` | conversations filtrées par rôle |
+| `/notifications` | alertes de stock, écarts, approbations |
+
+## 6. Données de test
+
+Le seed crée un historique de 4 jours (arrivages, transferts approuvés, ventes,
+sessions de caisse clôturées dont une avec écart, promotion Tilapia −15 % en
+Boutique B, charges ventilées). Les tests ajoutent leurs propres données dans
+une base en mémoire jetable : aucun état résiduel entre deux exécutions.

@@ -1,17 +1,74 @@
-# Guide de déploiement
+# Déploiement
 
-## Mode actuel (SPA statique + stockage local)
+## 1. Prérequis
+
+- Node.js ≥ 20, npm.
+- Base PostgreSQL Neon (région proche d'Abidjan, ex. `eu-central-1`).
+- Hébergement Next.js (Vercel ou serveur Node).
+- Domaine en HTTPS (cookies `secure` en production).
+
+## 2. Variables d'environnement
+
+| Variable | Obligatoire | Description |
+|---|:--:|---|
+| `DATABASE_URL` | ✅ (prod) | Chaîne Neon via **pooler** (`-pooler`), `sslmode=require`. |
+| `DATABASE_URL_UNPOOLED` | ✅ (migrations) | Connexion directe pour DDL et `pg_dump`. |
+| `AUTH_SECRET` | ✅ | Secret ≥ 32 caractères (sessions). |
+| `APP_ENV` | ✅ | `production` (désactive le seed et la connexion démo). |
+| `DATABASE_POOL_MAX` | — | Taille du pool `pg` (défaut 10). |
+| `SEED_DEMO_DATA` | — | `false` en production. |
+| `PGLITE_DATA_DIR` | — | Développement local uniquement. |
+
+Sans `DATABASE_URL`, l'application bascule sur PGlite : **acceptable en
+développement, interdit en production** (stockage éphémère selon l'hébergeur).
+
+## 3. Procédure (Vercel + Neon)
+
 ```bash
-npm install
-npm run lint     # Vérification TypeScript
-npm test         # Tests de non-régression A à G
-npm run build    # Production build dans dist/
+# 1. Base
+createdb / console Neon → créer le projet, récupérer les deux chaînes
+
+# 2. Migrations (depuis un poste ou une CI avec accès)
+DATABASE_URL_UNPOOLED=... npm run db:migrate
+
+# 3. Premier propriétaire (une seule fois)
+OWNER_EMAIL=... OWNER_NAME=... OWNER_PASSWORD=... npm run db:create-owner
+
+# 4. Déploiement applicatif
+vercel --prod        # ou: npm ci && npm run build && npm start
 ```
 
-Déployer le contenu du répertoire `dist/` via AI Studio Publish ou tout hébergeur statique HTTPS.
+`npm run db:seed` est refusé si `APP_ENV=production` ou si des comptes existent.
 
-## Évolution future avec base PostgreSQL hébergée
-Si vous décidez ultérieurement d'activer une base PostgreSQL (Cloud SQL ou Neon) :
-1. Provisionner la base et configurer l'authentification côté serveur.
-2. Migrer les fonctions pures de `src/lib/erp/services.ts` vers des endpoints API transactionnels serveur.
-3. Remplacer `localStorage` dans `src/lib/erp/store.tsx` par des appels API authentifiés.
+## 4. Après déploiement
+
+1. `GET /connexion` → 200, aucun compte de démonstration affiché.
+2. Connexion propriétaire → tableau de bord, indicateurs non nuls.
+3. Connexion entrepôt → arrivages, point journalier.
+4. Connexion vendeur A → `/boutique/vente`, tentative `/proprietaire` → redirection.
+5. Vérifier `Set-Cookie: pp_session` avec `HttpOnly`, `Secure`, `SameSite=Lax`.
+
+## 5. Exploitation
+
+| Sujet | Recommandation |
+|---|---|
+| Migrations | Étape CI dédiée avant le déploiement (jamais au démarrage du serveur). |
+| Sauvegardes | PITR Neon + `pg_dump` quotidien (voir backup-and-restore.md). |
+| Journaux | Conserver les erreurs serveur ; `COMMAND_FAILED` est journalisé en base. |
+| Supervision | Alerter sur : erreurs 5xx, latence > 2 s, échecs de connexion en rafale, sessions expirées anormales. |
+| Rotation des secrets | `AUTH_SECRET` : rotation = déconnexion générale (acceptable hors heures d'ouverture). |
+| Accès base | Rôles Neon séparés : application (DML) et migrations (DDL). |
+
+## 6. Sécurité de production
+
+- Pas de `NEXT_PUBLIC_` pour un secret.
+- Pas de route d'initialisation publique : `db:create-owner` s'exécute en local/CI.
+- Cookies `secure` + `httpOnly` + `sameSite=lax`, sessions serveur révocables.
+- En-têtes : `robots: noindex, nofollow` sur l'application.
+- Journal d'audit immuable : conserver la table en lecture seule applicative.
+
+## 7. Retour arrière
+
+1. Redéployer le commit précédent.
+2. Si une migration est en cause : restaurer l'instantané Neon antérieur.
+3. Vérifier les trois espaces, puis informer les utilisateurs.

@@ -1,0 +1,815 @@
+import 'server-only';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { getDb, type Database } from '../db/client';
+import {
+  cashMovements,
+  cashSessions,
+  expenseAllocations,
+  expenseCategories,
+  expenses,
+  inventoryLots,
+  organizations,
+  portReceiptLines,
+  portReceipts,
+  productCategories,
+  productPackagingVersions,
+  productPriceVersions,
+  productStockThresholds,
+  products,
+  promotionQuotaAllocations,
+  promotionTargets,
+  promotions,
+  recurringExpenseTemplates,
+  replenishmentAlerts,
+  replenishmentEvents,
+  replenishmentRequests,
+  saleAllocations,
+  saleLines,
+  sales,
+  sites,
+  stockAnomalies,
+  stockBalances,
+  stockCountLines,
+  stockCounts,
+  stockMovements,
+  stockTransferEvents,
+  stockTransferLines,
+  stockTransfers,
+  suppliers,
+  users,
+} from '../db/schema';
+import type {
+  Site,
+  AllocationMethod,
+  AppNotification,
+  AuditLog,
+  CashSession,
+  ErpDatabaseState,
+  Expense,
+  InventoryLot,
+  Message,
+  PortReceipt,
+  Promotion,
+  RecurringExpenseTemplate,
+  ReplenishmentRequest,
+  Sale,
+  StockAnomaly,
+  StockCount,
+  StockTransfer,
+  User,
+} from '@/lib/erp/types';
+import type { Actor } from '../policies/permissions';
+import { listAuditLogs } from '../services/audit.service';
+import { listMessagesForActor } from '../services/messaging.service';
+import { listNotificationsForActor } from '../services/notification.service';
+
+/**
+ * Assemblage du DTO transmis au frontend.
+ *
+ * Règle : le périmètre est calculé CÔTÉ SERVEUR à partir du rôle et de
+ * l'établissement de l'acteur. Le client ne reçoit jamais de données hors
+ * périmètre (un vendeur ne voit ni l'autre boutique, ni les marges, ni les
+ * charges). Aucun hash de mot de passe n'est exposé.
+ */
+export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
+  const db = await getDb();
+  const isOwner = actor.role === 'OWNER';
+  const isCentral = actor.role === 'CENTRAL_MANAGER';
+  const isSeller = actor.role === 'SELLER';
+  const sellerSiteId = actor.siteId;
+
+  const [organization] = await db
+    .select()
+    .from(organizations)
+    .where(eq(organizations.id, actor.organizationId))
+    .limit(1);
+  if (!organization) throw new Error('Organisation introuvable.');
+
+  const siteRows = await db
+    .select()
+    .from(sites)
+    .where(eq(sites.organizationId, actor.organizationId))
+    .orderBy(asc(sites.type), asc(sites.code));
+
+  const visibleSiteIds = isSeller ? (sellerSiteId ? [sellerSiteId] : []) : siteRows.map((site) => site.id);
+
+  // Les noms d'utilisateurs sont nécessaires aux libellés ; les comptes complets
+  // ne sont exposés qu'au propriétaire.
+  const userRows = isOwner
+    ? await db.select().from(users).where(eq(users.organizationId, actor.organizationId)).orderBy(asc(users.name))
+    : await db
+        .select()
+        .from(users)
+        .where(
+          and(
+            eq(users.organizationId, actor.organizationId),
+            isSeller
+              ? sql`(${users.assignedSiteId} = ${sellerSiteId ?? ''} OR ${users.role} IN ('OWNER', 'CENTRAL_MANAGER'))`
+              : sql`true`
+          )
+        )
+        .orderBy(asc(users.name));
+
+  const categoryRows = await db
+    .select()
+    .from(productCategories)
+    .where(eq(productCategories.organizationId, actor.organizationId))
+    .orderBy(asc(productCategories.displayOrder), asc(productCategories.name));
+
+  const productRows = await db
+    .select()
+    .from(products)
+    .where(eq(products.organizationId, actor.organizationId))
+    .orderBy(asc(products.name));
+  const productIds = productRows.map((product) => product.id);
+
+  const packagingRows = productIds.length
+    ? await db
+        .select()
+        .from(productPackagingVersions)
+        .where(inArray(productPackagingVersions.productId, productIds))
+        .orderBy(asc(productPackagingVersions.effectiveFrom))
+    : [];
+
+  const priceRows = productIds.length
+    ? await db
+        .select()
+        .from(productPriceVersions)
+        .where(inArray(productPriceVersions.productId, productIds))
+        .orderBy(asc(productPriceVersions.effectiveFrom))
+    : [];
+
+  const thresholdRows = await db
+    .select()
+    .from(productStockThresholds)
+    .where(eq(productStockThresholds.organizationId, actor.organizationId));
+
+  const balanceRows = await db
+    .select()
+    .from(stockBalances)
+    .where(
+      and(
+        eq(stockBalances.organizationId, actor.organizationId),
+        isSeller ? eq(stockBalances.siteId, sellerSiteId ?? '') : sql`true`
+      )
+    );
+
+  const lotRows = await db
+    .select()
+    .from(inventoryLots)
+    .where(
+      and(
+        eq(inventoryLots.organizationId, actor.organizationId),
+        isSeller ? eq(inventoryLots.siteId, sellerSiteId ?? '') : sql`true`
+      )
+    )
+    .orderBy(desc(inventoryLots.receivedAt));
+
+  const movementRows = await db
+    .select()
+    .from(stockMovements)
+    .where(
+      and(
+        eq(stockMovements.organizationId, actor.organizationId),
+        isSeller
+          ? sql`(${stockMovements.sourceSiteId} = ${sellerSiteId ?? ''} OR ${stockMovements.destinationSiteId} = ${sellerSiteId ?? ''})`
+          : sql`true`
+      )
+    )
+    .orderBy(desc(stockMovements.createdAt))
+    .limit(500);
+
+  // ─── Réceptions et arrivages (propriétaire + entrepôt) ─────────────────────
+  const receiptRows = isSeller
+    ? []
+    : await db
+        .select()
+        .from(portReceipts)
+        .where(eq(portReceipts.organizationId, actor.organizationId))
+        .orderBy(desc(portReceipts.receivedAt));
+  const receiptIds = receiptRows.map((receipt) => receipt.id);
+  const receiptLineRows = receiptIds.length
+    ? await db.select().from(portReceiptLines).where(inArray(portReceiptLines.receiptId, receiptIds))
+    : [];
+
+  const supplierRows = isSeller
+    ? []
+    : await db.select().from(suppliers).where(eq(suppliers.organizationId, actor.organizationId)).orderBy(asc(suppliers.name));
+
+  // ─── Points journaliers et anomalies ───────────────────────────────────────
+  const countRows = isSeller
+    ? []
+    : await db
+        .select()
+        .from(stockCounts)
+        .where(eq(stockCounts.organizationId, actor.organizationId))
+        .orderBy(desc(stockCounts.countedAt))
+        .limit(200);
+  const countIds = countRows.map((count) => count.id);
+  const countLineRows = countIds.length
+    ? await db.select().from(stockCountLines).where(inArray(stockCountLines.countId, countIds))
+    : [];
+
+  const anomalyRows = isSeller
+    ? []
+    : await db
+        .select()
+        .from(stockAnomalies)
+        .where(eq(stockAnomalies.organizationId, actor.organizationId))
+        .orderBy(desc(stockAnomalies.createdAt))
+        .limit(200);
+
+  // ─── Réapprovisionnements ─────────────────────────────────────────────────
+  const alertConditions = [
+    eq(replenishmentAlerts.organizationId, actor.organizationId),
+    ...(isSeller && sellerSiteId ? [eq(replenishmentAlerts.siteId, sellerSiteId)] : []),
+  ];
+  const alertRows = await db
+    .select()
+    .from(replenishmentAlerts)
+    .where(and(...alertConditions))
+    .orderBy(desc(replenishmentAlerts.createdAt))
+    .limit(200);
+
+  const requestRows = await db
+    .select()
+    .from(replenishmentRequests)
+    .where(
+      and(
+        eq(replenishmentRequests.organizationId, actor.organizationId),
+        isSeller && sellerSiteId ? eq(replenishmentRequests.targetSiteId, sellerSiteId) : sql`true`
+      )
+    )
+    .orderBy(desc(replenishmentRequests.createdAt))
+    .limit(200);
+  const requestIds = requestRows.map((request) => request.id);
+  const requestEventRows = requestIds.length
+    ? await db
+        .select()
+        .from(replenishmentEvents)
+        .where(inArray(replenishmentEvents.requestId, requestIds))
+        .orderBy(asc(replenishmentEvents.createdAt))
+    : [];
+
+  // ─── Transferts ───────────────────────────────────────────────────────────
+  const transferRows = await db
+    .select()
+    .from(stockTransfers)
+    .where(
+      and(
+        eq(stockTransfers.organizationId, actor.organizationId),
+        isSeller && sellerSiteId ? eq(stockTransfers.destinationSiteId, sellerSiteId) : sql`true`
+      )
+    )
+    .orderBy(desc(stockTransfers.createdAt))
+    .limit(200);
+  const transferIds = transferRows.map((transfer) => transfer.id);
+  const transferLineRows = transferIds.length
+    ? await db.select().from(stockTransferLines).where(inArray(stockTransferLines.transferId, transferIds))
+    : [];
+  const transferEventRows = transferIds.length
+    ? await db
+        .select()
+        .from(stockTransferEvents)
+        .where(inArray(stockTransferEvents.transferId, transferIds))
+        .orderBy(asc(stockTransferEvents.createdAt))
+    : [];
+
+  // ─── Promotions ───────────────────────────────────────────────────────────
+  const promotionRows = await db
+    .select()
+    .from(promotions)
+    .where(eq(promotions.organizationId, actor.organizationId))
+    .orderBy(desc(promotions.createdAt));
+  const promotionIds = promotionRows.map((promotion) => promotion.id);
+  const promotionTargetRows = promotionIds.length
+    ? await db.select().from(promotionTargets).where(inArray(promotionTargets.promotionId, promotionIds))
+    : [];
+  const promotionQuotaRows = promotionIds.length
+    ? await db
+        .select()
+        .from(promotionQuotaAllocations)
+        .where(inArray(promotionQuotaAllocations.promotionId, promotionIds))
+    : [];
+
+  // ─── Ventes et caisses ────────────────────────────────────────────────────
+  // Le responsable central n'accède pas aux données financières sensibles.
+  const canSeeSales = isOwner || isSeller;
+  const saleConditions = [
+    eq(sales.organizationId, actor.organizationId),
+    ...(isSeller && sellerSiteId ? [eq(sales.siteId, sellerSiteId)] : []),
+  ];
+  const saleRows = canSeeSales
+    ? await db.select().from(sales).where(and(...saleConditions)).orderBy(desc(sales.createdAt)).limit(500)
+    : [];
+  const saleIds = saleRows.map((sale) => sale.id);
+  const saleLineRows = saleIds.length
+    ? await db.select().from(saleLines).where(inArray(saleLines.saleId, saleIds))
+    : [];
+  const saleLineIds = saleLineRows.map((line) => line.id);
+  const allocationRows = saleLineIds.length
+    ? await db.select().from(saleAllocations).where(inArray(saleAllocations.saleLineId, saleLineIds))
+    : [];
+
+  const cashConditions = [
+    eq(cashSessions.organizationId, actor.organizationId),
+    ...(isSeller && sellerSiteId ? [eq(cashSessions.siteId, sellerSiteId)] : []),
+  ];
+  const cashSessionRows = isOwner || isSeller
+    ? await db.select().from(cashSessions).where(and(...cashConditions)).orderBy(desc(cashSessions.openedAt)).limit(200)
+    : [];
+  const cashSessionIds = cashSessionRows.map((session) => session.id);
+  const cashMovementRows = cashSessionIds.length
+    ? await db
+        .select()
+        .from(cashMovements)
+        .where(inArray(cashMovements.sessionId, cashSessionIds))
+        .orderBy(asc(cashMovements.createdAt))
+    : [];
+
+  // ─── Charges (propriétaire uniquement) ────────────────────────────────────
+  const expenseCategoryRows = isOwner
+    ? await db
+        .select()
+        .from(expenseCategories)
+        .where(eq(expenseCategories.organizationId, actor.organizationId))
+        .orderBy(asc(expenseCategories.name))
+    : [];
+  const expenseRows = isOwner
+    ? await db
+        .select()
+        .from(expenses)
+        .where(eq(expenses.organizationId, actor.organizationId))
+        .orderBy(desc(expenses.date))
+        .limit(300)
+    : [];
+  const expenseIds = expenseRows.map((expense) => expense.id);
+  const expenseAllocationRows = expenseIds.length
+    ? await db.select().from(expenseAllocations).where(inArray(expenseAllocations.expenseId, expenseIds))
+    : [];
+  const recurringRows = isOwner
+    ? await db
+        .select()
+        .from(recurringExpenseTemplates)
+        .where(eq(recurringExpenseTemplates.organizationId, actor.organizationId))
+        .orderBy(asc(recurringExpenseTemplates.nextDueDate))
+    : [];
+
+  // ─── Communication ────────────────────────────────────────────────────────
+  const [messages, notifications, audit] = await Promise.all([
+    listMessagesForActor(actor),
+    listNotificationsForActor(actor),
+    isOwner ? listAuditLogs(actor.organizationId, 200) : Promise.resolve<AuditLog[]>([]),
+  ]);
+
+  const userNameById = new Map(userRows.map((user) => [user.id, user.name]));
+
+  const mappedUsers: User[] = userRows.map((user) => ({
+    id: user.id,
+    organizationId: user.organizationId,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    assignedSiteId: user.assignedSiteId,
+    isActive: user.isActive,
+    createdAt: user.createdAt.toISOString(),
+  }));
+
+  const mappedLots: InventoryLot[] = lotRows.map((lot) => ({
+    id: lot.id,
+    lotCode: lot.lotCode,
+    productId: lot.productId,
+    siteId: lot.siteId,
+    receiptId: lot.receiptId ?? '',
+    receivedAt: lot.receivedAt.toISOString(),
+    expiryDate: lot.expiryDate ? lot.expiryDate.toISOString() : null,
+    unit: lot.unit,
+    receivedQty: lot.receivedQty,
+    availableQty: lot.availableQty,
+    unitCostFcfa: lot.unitCost,
+    status: lot.status,
+  }));
+
+  const mappedReceipts: PortReceipt[] = receiptRows.map((receipt) => ({
+    id: receipt.id,
+    reference: receipt.reference,
+    supplierName: receipt.supplierName,
+    origin: receipt.origin,
+    receivedAt: receipt.receivedAt.toISOString(),
+    siteId: receipt.siteId,
+    notes: receipt.notes,
+    createdBy: receipt.createdBy ?? '',
+    createdAt: receipt.createdAt.toISOString(),
+    lines: receiptLineRows
+      .filter((line) => line.receiptId === receipt.id)
+      .map((line) => ({
+        id: line.id,
+        receiptId: line.receiptId,
+        productId: line.productId,
+        cartonsReceived: line.cartonsReceived,
+        packagingVersionId: line.packagingVersionId,
+        piecesPerCartonSnapshot: line.piecesPerCartonSnapshot,
+        theoreticalQty: line.theoreticalQty,
+        actualQty: line.actualQty,
+        discrepancyQty: line.discrepancyQty,
+        measuredWeightGrams: line.measuredWeightGrams,
+        unitCostFcfa: line.unitCost,
+        lotId: line.lotId ?? '',
+        expiryDate: line.expiryDate ? line.expiryDate.toISOString() : null,
+      })),
+  }));
+
+  const mappedCounts: StockCount[] = countRows.map((count) => ({
+    id: count.id,
+    siteId: count.siteId,
+    countedAt: count.countedAt.toISOString(),
+    createdBy: count.createdBy ?? '',
+    status: count.status,
+    lines: countLineRows
+      .filter((line) => line.countId === count.id)
+      .map((line) => ({
+        id: line.id,
+        productId: line.productId,
+        theoreticalQty: line.theoreticalQty,
+        physicalQty: line.physicalQty,
+        discrepancyQty: line.discrepancyQty,
+        comment: line.comment,
+      })),
+  }));
+
+  const mappedAnomalies: StockAnomaly[] = anomalyRows.map((anomaly) => ({
+    id: anomaly.id,
+    siteId: anomaly.siteId,
+    productId: anomaly.productId,
+    sourceType: anomaly.sourceType,
+    sourceRef: anomaly.sourceRef,
+    theoreticalQty: anomaly.theoreticalQty,
+    observedQty: anomaly.observedQty,
+    discrepancyQty: anomaly.discrepancyQty,
+    unit: anomaly.unit,
+    explanation: anomaly.explanation,
+    status: anomaly.status,
+    resolutionNote: anomaly.resolutionNote,
+    createdBy: anomaly.createdBy ?? '',
+    createdAt: anomaly.createdAt.toISOString(),
+    resolvedBy: anomaly.resolvedBy,
+    resolvedAt: anomaly.resolvedAt ? anomaly.resolvedAt.toISOString() : null,
+  }));
+
+  const mappedRequests: ReplenishmentRequest[] = requestRows.map((request) => ({
+    id: request.id,
+    reference: request.reference,
+    targetSiteId: request.targetSiteId,
+    productId: request.productId,
+    unit: request.unit,
+    alertId: request.alertId,
+    proposedQty: request.proposedQty,
+    approvedQty: request.approvedQty,
+    status: request.status,
+    reason: request.reason,
+    centralNote: request.centralNote,
+    ownerNote: request.ownerNote,
+    proposedBy: request.proposedBy,
+    proposedAt: request.proposedAt.toISOString(),
+    decidedBy: request.decidedBy,
+    decidedAt: request.decidedAt ? request.decidedAt.toISOString() : null,
+    transferId: transferRows.find((transfer) => transfer.replenishmentRequestId === request.id)?.id ?? null,
+    events: requestEventRows
+      .filter((event) => event.requestId === request.id)
+      .map((event) => ({
+        id: event.id,
+        timestamp: event.createdAt.toISOString(),
+        actorId: event.actorId ?? '',
+        actorName: event.actorName || userNameById.get(event.actorId ?? '') || 'Système',
+        action: event.action,
+        note: event.note,
+        fromStatus: event.fromStatus,
+        toStatus: event.toStatus,
+      })),
+  }));
+
+  const mappedTransfers: StockTransfer[] = transferRows.map((transfer) => ({
+    id: transfer.id,
+    reference: transfer.reference,
+    replenishmentRequestId: transfer.replenishmentRequestId,
+    sourceSiteId: transfer.sourceSiteId,
+    destinationSiteId: transfer.destinationSiteId,
+    productId: transfer.productId,
+    unit: transfer.unit,
+    approvedQty: transfer.approvedQty,
+    dispatchedQty: transfer.dispatchedQty,
+    receivedQty: transfer.receivedQty,
+    discrepancyQty: transfer.discrepancyQty,
+    status: transfer.status,
+    lotAllocations: transferLineRows
+      .filter((line) => line.transferId === transfer.id)
+      .map((line) => ({
+        lotId: line.lotId,
+        lotCode: line.lotCode,
+        qty: line.dispatchedQty,
+        unitCostFcfa: line.unitCost,
+      })),
+    dispatchedBy: transfer.dispatchedBy,
+    dispatchedAt: transfer.dispatchedAt ? transfer.dispatchedAt.toISOString() : null,
+    receivedBy: transfer.receivedBy,
+    receivedAt: transfer.receivedAt ? transfer.receivedAt.toISOString() : null,
+    receiptNote: transfer.receiptNote,
+    createdAt: transfer.createdAt.toISOString(),
+  }));
+
+  const visiblePromotions = isSeller
+    ? promotionRows.filter((promotion) =>
+        promotionTargetRows.some(
+          (target) => target.promotionId === promotion.id && target.kind === 'SITE' && target.siteId === sellerSiteId
+        )
+      )
+    : promotionRows;
+
+  const mappedPromotions: Promotion[] = visiblePromotions.map((promotion) => {
+    const targets = promotionTargetRows.filter((target) => target.promotionId === promotion.id);
+    return {
+      id: promotion.id,
+      name: promotion.name,
+      description: promotion.description,
+      discountType: promotion.discountType,
+      discountValue: promotion.discountValue,
+      targetScope: promotion.targetScope === 'CATEGORY' ? 'CATEGORY' : 'PRODUCTS',
+      targetProductIds: targets.filter((target) => target.kind === 'PRODUCT').map((target) => target.productId ?? ''),
+      targetCategoryId: targets.find((target) => target.kind === 'CATEGORY')?.categoryId ?? null,
+      targetSiteIds: targets.filter((target) => target.kind === 'SITE').map((target) => target.siteId ?? ''),
+      startsAt: promotion.startsAt.toISOString(),
+      endsAt: promotion.endsAt ? promotion.endsAt.toISOString() : null,
+      includeFutureRestocks: promotion.includeFutureRestocks,
+      status: promotion.status,
+      allocations: promotionQuotaRows
+        .filter((quota) => quota.promotionId === promotion.id)
+        .filter((quota) => !isSeller || quota.siteId === sellerSiteId)
+        .map((quota) => ({
+          productId: quota.productId,
+          siteId: quota.siteId,
+          unit: quota.unit,
+          initialQuota: quota.initialQuota,
+          consumedQuota: quota.consumedQuota,
+          remainingQuota: quota.remainingQuota,
+        })),
+      createdBy: promotion.createdBy ?? '',
+      createdAt: promotion.createdAt.toISOString(),
+    };
+  });
+
+  const mappedSales: Sale[] = saleRows.map((sale) => {
+    const lines = saleLineRows.filter((line) => line.saleId === sale.id);
+    return {
+      id: sale.id,
+      reference: sale.reference,
+      siteId: sale.siteId,
+      sellerId: sale.sellerId,
+      cashSessionId: sale.cashSessionId,
+      paymentMethod: sale.paymentMethod,
+      subtotalNormalFcfa: sale.subtotalNormal,
+      discountTotalFcfa: sale.discountTotal,
+      netTotalFcfa: sale.netTotal,
+      totalCogsFcfa: sale.totalCogs,
+      status: sale.status,
+      refundReason: sale.refundReason,
+      refundedAt: sale.refundedAt ? sale.refundedAt.toISOString() : null,
+      idempotencyKey: sale.idempotencyKey,
+      createdAt: sale.createdAt.toISOString(),
+      lines: lines.map((line) => ({
+        id: line.id,
+        productId: line.productId,
+        productNameSnapshot: line.productNameSnapshot,
+        unit: line.unit,
+        qty: line.qty,
+        normalUnitPriceFcfa: line.normalUnitPrice,
+        promotionId: line.promotionId,
+        promotionNameSnapshot: line.promotionNameSnapshot,
+        discountPerUnitFcfa: line.discountPerUnit,
+        finalUnitPriceFcfa: line.finalUnitPrice,
+        lineTotalNormalFcfa: line.lineTotalNormal,
+        lineDiscountTotalFcfa: line.lineDiscountTotal,
+        lineTotalFcfa: line.lineTotal,
+        cogsFcfa: line.cogs,
+        lotAllocations: allocationRows
+          .filter((allocation) => allocation.saleLineId === line.id)
+          .map((allocation) => ({
+            lotId: allocation.lotId,
+            lotCode: allocation.lotCode,
+            qty: allocation.qty,
+            unitCostFcfa: allocation.unitCost,
+          })),
+      })),
+    };
+  });
+
+  const mappedCashSessions: CashSession[] = cashSessionRows.map((session) => ({
+    id: session.id,
+    siteId: session.siteId,
+    sellerId: session.sellerId,
+    status: session.status,
+    openingFloatFcfa: session.openingFloat,
+    expectedCashFcfa: session.expectedCash,
+    mobileMoneyTotalFcfa: session.mobileMoneyTotal,
+    countedCashFcfa: session.countedCash,
+    discrepancyFcfa: session.discrepancy,
+    openingNote: session.openingNote,
+    closingNote: session.closingNote,
+    openedAt: session.openedAt.toISOString(),
+    closedAt: session.closedAt ? session.closedAt.toISOString() : null,
+    movements: cashMovementRows
+      .filter((movement) => movement.sessionId === session.id)
+      .map((movement) => ({
+        id: movement.id,
+        sessionId: movement.sessionId,
+        type: movement.type,
+        amountFcfa: movement.amount,
+        reference: movement.reference,
+        note: movement.note,
+        createdBy: movement.createdBy ?? '',
+        createdAt: movement.createdAt.toISOString(),
+      })),
+  }));
+
+  const mappedExpenses: Expense[] = expenseRows.map((expense) => ({
+    id: expense.id,
+    title: expense.title,
+    categoryId: expense.categoryId,
+    siteScope: expense.siteScope,
+    amountFcfa: expense.amount,
+    date: expense.date.toISOString(),
+    paymentMethod: expense.paymentMethod,
+    reference: expense.reference,
+    notes: expense.notes,
+    status: expense.status,
+    allocationMethod: expense.allocationMethod as AllocationMethod,
+    allocations: expenseAllocationRows
+      .filter((allocation) => allocation.expenseId === expense.id)
+      .map((allocation) => ({
+        siteId: allocation.siteId,
+        amountFcfa: allocation.amount,
+        percentage: allocation.percentage,
+      })),
+    recurringTemplateId: expense.recurringTemplateId,
+    createdBy: expense.createdBy ?? '',
+    createdAt: expense.createdAt.toISOString(),
+  }));
+
+  const mappedRecurring: RecurringExpenseTemplate[] = recurringRows.map((template) => ({
+    id: template.id,
+    title: template.title,
+    categoryId: template.categoryId,
+    siteScope: template.siteScope,
+    plannedAmountFcfa: template.plannedAmount,
+    recurrence: template.recurrence as RecurringExpenseTemplate['recurrence'],
+    nextDueDate: template.nextDueDate.toISOString(),
+    lastPaidDate: template.lastPaidDate ? template.lastPaidDate.toISOString() : null,
+    // Un cycle déjà réglé dont l'échéance est atteinte redevient exigible :
+    // le statut affiché ne ment jamais sur ce qui reste à payer.
+    status:
+      template.status === 'PAID' && template.nextDueDate.getTime() <= Date.now()
+        ? ('DUE' as RecurringExpenseTemplate['status'])
+        : template.status,
+    allocationMethod: template.allocationMethod as AllocationMethod,
+  }));
+
+  return {
+    version: 1,
+    organization: {
+      id: organization.id,
+      name: organization.name,
+      country: organization.country,
+      city: organization.city,
+      currency: 'FCFA',
+    },
+    sites: siteRows
+      .filter((site) => !isSeller || site.id === sellerSiteId || site.type === 'CENTRAL_WAREHOUSE')
+      .map((site) => ({
+        id: site.id,
+        organizationId: site.organizationId,
+        code: site.code as Site['code'],
+        name: site.name,
+        type: site.type,
+        location: site.location,
+        isActive: site.isActive,
+      })),
+    users: mappedUsers,
+    categories: categoryRows.map((category) => ({
+      id: category.id,
+      organizationId: category.organizationId,
+      name: category.name,
+      description: category.description,
+      displayOrder: category.displayOrder,
+      isActive: category.isActive,
+      createdBy: category.createdBy ?? '',
+      createdAt: category.createdAt.toISOString(),
+    })),
+    products: productRows.map((product) => ({
+      id: product.id,
+      organizationId: product.organizationId,
+      categoryId: product.categoryId,
+      sku: product.sku,
+      name: product.name,
+      description: product.description,
+      stockUnit: product.stockUnit,
+      imageUrl: product.imageUrl ?? undefined,
+      isActive: product.isActive,
+      createdAt: product.createdAt.toISOString(),
+      updatedAt: product.updatedAt.toISOString(),
+    })),
+    packagingVersions: packagingRows.map((version) => ({
+      id: version.id,
+      productId: version.productId,
+      piecesPerCarton: version.piecesPerCarton,
+      effectiveFrom: version.effectiveFrom.toISOString(),
+      effectiveTo: version.effectiveTo ? version.effectiveTo.toISOString() : null,
+      createdBy: version.createdBy ?? '',
+      createdAt: version.createdAt.toISOString(),
+    })),
+    priceVersions: priceRows.map((version) => ({
+      id: version.id,
+      productId: version.productId,
+      unit: version.unit,
+      priceAmountFcfa: version.priceAmount,
+      reason: version.reason,
+      effectiveFrom: version.effectiveFrom.toISOString(),
+      effectiveTo: version.effectiveTo ? version.effectiveTo.toISOString() : null,
+      createdBy: version.createdBy ?? '',
+      createdAt: version.createdAt.toISOString(),
+    })),
+    thresholds: thresholdRows.map((threshold) => ({
+      id: threshold.id,
+      productId: threshold.productId,
+      siteId: threshold.siteId,
+      minQty: threshold.minQty,
+      updatedBy: threshold.updatedBy ?? '',
+      updatedAt: threshold.updatedAt.toISOString(),
+    })),
+    suppliers: supplierRows.map((supplier) => ({
+      id: supplier.id,
+      name: supplier.name,
+      origin: supplier.origin,
+      contact: supplier.contact,
+    })),
+    portReceipts: mappedReceipts,
+    lots: mappedLots,
+    balances: balanceRows.map((balance) => ({
+      siteId: balance.siteId,
+      productId: balance.productId,
+      availableQty: balance.availableQty,
+      inTransitQty: balance.inTransitQty,
+      reservedQty: balance.reservedQty,
+      lastCountAt: balance.lastCountAt ? balance.lastCountAt.toISOString() : null,
+      lastReceiptAt: balance.lastReceiptAt ? balance.lastReceiptAt.toISOString() : null,
+      lastOutAt: balance.lastOutAt ? balance.lastOutAt.toISOString() : null,
+    })),
+    movements: movementRows.map((movement) => ({
+      id: movement.id,
+      productId: movement.productId,
+      lotId: movement.lotId,
+      sourceSiteId: movement.sourceSiteId,
+      destinationSiteId: movement.destinationSiteId,
+      qty: movement.qty,
+      unit: movement.unit,
+      type: movement.type,
+      businessRef: movement.businessRef,
+      note: movement.note,
+      createdBy: movement.createdBy ?? '',
+      createdAt: movement.createdAt.toISOString(),
+    })),
+    stockCounts: mappedCounts,
+    anomalies: mappedAnomalies,
+    alerts: alertRows.map((alert) => ({
+      id: alert.id,
+      siteId: alert.siteId,
+      productId: alert.productId,
+      triggerType: alert.triggerType,
+      urgency: alert.urgency === 'URGENT' ? 'URGENT' : 'NORMAL',
+      indicatedQty: alert.indicatedQty,
+      currentQtySnapshot: alert.currentQtySnapshot,
+      thresholdSnapshot: alert.thresholdSnapshot,
+      note: alert.note,
+      status: alert.status,
+      createdBy: alert.createdBy ?? '',
+      createdAt: alert.createdAt.toISOString(),
+    })),
+    replenishmentRequests: mappedRequests,
+    transfers: mappedTransfers,
+    promotions: mappedPromotions,
+    promotionUsages: [],
+    sales: mappedSales,
+    cashSessions: mappedCashSessions,
+    expenseCategories: expenseCategoryRows.map((category) => ({
+      id: category.id,
+      name: category.name,
+      isActive: category.isActive,
+    })),
+    recurringExpenses: mappedRecurring,
+    expenses: mappedExpenses,
+    messages: messages.map<Message>((message) => ({ ...message })),
+    notifications: notifications.map<AppNotification>((notification) => ({ ...notification })),
+    auditLogs: audit,
+    idempotencyKeys: [],
+  };
+}
+
+export type ErpSnapshot = ErpDatabaseState;

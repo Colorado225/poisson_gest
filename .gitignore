@@ -1,8 +1,16 @@
 node_modules/
+.next/
+out/
 build/
 dist/
 coverage/
+.data/
+playwright-report/
+test-results/
 .DS_Store
 *.log
-.env*
+.env
+.env.*
 !.env.example
+next-env.d.ts
+*.tsbuildinfo

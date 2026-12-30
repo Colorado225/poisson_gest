@@ -59,13 +59,13 @@ export function OwnerPromotionsView() {
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const pieceQuota = Math.round(Number(form.quotaPieceDisplay.replace(',', '.')));
     const kgGramsQuota = Math.round(Number(form.quotaKgDisplay.replace(',', '.')) * 1000);
 
     if (
-      createPromotion({
+      await createPromotion({
         name: form.name,
         description: form.description,
         discountType: form.discountType,

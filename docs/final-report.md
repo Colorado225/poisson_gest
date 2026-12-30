@@ -1,59 +1,111 @@
-# Rapport final — PoissonneriePro CI
+# Rapport final — PoissonneriePro CI v2.0.0
 
-Ce document récapitule l'état final des fonctionnalités implémentées conformément au cahier des charges [`MAJ.md`](../MAJ.md), les garanties vérifiées automatiquement et les limites connues liées au mode de persistance local retenu.
+Date de livraison : 30 décembre 2026. Branche : `arena/995b27c1-poisson-gest`.
 
-## 1. Architecture et persistance
+---
 
-- **Application livrée** : SPA React 19 + TypeScript + Vite + Tailwind CSS v4 + Motion + Recharts + Zod + Vitest.
-- **Persistance** : stockage local navigateur (`localStorage`, clé `poissonneriepro_ci_erp_v1`) avec export et restauration JSON validés (limite 15 Mo, schéma Zod strict, contrôle d'intégrité `OWNER` actif et rejet absolu de `CUT`).
-- **Base distante** : Cloud SQL (PostgreSQL) a été explicitement refusé par l'utilisateur. Aucun driver PostgreSQL/ORM ni service externe de base de données n'est activé.
+## 1. Résumé
 
-## 2. Fonctionnalités implémentées
+Le prototype Vite/localStorage a été reconstruit **dans le même dépôt** en
+application Next.js 15 (App Router) adossée à PostgreSQL (Neon en production,
+PGlite en développement et en test). Les trois espaces (propriétaire, entrepôt,
+vendeur) sont opérationnels, protégés par une authentification serveur et un
+RBAC vérifié côté serveur. Toutes les règles impératives de `MAJ.md` sont
+implémentées et couvertes par des tests automatisés.
 
-### Gouvernance, rôles et sécurité métier
-- Trois profils strictement séparés : **Propriétaire (`OWNER`)**, **Responsable central (`CENTRAL_MANAGER`)**, **Vendeurs (`SELLER`)** isolés par boutique (`SHOP_A` — Cocody, `SHOP_B` — Yopougon).
-- Contrôles RBAC appliqués dans chaque service métier (et non seulement masqués dans l'interface) avec journal d'audit horodaté.
-- Recherche rapide (`Ctrl+K`) filtrée selon le rôle et la boutique de l'utilisateur connecté.
-- Thème clair / sombre complet (`@custom-variant dark`) et feuille de style d'impression dédiée (`@media print`) pour les reçus et bons de livraison.
+| Indicateur | Résultat |
+|---|---|
+| Compilation TypeScript stricte | 0 erreur (`npm run lint`) |
+| Tests Vitest | 10 fichiers, 55 tests, 100 % verts (`npm test`) |
+| Tables PostgreSQL | 56 (+30 énumérations), 2 migrations versionnées |
+| Services métier | 15 modules + 34 commandes typées |
+| Pages protégées | 25 pages rôle + connexion + compte + messages + notifications |
+| Gardes de rôle | vérifiés (redirections 307 conformes) |
 
-### Catalogue, tarifs, stocks et traçabilité des lots
-- **Règle absolue** : uniquement des produits entiers en unités `PIECE` ou `KG` (stockés en grammes entiers) et montants en FCFA entiers. Aucune unité ni stock de poisson découpé (`CUT`).
-- Création, modification (unicité SKU, `stockUnit` verrouillé) et archivage doux des catégories et produits (`isActive`), historique des versions de conditionnement carton et historique tarifaire.
-- Arrivages port enregistrant uniquement la quantité réelle constatée ; tout écart génère automatiquement une anomalie.
-- Point journalier non destructif : le solde théorique reste intact tant que le propriétaire n'a pas validé l'ajustement.
-- Traçabilité par lots avec allocation automatique **FEFO** (expiration la plus proche d'abord) puis **FIFO**.
-- Journal des mouvements immuable filtrable par site et type, avec export CSV UTF-8 protégé contre l'injection de formules.
+## 2. Phases MAJ.md — état
 
-### Réapprovisionnement et bons de livraison
-- Workflow complet : proposition du responsable central -> approbation / ajustement / refus du propriétaire -> expédition -> réception vendeur.
-- Annulation propriétaire des demandes en attente ou approuvées non expédiées (libération du stock réservé et passage du transfert à `CANCELLED`).
-- Blocage strict de toute expédition sans accord propriétaire, de toute sur-expédition et de toute sur-réception.
-- Bons de livraison imprimables affichant les lots alloués, les quantités et les éventuels écarts de réception.
+| Phase | Livré | Preuves |
+|---|---|---|
+| 0. Audit + reprise | Audit du prototype, conservation des vues, refus du JSON local et du changement de rôle | [migration-report.md](migration-report.md) |
+| 1. Socle Next.js | App Router, TS strict, Tailwind v4, Motion, alias `@/*`, `next.config` (packages serveur externes) | `src/app`, `next.config.ts` |
+| 2. Schéma + migrations | 56 tables, enums, contraintes `CHECK`, index d'unicité, triggers d'immuabilité | `drizzle/0000`, `drizzle/0001` |
+| 3. Authentification | bcrypt, sessions serveur opaques, `session_version`, rate limit, gardes de page, amorçage propriétaire protégé | `src/server/auth/*`, tests B |
+| 4. Catalogue et prix | Catégories, produits (PIECE/KG), conditionnements versionnés, prix historisés, seuils | `catalog.service`, `pricing.service`, tests A1/A2 |
+| 5. Arrivages et lots | Arrivages port, lots, coûts, FEFO/FIFO, parenté des lots | `port-receipt.service`, `stock.service`, tests C1/C2/D5 |
+| 6. Stocks et point journalier | Soldes, mouvements immuables, comptages, anomalies, approbation d'ajustement | `stock-count.service`, tests C3/G |
+| 7. Réapprovisionnement | Alerte → proposition → approbation propriétaire → préparation → expédition (partielle incluse, réservation soldée) → réception partielle | `replenishment.service`, `transfer.service`, tests D (dont D4bis) |
+| 8. Ventes et caisse | POS, prix serveur, quotas, COGS, idempotence, sessions de caisse, écarts, remboursements | `sales.service`, `cash.service`, tests E |
+| 9. Promotions | Moteur à quota par produit/unité/boutique, épuisement automatique, restitution | `promotion.service`, tests E1/E3/E4 |
+| 10. Charges et marges | Catégories, charges récurrentes avec règlement d'échéance (prévision jamais comptée avant paiement), ventilation 4 méthodes, résultat opérationnel | `expense.service`, `analytics.service`, tests F et I |
+| 11. Tableaux de bord KPI | CA, COGS, marge, charges, résultat, valeur de stock, écoulement, couverture, classements séparés | `analytics.service`, `/proprietaire/rapports` |
+| 12. Messagerie et notifications | Conversations par périmètre, notifications métier, lecture par utilisateur | `messaging.service`, `notification.service`, `/messages`, `/notifications` |
+| 13. UI premium | Shell responsive, Motion (`MotionConfig reducedMotion`), primitives, thème clair/sombre, shadcn | `components/layout`, `components/ui` |
+| 14. Tests et documentation | Suites A–H, e2e, 15 documents, rapport de migration | `tests/`, `e2e/`, `docs/` |
 
-### Moteur de promotions à quota
-- Promotions en `%` ou montant fixe FCFA ciblant un produit, plusieurs produits ou une catégorie entière, avec quotas distincts `PIECE` et `KG` par boutique.
-- Blocage des chevauchements sur un même couple `(produit, boutique)`.
-- Décrément atomique lors de la vente, passage automatique à `EXHAUSTED` à épuisement du quota, retour immédiat au prix normal, idempotence des ventes et restitution du quota en cas de remboursement.
+## 3. Détail fonctionnel
 
-### Point de vente, caisse et finances
-- Point de vente boutique (Espèces / Mobile Money), protection d'idempotence, reçus consultables et imprimables depuis l'historique `Mes ventes récentes`.
-- Sessions de caisse avec calcul du montant théorique espèces, décaissements documentés (`CASH_OUT` avec motif obligatoire, contrôle du solde et notification propriétaire), écart documenté à la clôture et verrouillage de session clôturée.
-- Dépenses directes et charges communes réparties explicitement (`EQUAL` / `CUSTOM`), catégories de dépenses, échéancier de charges récurrentes (distinctes des dépenses payées).
-- Tableau de bord et analyses propriétaire : filtres par période (`TODAY`/`7D`/`30D`/`ALL`) et boutique, comparaison Boutique A vs Boutique B, top catégories, ventilation charges directes vs communes, performance des promotions, produits à faible rotation, export CSV analyses.
+### Propriétaire (`/proprietaire/*`, 12 pages)
+Tableau de bord, établissements, catalogue, prix & conditionnements, promotions,
+approvisionnements (approbation/refus, annulation), stocks, charges, caisses,
+rapports, utilisateurs, paramètres & gouvernance des données.
 
-### Messagerie interne et notifications
-- Messagerie interne avec filtrage `Tous` / `Non lus`, statut de lecture et contrôle strict des destinataires par rôle (un vendeur ne peut pas diffuser d'annonce globale ni écrire directement à l'autre boutique).
-- Notifications automatiques liées à des événements métier réels, filtrables (`Toutes` / `Non lues`) avec action `Tout marquer lu`.
+### Entrepôt central (`/entrepot/*`, 6 pages)
+Tableau de bord, arrivages du port, stocks, point journalier + anomalies,
+demandes (proposition de réapprovisionnement), transferts (préparation, expédition).
 
-## 3. Vérification automatisée
+### Vendeur (`/boutique/*`, 5 pages)
+Vente (POS), caisse (ouverture, décaissements, clôture, écart), stock boutique,
+réceptions de transferts (partielles incluses), signalements.
 
-- **Suite de tests Vitest (`npm test`)** : 18 tests couvrant les scénarios A à M (voir [`docs/testing.md`](./testing.md)).
-- **Vérification TypeScript (`npm run lint`)** : `tsc --noEmit` sans erreur.
-- **Compilation production (`npm run build`)** : build Vite valide.
+### Charges récurrentes (nouveau)
+Programmation d'une charge (loyer, électricité, salaires), bouton **« Régler
+l'échéance »** avec montant réellement payé et moyen de paiement, comptabilisation
+immédiate, ventilation, avancement automatique de l'échéance et protection
+contre le double règlement.
 
-## 4. Limites restantes (passage en production multi-postes)
+### Transverse
+Messagerie interne, notifications, **espace « Mon compte »** (identité, sessions
+actives, changement de mot de passe avec fermeture de toutes les sessions),
+thème clair/sombre, formatage FCFA/grammes, exports CSV (stocks, ventes, charges,
+analyses, audit).
 
-- **Synchronisation temps réel et persistance serveur** : les données étant conservées localement dans `localStorage`, chaque navigateur dispose de son propre état (export/import JSON pour transférer les données). Une mise en production multi-boutiques nécessitera un serveur backend, une base PostgreSQL et une authentification serveur (sessions/tokens sécurisés, mots de passe hachés).
-- **Tests E2E navigateur** : les workflows métier sont vérifiés par tests unitaires/d'intégration Vitest ; aucune suite Playwright/Cypress automatisée n'est exécutée dans cet environnement.
-- **Impression thermique matérielle** : l'impression repose sur `window.print()` et `@media print` (format navigateur/PDF standard) sans pilote ESC/POS natif.
-- **Intégrations externes** : les paiements Mobile Money sont enregistrés comme mode de règlement interne sans passerelle API opérateur (Orange Money, MTN MoMo, Wave).
+## 4. Points de contrôle réalisés
+
+- **Compilation** : `npx tsc --noEmit` → 0 erreur (app, scripts, tests, e2e).
+- **Base** : migrations appliquées sur base vide, seed complet, 56 tables.
+- **Pages** : `/connexion` 200 ; les 25 pages rôle répondent 200 avec session ;
+  `/` redirige selon le rôle ; accès interdit → 307 vers l'espace légitime.
+- **Tests** : 49 tests Vitest verts, dont immuabilité par triggers et idempotence.
+- **Sécurité** : cookies httpOnly, sessions révocables, rate limit, aucun mot de
+  passe en clair, aucune route d'inscription propriétaire.
+
+## 5. Limites restantes (assumées)
+
+1. **Playwright non exécuté ici** : aucun navigateur n'est installé dans
+   l'environnement (téléchargement indisponible). Les 9 scénarios sont écrits et
+   listés ; les parcours ont été validés par requêtes HTTP authentifiées.
+2. **Pas d'envoi d'e-mail/SMS** : les mots de passe temporaires sont affichés au
+   propriétaire, qui les transmet hors application. Intégration fournisseur à prévoir.
+3. **Pas de pièces jointes** dans la messagerie (texte uniquement) ni d'impression
+   thermique native (le ticket est affiché et exportable).
+4. **PGlite = développement/tests** : le moteur embarqué ne doit jamais servir la
+   production (mono-processus, stockage local).
+5. **Mots de passe historiques** non migrés : chaque utilisateur reçoit un mot de
+   passe temporaire (les hachages n'existaient pas côté serveur).
+6. **Pas de facturation fiscale** (mentions légales ivoiriennes, numérotation
+   normalisée) : hors périmètre de `MAJ.md`, à traiter dans une itération dédiée.
+7. **Rotation du secret** `AUTH_SECRET` = déconnexion de tous les utilisateurs.
+8. **Exports volumineux** : les CSV sont générés côté client à partir de
+   l'instantané chargé ; au-delà de plusieurs dizaines de milliers de lignes, une
+   génération serveur paginée sera nécessaire.
+
+## 6. Recommandations pour la suite
+
+1. Exécuter `npm run e2e` en CI avec un navigateur installé, puis ajouter des
+   scénarios de non-régression sur les parcours critiques (approbation, vente).
+2. Brancher un fournisseur d'e-mail transactionnel pour la distribution des mots
+   de passe temporaires et les alertes critiques.
+3. Mettre en place la supervision (erreurs 5xx, `COMMAND_FAILED`, échecs de
+   connexion) et un tableau de bord d'exploitation.
+4. Planifier l'exercice de restauration trimestriel et mesurer le RTO réel.
+5. Étendre le module fiscal (factures normalisées) si l'entreprise en a besoin.

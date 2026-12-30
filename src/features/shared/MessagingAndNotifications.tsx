@@ -82,9 +82,9 @@ export function MessagesView() {
       ? visibleMessages.filter((m) => !m.readByUserIds.includes(currentUser.id))
       : visibleMessages;
 
-  const handleSend = (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sendMessage({ recipientScope: activeScope, subject, body })) {
+    if (await sendMessage({ recipientScope: activeScope, subject, body })) {
       setSubject('');
       setBody('');
     }

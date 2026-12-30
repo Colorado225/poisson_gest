@@ -1,38 +1,119 @@
-# PoissonneriePro CI — ERP Multi-Établissements
+# PoissonneriePro CI
 
-Application de gestion complète d'une poissonnerie organisée autour d'un **Propriétaire**, d'un **Entrepôt central** (Vridi) et de **deux boutiques de détail** (Boutique A — Cocody, Boutique B — Yopougon), conforme au cahier des charges [`MAJ.md`](./MAJ.md).
+ERP de gestion d'une poissonnerie multi-établissements à Abidjan (Côte d'Ivoire) :
+**un entrepôt central**, **deux boutiques de détail**, un propriétaire décisionnaire.
 
-## Fonctionnalités principales
+> Trois espaces, une seule source de vérité : PostgreSQL (Neon en production,
+> moteur embarqué PGlite en développement). Aucune donnée métier ne vit dans le
+> navigateur.
 
-- **Trois espaces strictement cloisonnés** : Propriétaire (`OWNER`), Responsable central (`CENTRAL_MANAGER`), Vendeurs (`SELLER` rattaché à une boutique unique).
-- **Règle absolue** : uniquement des poissons d'origine entiers en unités `PIECE` ou `KG` (stockés en grammes entiers). Aucun produit ni stock découpé (`CUT`).
-- **Traçabilité des arrivages et lots** : écarts théorique vs réel enregistrés en anomalies, sortie FEFO puis FIFO.
-- **Workflow de réapprovisionnement contrôlé** : aucune expédition ne quitte l'entrepôt sans approbation explicite du propriétaire.
-- **Moteur de promotions à quota** : remises en `%` ou montant fixe FCFA ciblées par boutique et produit, épuisement automatique (`EXHAUSTED`) et restauration en cas de retour.
-- **Ventes & caisse** : point de vente rapide, paiements Espèces et Mobile Money, clés d'idempotence, clôture avec calcul d'écart et verrouillage.
-- **Charges, marges & KPI** : charges directes et communes réparties explicitement, export CSV UTF-8, classements strictement séparés entre `PIECE` et `KG`.
+---
 
-## Commandes
+## 1. Rôles
+
+| Rôle | Espace | Périmètre |
+|---|---|---|
+| **Propriétaire** (`OWNER`) | `/proprietaire/*` | Seul décisionnaire : prix, promotions, approbations, charges, utilisateurs, finances. |
+| **Responsable entrepôt** (`CENTRAL_MANAGER`) | `/entrepot/*` | Arrivages du port, point journalier, propositions de réapprovisionnement, préparation et expédition. |
+| **Vendeur** (`SELLER`) | `/boutique/*` | Ventes, caisse, réception des transferts, signalements — strictement dans sa boutique. |
+
+Aucun réapprovisionnement n'a lieu sans **approbation préalable du propriétaire**.
+Un vendeur ne peut jamais lire ni modifier les données de l'autre boutique.
+
+## 2. Stack
+
+Next.js 15 (App Router, Server Actions) · TypeScript strict · Tailwind CSS v4 ·
+Motion (`motion/react`) · Recharts · Lucide · Zod · Drizzle ORM + Drizzle Kit ·
+PostgreSQL Neon (ou PGlite en local) · bcryptjs · Vitest · Playwright.
+
+## 3. Démarrage local
 
 ```bash
-npm run dev      # Serveur de développement (port 3000)
-npm run build    # Build de production
-npm run lint     # Vérification TypeScript strict
-npm test         # Suite de tests de non-régression A à K (Vitest)
+npm install
+cp .env.example .env.local     # facultatif en local : sans DATABASE_URL, PGlite démarre
+npm run dev                    # http://localhost:3000
 ```
 
-## Documentation
+Sans `DATABASE_URL`, l'application utilise **PGlite** (PostgreSQL WASM) dans
+`.data/pglite`, applique automatiquement les migrations et installe un jeu de
+démonstration. Les comptes de démonstration sont proposés en un clic sur
+`/connexion` — **uniquement** sur ce moteur local.
 
-- [`docs/architecture.md`](./docs/architecture.md)
-- [`docs/business-rules.md`](./docs/business-rules.md)
-- [`docs/roles-and-permissions.md`](./docs/roles-and-permissions.md)
-- [`docs/stock-management.md`](./docs/stock-management.md)
-- [`docs/replenishment-workflow.md`](./docs/replenishment-workflow.md)
-- [`docs/promotion-engine.md`](./docs/promotion-engine.md)
-- [`docs/financial-rules.md`](./docs/financial-rules.md)
-- [`docs/database-schema.md`](./docs/database-schema.md)
-- [`docs/migrations.md`](./docs/migrations.md)
-- [`docs/deployment.md`](./docs/deployment.md)
-- [`docs/backup-and-restore.md`](./docs/backup-and-restore.md)
-- [`docs/testing.md`](./docs/testing.md)
-- [`docs/final-report.md`](./docs/final-report.md)
+Avec Neon :
+
+```bash
+# .env.local
+DATABASE_URL="postgresql://user:pass@ep-xxx-pooler.eu-central-1.aws.neon.tech/poissonnerie?sslmode=require"
+DATABASE_URL_UNPOOLED="postgresql://user:pass@ep-xxx.eu-central-1.aws.neon.tech/poissonnerie?sslmode=require"
+AUTH_SECRET="<48 caractères aléatoires>"
+APP_ENV=production
+
+npm run db:migrate
+OWNER_EMAIL=... OWNER_NAME=... OWNER_PASSWORD=... npm run db:create-owner
+npm run build && npm start
+```
+
+## 4. Scripts
+
+| Commande | Rôle |
+|---|---|
+| `npm run dev` | Serveur de développement (`0.0.0.0:3000`). |
+| `npm run build` / `npm start` | Build et exécution de production. |
+| `npm run lint` | `tsc --noEmit` (aucune erreur tolérée). |
+| `npm test` | Suites Vitest A–H (PostgreSQL en mémoire, 49 tests). |
+| `npm run e2e` | Playwright (nécessite `npx playwright install chromium`). |
+| `npm run db:generate` | Génère une migration Drizzle. |
+| `npm run db:migrate` | Applique les migrations sur la base cible. |
+| `npm run db:seed` | Installe les données de démonstration (interdit en production). |
+| `npm run db:create-owner` | Crée le premier propriétaire (aucun mot de passe en dépôt). |
+
+## 5. Structure
+
+```
+src/app/                 Routes App Router (connexion, 3 espaces, messages)
+src/components/          Shell, navigation, primitives UI, shadcn, login
+src/features/            Vues métier (propriétaire, entrepôt, vendeur, partagé)
+src/lib/erp/             Types partagés, formatage, argent, store client
+src/server/
+  actions/               Server Actions (auth, commandes ERP)
+  auth/                  Mots de passe, sessions, gardes de page
+  dal/snapshot.ts        Instantané filtré par rôle et établissement
+  db/                    Schéma Drizzle (11 modules), client, seed
+  policies/              RBAC et contrôle d'établissement
+  services/              Logique métier transactionnelle (15 services)
+drizzle/                 Migrations SQL versionnées + journal
+scripts/                 migrate / seed-demo / create-owner
+tests/                   Vitest (A–H) + helpers PGlite
+e2e/                     Playwright (authentification, 3 espaces)
+docs/                    Documentation complète (voir index ci-dessous)
+```
+
+## 6. Documentation
+
+| Document | Contenu |
+|---|---|
+| [architecture.md](docs/architecture.md) | Couches, flux de données, décisions techniques. |
+| [database-schema.md](docs/database-schema.md) | 56 tables, énumérations, contraintes, index. |
+| [migrations.md](docs/migrations.md) | Cycle des migrations Drizzle, journal, garde-fous SQL. |
+| [migration-report.md](docs/migration-report.md) | Reprise de l'ancien prototype (localStorage) vers PostgreSQL. |
+| [roles-and-permissions.md](docs/roles-and-permissions.md) | Matrice RBAC et portée par établissement. |
+| [business-rules.md](docs/business-rules.md) | Règles impératives et points d'application. |
+| [stock-management.md](docs/stock-management.md) | Lots, FEFO/FIFO, arrivages, point journalier, anomalies. |
+| [replenishment-workflow.md](docs/replenishment-workflow.md) | Chaîne alerte → proposition → approbation → réception. |
+| [promotion-engine.md](docs/promotion-engine.md) | Quotas par produit, unité et boutique. |
+| [financial-rules.md](docs/financial-rules.md) | CA, COGS, marge, charges, résultat, KPI. |
+| [backup-and-restore.md](docs/backup-and-restore.md) | Sauvegardes Neon, `pg_dump`, restauration testée. |
+| [deployment.md](docs/deployment.md) | Mise en production Vercel + Neon, checklist. |
+| [testing.md](docs/testing.md) | Suites A–H, e2e, couverture des exigences. |
+| [final-report.md](docs/final-report.md) | Bilan d'implémentation et limites restantes. |
+
+## 7. Règles non négociables (résumé)
+
+- Aucun poisson découpé : unités **PIECE** et **KG** uniquement, jamais de `CUT`.
+- Poids stockés en **grammes entiers**, montants en **FCFA entiers**.
+- Le carton n'est pas un produit : conditionnements versionnés, jamais rétroactifs.
+- Les transferts internes ne sont **jamais** du chiffre d'affaires.
+- KG et PIECE ne sont **jamais** mélangés dans un classement.
+- Journal des mouvements **immuable** (triggers PostgreSQL) ; corrections = écritures inverses.
+- Clés d'idempotence et transactions sur toutes les opérations sensibles.
+- Notifications et messages **n'autorisent aucune** opération métier.

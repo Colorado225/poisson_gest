@@ -28,7 +28,7 @@ import {
   STAGGER_ITEM,
   uid,
 } from '../../lib/erp/format';
-import { findApplicablePromotion } from '../../lib/erp/services';
+import { findApplicablePromotion } from '../../lib/erp/promotions';
 import {
   EmptyState,
   Field,
@@ -135,9 +135,9 @@ export function SellerPosView() {
     return { normal, discount, net: normal - discount };
   }, [cartPreview]);
 
-  const handleCheckout = () => {
+  const handleCheckout = async () => {
     if (!cart.length) return;
-    const sale = createSale({
+    const sale = await createSale({
       siteId,
       paymentMethod,
       idempotencyKey: uid('pos_key'),
@@ -627,18 +627,18 @@ export function SellerCashView() {
   const [cashOutAmount, setCashOutAmount] = useState('');
   const [cashOutReason, setCashOutReason] = useState('');
 
-  const handleOpen = (e: React.FormEvent) => {
+  const handleOpen = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (openCashSession({ siteId, openingFloatFcfa: Number(openingFloat), note: openingNote })) {
+    if (await openCashSession({ siteId, openingFloatFcfa: Number(openingFloat), note: openingNote })) {
       setOpeningNote('');
     }
   };
 
-  const handleCashOut = (e: React.FormEvent) => {
+  const handleCashOut = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!openSession) return;
     if (
-      recordCashOut({
+      await recordCashOut({
         sessionId: openSession.id,
         amountFcfa: Number(cashOutAmount),
         reason: cashOutReason,
@@ -650,10 +650,10 @@ export function SellerCashView() {
     }
   };
 
-  const handleClose = (e: React.FormEvent) => {
+  const handleClose = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!openSession) return;
-    if (closeCashSession({ sessionId: openSession.id, countedCashFcfa: Number(countedCash), closingNote })) {
+    if (await closeCashSession({ sessionId: openSession.id, countedCashFcfa: Number(countedCash), closingNote })) {
       setCloseModalOpen(false);
       setCountedCash('');
       setClosingNote('');
@@ -1062,12 +1062,12 @@ export function SellerTransfersView() {
   const [receivedDisplay, setReceivedDisplay] = useState('');
   const [note, setNote] = useState('');
 
-  const handleConfirm = (e: React.FormEvent) => {
+  const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected) return;
     const raw = Number(receivedDisplay.replace(',', '.'));
     const stored = selected.unit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
-    if (receiveTransfer({ transferId: selected.id, receivedQty: stored, note })) {
+    if (await receiveTransfer({ transferId: selected.id, receivedQty: stored, note })) {
       setSelected(null);
       setNote('');
     }
@@ -1267,7 +1267,7 @@ export function SellerSignalsView() {
   const prod = state.products.find((p) => p.id === productId);
   const mySignals = state.alerts.filter((a) => a.siteId === siteId);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!prod) return;
     const raw = indicatedDisplay ? Number(indicatedDisplay.replace(',', '.')) : null;
@@ -1277,7 +1277,7 @@ export function SellerSignalsView() {
           ? Math.round(raw * 1000)
           : Math.round(raw)
         : null;
-    if (createSellerSignal({ productId: prod.id, siteId, urgency, indicatedQty: stored, note })) {
+    if (await createSellerSignal({ productId: prod.id, siteId, urgency, indicatedQty: stored, note })) {
       setNote('');
       setIndicatedDisplay('');
     }

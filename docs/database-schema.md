@@ -1,30 +1,97 @@
-# Schéma de données cible (Référence relationnelle)
+# Schéma de données
 
-L'application fonctionne actuellement en stockage local navigateur (`localStorage`, clé `poissonneriepro_ci_erp_v1`) conformément au choix de ne pas activer Cloud SQL. Le modèle logique dans `src/lib/erp/types.ts` est déjà normalisé pour correspondre au schéma PostgreSQL cible décrit dans `MAJ.md` (Partie 14) :
+Base PostgreSQL unique, préfixée par organisation (`organization_id` sur toutes
+les tables métier). Migrations versionnées : `drizzle/0000_initial_schema.sql`
+(56 tables, 30 énumérations) et `drizzle/0001_immutable_journal.sql`
+(triggers d'immuabilité + contrainte d'unité).
 
-## Organisation & accès
-- `organizations`, `users`, `sites` (`CENTRAL_WAREHOUSE`, `SHOP`), `audit_logs`.
+## 1. Organisation et accès
 
-## Catalogue
-- `product_categories`, `products` (`stock_unit` strictement `PIECE` ou `KG`, contrainte `CHECK`), `product_packaging_versions`, `product_price_versions`, `product_stock_thresholds`.
+| Table | Rôle |
+|---|---|
+| `organizations` | Entreprise (devise FCFA, pays, ville). |
+| `sites` | `CENTRAL_WAREHOUSE` \| `SHOP` (Vridi, Cocody, Yopougon). |
+| `users` | Comptes, rôle, `assigned_site_id`, `password_hash`, `session_version`, `is_active`. |
+| `user_sessions` | Sessions opaques (jeton haché, expiration, révocation). |
+| `site_user_assignments` | Historique des affectations. |
+| `rate_limit_hits` | Limitation de débit persistée (connexion). |
+| `audit_logs` | Journal d'audit **immuable** (acteur, action, entité, résumé). |
 
-## Approvisionnements & lots
-- `suppliers`, `port_receipts`, `port_receipt_lines`, `inventory_lots`.
+Contraintes clés : un `OWNER` n'a pas de site ; un rôle opérationnel doit avoir
+un site (`users_site_required_for_operational_roles`).
 
-## Stocks & mouvements
-- `stock_balances`, `stock_movements` (immuable), `stock_counts`, `stock_count_lines`, `stock_anomalies`.
+## 2. Catalogue et tarification
 
-## Réapprovisionnements & transferts
-- `replenishment_alerts`, `replenishment_requests`, `replenishment_events`, `stock_transfers`.
+| Table | Rôle |
+|---|---|
+| `product_categories` | Familles (eau douce, mer), ordre d'affichage, archivage doux. |
+| `products` | SKU, nom, `stock_unit` ∈ {`PIECE`,`KG`}, actif/inactif. |
+| `product_packaging_versions` | `pieces_per_carton`, `effective_from` / `effective_to`. |
+| `product_price_versions` | Prix FCFA entier, historique versionné (aucune modification rétroactive). |
+| `product_stock_thresholds` | Seuil d'alerte par site et produit. |
 
-## Ventes, promotions & caisse
-- `sales`, `sale_lines`, `promotions`, `promotion_quota_allocations`, `promotion_usages`, `cash_sessions`, `cash_movements`.
+`products_unit_allowed` (migration 0001) garantit au niveau base l'absence de
+toute unité de découpe.
 
-## Charges & communication
-- `expense_categories`, `recurring_expense_templates`, `expenses`, `expense_allocations`, `messages`, `notifications`.
+## 3. Approvisionnements et lots
 
-## Contraintes obligatoires lors d'une migration PostgreSQL
-- `CHECK (stock_unit IN ('PIECE', 'KG'))` — interdit `CUT`.
-- Montants en entiers (`integer`) exprimés en FCFA.
-- Poids en grammes entiers (`integer`).
-- Unicité des clés d'idempotence (`idempotency_keys`).
+| Table | Rôle |
+|---|---|
+| `suppliers` | Fournisseurs (nom, provenance). |
+| `port_receipts` / `port_receipt_lines` | Arrivages : cartons, conditionnement **figé**, quantité théorique, quantité physique, écart. |
+| `inventory_lots` | Lots par site : quantité reçue/disponible, coût unitaire, péremption, `parent_lot_id` (traçabilité des transferts). |
+| `lot_cost_components` | Décomposition du coût d'un lot (transport, manutention…). |
+
+## 4. Stocks
+
+| Table | Rôle |
+|---|---|
+| `stock_balances` | Solde par site/produit : disponible, réservé, en transit. Contraintes `>= 0`. |
+| `stock_movements` | Journal **immuable** : `PORT_RECEIPT`, `TRANSFER_DISPATCH`, `TRANSFER_RECEIPT`, `SALE`, `RETURN_ACCEPTED`, `INVENTORY_ADJUSTMENT_APPROVED`, `CASH_OUT`… |
+| `stock_counts` / `stock_count_lines` | Point journalier (théorique vs physique). |
+| `stock_anomalies` | Écarts (point, arrivage, transfert) en attente de décision propriétaire. |
+| `inventory_adjustment_approvals` | Décision du propriétaire sur chaque anomalie. |
+
+## 5. Réapprovisionnements et transferts
+
+`replenishment_alerts`, `replenishment_requests`, `replenishment_approvals`,
+`replenishment_events`, `stock_transfers`, `stock_transfer_lines`,
+`stock_transfer_events`, `stock_transfer_discrepancies`.
+
+Statuts de demande : `ALERT_CREATED`, `NEED_REVIEW`, `PROPOSED_BY_CENTRAL`,
+`PENDING_OWNER_APPROVAL`, `APPROVED`, `REJECTED`, `PREPARING`, `DISPATCHED`,
+`PARTIALLY_RECEIVED`, `RECEIVED`, `COMPLETED`, `CANCELLED`, `DISCREPANCY`,
+`EXPIRED`.
+
+## 6. Ventes, promotions, caisse
+
+| Table | Rôle |
+|---|---|
+| `sales` / `sale_lines` | Vente et lignes avec **photo de prix** (`normal_unit_price`, `final_unit_price`, remise) et COGS. |
+| `sale_allocations` | Lots consommés par ligne (immuable). |
+| `payments` | Encaissements (`CASH`, `MOBILE_MONEY`), immuables. |
+| `refunds` | Remboursements (opération inverse, jamais de suppression). |
+| `promotions`, `promotion_targets`, `promotion_quota_allocations`, `promotion_usages`, `promotion_events` | Moteur de promotion à quota. |
+| `cash_sessions`, `cash_movements` | Caisse : fond initial, encaissements, décaissements, écart de clôture. |
+
+Unicité : `sales_idempotency_uq (organization_id, idempotency_key)` et
+`idempotency_scope_key_uq (organization_id, scope, key)`.
+
+## 7. Charges et communication
+
+`expense_categories`, `recurring_expense_templates`, `expenses`,
+`expense_allocations` (ventilation `DIRECT` / `EQUAL` / `REVENUE_SHARE` / `CUSTOM`),
+`conversations`, `conversation_members`, `messages`, `message_reads`,
+`notifications`.
+
+## 8. Immuabilité (migration 0001)
+
+```sql
+CREATE TRIGGER stock_movements_immutable
+  BEFORE UPDATE OR DELETE ON stock_movements
+  FOR EACH ROW EXECUTE FUNCTION prevent_journal_mutation();
+```
+
+Triggers identiques sur `audit_logs`, `sale_allocations` et `payments`.
+Toute correction passe par une écriture inverse tracée (retour client,
+ajustement approuvé). Les tests `G2`/`G3` vérifient ce comportement.

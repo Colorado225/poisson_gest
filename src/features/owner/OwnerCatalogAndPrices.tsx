@@ -48,19 +48,19 @@ export function OwnerCatalogView() {
   });
   const [pkgPieces, setPkgPieces] = useState('');
 
-  const handleAddCategory = (e: React.FormEvent) => {
+  const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (createCategory({ name: catName, description: catDesc })) {
+    if (await createCategory({ name: catName, description: catDesc })) {
       setCatName('');
       setCatDesc('');
       setCatOpen(false);
     }
   };
 
-  const handleAddProduct = (e: React.FormEvent) => {
+  const handleAddProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (
-      createProduct({
+      await createProduct({
         ...prodForm,
         piecesPerCarton: Number(prodForm.piecesPerCarton),
         priceAmountFcfa: Number(prodForm.priceAmountFcfa),
@@ -79,27 +79,27 @@ export function OwnerCatalogView() {
     }
   };
 
-  const handleUpdatePkg = (e: React.FormEvent) => {
+  const handleUpdatePkg = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pkgProductId) return;
-    if (updatePackaging({ productId: pkgProductId, piecesPerCarton: Number(pkgPieces) })) {
+    if (await updatePackaging({ productId: pkgProductId, piecesPerCarton: Number(pkgPieces) })) {
       setPkgProductId(null);
     }
   };
 
-  const handleEditCategory = (e: React.FormEvent) => {
+  const handleEditCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editCatId) return;
-    if (updateCategory({ categoryId: editCatId, name: editCatForm.name, description: editCatForm.description })) {
+    if (await updateCategory({ categoryId: editCatId, name: editCatForm.name, description: editCatForm.description })) {
       setEditCatId(null);
     }
   };
 
-  const handleEditProduct = (e: React.FormEvent) => {
+  const handleEditProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editProdId) return;
     if (
-      updateProduct({
+      await updateProduct({
         productId: editProdId,
         categoryId: editProdForm.categoryId,
         sku: editProdForm.sku,
@@ -495,10 +495,10 @@ export function OwnerPricesView() {
   const [newPrice, setNewPrice] = useState('');
   const [reason, setReason] = useState('');
 
-  const handleSavePrice = (e: React.FormEvent) => {
+  const handleSavePrice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editProdId) return;
-    if (updatePrice({ productId: editProdId, priceAmountFcfa: Number(newPrice), reason })) {
+    if (await updatePrice({ productId: editProdId, priceAmountFcfa: Number(newPrice), reason })) {
       setEditProdId(null);
       setReason('');
     }

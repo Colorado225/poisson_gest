@@ -90,6 +90,7 @@ export function formatReplenishmentStatus(status: ReplenishmentStatus): string {
     COMPLETED: 'Clôturée',
     CANCELLED: 'Annulée',
     DISCREPANCY: 'Écart signalé',
+    EXPIRED: 'Expirée',
   };
   return map[status];
 }

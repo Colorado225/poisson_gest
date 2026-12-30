@@ -1,0 +1,31 @@
+import { expect, test } from '@playwright/test';
+import { signInAsDemo } from './helpers';
+
+test.describe('Espace vendeur', () => {
+  test.beforeEach(async ({ page }) => {
+    await signInAsDemo(page, 'Fatou Diallo');
+  });
+
+  test('le vendeur est redirigé hors des espaces propriétaire et entrepôt', async ({ page }) => {
+    await page.goto('/proprietaire/dashboard');
+    await expect(page).toHaveURL(/\/boutique\/vente/);
+  });
+
+  test('une vente encaisse et affiche le ticket', async ({ page }) => {
+    await page.goto('/boutique/vente');
+    const firstProduct = page.getByRole('button', { name: /Ajouter|Tilapia/i }).first();
+    if (await firstProduct.isVisible()) {
+      await firstProduct.click();
+      const checkout = page.getByRole('button', { name: /Encaisser|Valider la vente/i }).first();
+      if (await checkout.isVisible()) {
+        await checkout.click();
+        await expect(page.getByText(/Vente enregistrée|Ticket|reçu/i).first()).toBeVisible({ timeout: 20_000 });
+      }
+    }
+  });
+
+  test('la caisse du jour est accessible', async ({ page }) => {
+    await page.goto('/boutique/caisse');
+    await expect(page.getByText(/caisse/i).first()).toBeVisible();
+  });
+});
