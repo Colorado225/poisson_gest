@@ -583,8 +583,8 @@ export function OwnerCashAndSalesView() {
                   s.subtotalNormalFcfa,
                   s.discountTotalFcfa,
                   s.netTotalFcfa,
-                  s.totalCogsFcfa,
-                  s.netTotalFcfa - s.totalCogsFcfa,
+                  (s.totalCogsFcfa ?? 0),
+                  s.netTotalFcfa - (s.totalCogsFcfa ?? 0),
                   s.status,
                 ])
               )
@@ -703,7 +703,7 @@ export function OwnerCashAndSalesView() {
                 </div>
                 <div>
                   <div className="text-[10px] font-sans text-slate-500">Marge</div>
-                  <div className="font-bold text-teal-700 dark:text-teal-300">{formatFcfa(sale.netTotalFcfa - sale.totalCogsFcfa)}</div>
+                  <div className="font-bold text-teal-700 dark:text-teal-300">{formatFcfa(sale.netTotalFcfa - (sale.totalCogsFcfa ?? 0))}</div>
                 </div>
                 <div>
                   <div className="text-[10px] font-sans text-slate-500">Paiement</div>
@@ -759,7 +759,7 @@ export function OwnerCashAndSalesView() {
                     {sale.discountTotalFcfa > 0 ? `-${formatFcfa(sale.discountTotalFcfa)}` : '—'}
                   </td>
                   <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900 dark:text-slate-100">{formatFcfa(sale.netTotalFcfa)}</td>
-                  <td className="py-3 px-4 text-right font-mono-num text-slate-700 dark:text-slate-300">{formatFcfa(sale.netTotalFcfa - sale.totalCogsFcfa)}</td>
+                  <td className="py-3 px-4 text-right font-mono-num text-slate-700 dark:text-slate-300">{formatFcfa(sale.netTotalFcfa - (sale.totalCogsFcfa ?? 0))}</td>
                   <td className="py-3 px-4">
                     <StatusText tone={sale.status === 'COMPLETED' ? 'success' : 'danger'}>
                       {sale.status === 'COMPLETED' ? 'Validée' : 'Remboursée'}
@@ -825,7 +825,7 @@ export function OwnerReportsView() {
           if (l.productId === prod.id) {
             soldQty += l.qty;
             netRevenue += l.lineTotalFcfa;
-            cogs += l.cogsFcfa;
+            cogs += (l.cogsFcfa ?? 0);
             discount += l.lineDiscountTotalFcfa;
           }
         }
@@ -853,7 +853,7 @@ export function OwnerReportsView() {
     return shops.map((shop) => {
       const shopSales = completed.filter((s) => s.siteId === shop.id);
       const netRevenue = shopSales.reduce((s, x) => s + x.netTotalFcfa, 0);
-      const cogs = shopSales.reduce((s, x) => s + x.totalCogsFcfa, 0);
+      const cogs = shopSales.reduce((s, x) => s + (x.totalCogsFcfa ?? 0), 0);
       const grossMargin = netRevenue - cogs;
       const allocatedExpenses = state.expenses
         .filter((e) => e.status === 'VALIDATED')

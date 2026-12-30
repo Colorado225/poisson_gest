@@ -1,5 +1,5 @@
 import 'server-only';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { getDb, type Database } from '../db/client';
 import {
   cashMovements,
@@ -88,7 +88,13 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
   const siteRows = await db
     .select()
     .from(sites)
-    .where(eq(sites.organizationId, actor.organizationId))
+    .where(
+      and(
+        eq(sites.organizationId, actor.organizationId),
+        // Le vendeur ne voit que sa boutique : l'entrepôt n'est jamais exposé.
+        isSeller && sellerSiteId ? eq(sites.id, sellerSiteId) : sql`true`
+      )
+    )
     .orderBy(asc(sites.type), asc(sites.code));
 
   const visibleSiteIds = isSeller ? (sellerSiteId ? [sellerSiteId] : []) : siteRows.map((site) => site.id);
@@ -123,11 +129,18 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     .orderBy(asc(products.name));
   const productIds = productRows.map((product) => product.id);
 
+  // Historique des prix et des conditionnements : le propriétaire seul le lit.
+  // Les autres rôles ne reçoivent que la version en vigueur (effective_to null).
   const packagingRows = productIds.length
     ? await db
         .select()
         .from(productPackagingVersions)
-        .where(inArray(productPackagingVersions.productId, productIds))
+        .where(
+          and(
+            inArray(productPackagingVersions.productId, productIds),
+            isOwner ? sql`true` : isNull(productPackagingVersions.effectiveTo)
+          )
+        )
         .orderBy(asc(productPackagingVersions.effectiveFrom))
     : [];
 
@@ -135,14 +148,25 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     ? await db
         .select()
         .from(productPriceVersions)
-        .where(inArray(productPriceVersions.productId, productIds))
+        .where(
+          and(
+            inArray(productPriceVersions.productId, productIds),
+            isOwner ? sql`true` : isNull(productPriceVersions.effectiveTo)
+          )
+        )
         .orderBy(asc(productPriceVersions.effectiveFrom))
     : [];
 
+  // Seuils : le vendeur ne voit que ceux de sa boutique.
   const thresholdRows = await db
     .select()
     .from(productStockThresholds)
-    .where(eq(productStockThresholds.organizationId, actor.organizationId));
+    .where(
+      and(
+        eq(productStockThresholds.organizationId, actor.organizationId),
+        isSeller && sellerSiteId ? eq(productStockThresholds.siteId, sellerSiteId) : sql`true`
+      )
+    );
 
   const balanceRows = await db
     .select()
@@ -276,11 +300,30 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     : [];
 
   // ─── Promotions ───────────────────────────────────────────────────────────
-  const promotionRows = await db
-    .select()
-    .from(promotions)
-    .where(eq(promotions.organizationId, actor.organizationId))
-    .orderBy(desc(promotions.createdAt));
+  const promotionRows = isSeller
+    ? await db
+        .select()
+        .from(promotions)
+        .where(
+          and(
+            eq(promotions.organizationId, actor.organizationId),
+            sql`exists (
+              select 1 from ${promotionTargets} pt
+              where pt.promotion_id = ${promotions.id}
+                and pt.kind = 'SITE'
+                and pt.site_id = ${sellerSiteId ?? ''}
+            )`
+          )
+        )
+        .orderBy(desc(promotions.createdAt))
+    : isOwner
+      ? await db
+          .select()
+          .from(promotions)
+          .where(eq(promotions.organizationId, actor.organizationId))
+          .orderBy(desc(promotions.createdAt))
+      // Le responsable central ne consulte ni les prix ni les promotions.
+      : [];
   const promotionIds = promotionRows.map((promotion) => promotion.id);
   const promotionTargetRows = promotionIds.length
     ? await db.select().from(promotionTargets).where(inArray(promotionTargets.promotionId, promotionIds))
@@ -364,11 +407,13 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
 
   const userNameById = new Map(userRows.map((user) => [user.id, user.name]));
 
+  // Annuaire minimal hors propriétaire : identifiant, nom, rôle et
+  // rattachement — jamais l'e-mail ni le moindre secret de compte.
   const mappedUsers: User[] = userRows.map((user) => ({
     id: user.id,
     organizationId: user.organizationId,
     name: user.name,
-    email: user.email,
+    ...(isOwner ? { email: user.email } : {}),
     role: user.role,
     assignedSiteId: user.assignedSiteId,
     isActive: user.isActive,
@@ -386,7 +431,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     unit: lot.unit,
     receivedQty: lot.receivedQty,
     availableQty: lot.availableQty,
-    unitCostFcfa: lot.unitCost,
+    ...(isOwner ? { unitCostFcfa: lot.unitCost } : {}),
     status: lot.status,
   }));
 
@@ -413,7 +458,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         actualQty: line.actualQty,
         discrepancyQty: line.discrepancyQty,
         measuredWeightGrams: line.measuredWeightGrams,
-        unitCostFcfa: line.unitCost,
+        ...(isOwner ? { unitCostFcfa: line.unitCost } : {}),
         lotId: line.lotId ?? '',
         expiryDate: line.expiryDate ? line.expiryDate.toISOString() : null,
       })),
@@ -507,7 +552,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         lotId: line.lotId,
         lotCode: line.lotCode,
         qty: line.dispatchedQty,
-        unitCostFcfa: line.unitCost,
+        ...(isOwner ? { unitCostFcfa: line.unitCost } : {}),
       })),
     dispatchedBy: transfer.dispatchedBy,
     dispatchedAt: transfer.dispatchedAt ? transfer.dispatchedAt.toISOString() : null,
@@ -569,7 +614,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       subtotalNormalFcfa: sale.subtotalNormal,
       discountTotalFcfa: sale.discountTotal,
       netTotalFcfa: sale.netTotal,
-      totalCogsFcfa: sale.totalCogs,
+      ...(isOwner ? { totalCogsFcfa: sale.totalCogs } : {}),
       status: sale.status,
       refundReason: sale.refundReason,
       refundedAt: sale.refundedAt ? sale.refundedAt.toISOString() : null,
@@ -589,14 +634,14 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         lineTotalNormalFcfa: line.lineTotalNormal,
         lineDiscountTotalFcfa: line.lineDiscountTotal,
         lineTotalFcfa: line.lineTotal,
-        cogsFcfa: line.cogs,
+        ...(isOwner ? { cogsFcfa: line.cogs } : {}),
         lotAllocations: allocationRows
           .filter((allocation) => allocation.saleLineId === line.id)
           .map((allocation) => ({
             lotId: allocation.lotId,
             lotCode: allocation.lotCode,
             qty: allocation.qty,
-            unitCostFcfa: allocation.unitCost,
+            ...(isOwner ? { unitCostFcfa: allocation.unitCost } : {}),
           })),
       })),
     };
@@ -688,17 +733,15 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       vatRatePercent: organization.vatRatePercent,
       receiptFooter: organization.receiptFooter,
     },
-    sites: siteRows
-      .filter((site) => !isSeller || site.id === sellerSiteId || site.type === 'CENTRAL_WAREHOUSE')
-      .map((site) => ({
-        id: site.id,
-        organizationId: site.organizationId,
-        code: site.code as Site['code'],
-        name: site.name,
-        type: site.type,
-        location: site.location,
-        isActive: site.isActive,
-      })),
+    sites: siteRows.map((site) => ({
+      id: site.id,
+      organizationId: site.organizationId,
+      code: site.code as Site['code'],
+      name: site.name,
+      type: site.type,
+      location: site.location,
+      isActive: site.isActive,
+    })),
     users: mappedUsers,
     categories: categoryRows.map((category) => ({
       id: category.id,
