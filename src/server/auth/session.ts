@@ -7,6 +7,8 @@ import { getDb } from '../db/client';
 import { sites, userSessions, users } from '../db/schema';
 import type { Actor } from '../policies/permissions';
 import { PermissionError } from '../policies/permissions';
+import { AccessDeniedError, assertValidActor } from '../policies/access';
+import { recordSecurityEvent } from '../security/security-log.service';
 
 export const SESSION_COOKIE = 'pp_session';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 h
@@ -123,7 +125,12 @@ async function resolveActor(): Promise<Actor | null> {
     })
     .from(userSessions)
     .innerJoin(users, eq(users.id, userSessions.userId))
-    .leftJoin(sites, eq(sites.id, users.assignedSiteId))
+    // Le site doit appartenir à la MÊME organisation : une affectation
+    // inter-organisations est traitée comme une session invalide.
+    .leftJoin(
+      sites,
+      and(eq(sites.id, users.assignedSiteId), eq(sites.organizationId, users.organizationId))
+    )
     .where(
       and(
         eq(userSessions.tokenHash, hashToken(token)),
@@ -137,7 +144,7 @@ async function resolveActor(): Promise<Actor | null> {
   const row = rows[0];
   if (!row || !row.isActive) return null;
 
-  return {
+  const actor: Actor = {
     id: row.userId,
     organizationId: row.organizationId,
     name: row.name,
@@ -148,6 +155,25 @@ async function resolveActor(): Promise<Actor | null> {
     siteType: row.siteType ?? null,
     siteCode: row.siteCode ?? null,
   };
+
+  // Germe de session : toute affectation incohérente (propriétaire rattaché à
+  // un site, central hors entrepôt, vendeur sans boutique, site d'une autre
+  // organisation) invalide la session et alimente le journal de sécurité.
+  try {
+    assertValidActor(actor);
+  } catch (error) {
+    await recordSecurityEvent({
+      actor,
+      type: error instanceof AccessDeniedError && error.reason === 'INVALID_ACTOR' ? 'INVALID_ASSIGNMENT' : 'INVALID_SESSION',
+      resourceType: 'session',
+      resourceId: null,
+      detail: (error as Error).message,
+      metadata: { reason: 'INVALID_ASSIGNMENT', role: actor.role, attemptedSiteId: actor.siteId ?? undefined },
+    });
+    return null;
+  }
+
+  return actor;
 }
 
 /** Acteur courant, mémoïsé pour la durée de la requête. */
@@ -158,6 +184,7 @@ export async function requireActor(): Promise<Actor> {
   if (!actor) {
     throw new PermissionError('Authentification requise.');
   }
+  assertValidActor(actor);
   return actor;
 }
 

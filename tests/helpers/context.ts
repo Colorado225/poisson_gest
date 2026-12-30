@@ -1,7 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import { getDb, closeDb, type Database } from '@/server/db/client';
 import { seedDemoData } from '@/server/db/seed';
-import { products, sites, stockBalances, users } from '@/server/db/schema';
+import { organizations, products, sites, stockBalances, users } from '@/server/db/schema';
+import type { Role } from '@/lib/erp/types';
 import type { Actor } from '@/server/policies/permissions';
 
 export type TestContext = {
@@ -109,6 +110,89 @@ export async function stockOf(db: Database, siteId: string, productId: string): 
     .where(and(eq(stockBalances.siteId, siteId), eq(stockBalances.productId, productId)))
     .limit(1);
   return row?.availableQty ?? 0;
+}
+
+/**
+ * Crée un compte de test supplémentaire (rôles opérationnels) et renvoie
+ * l'acteur tel que `resolveActor` le construirait. Sert aux scénarios de
+ * cloisonnement inter-vendeurs et inter-organisations.
+ */
+export async function createActor(
+  db: Database,
+  input: {
+    organizationId: string;
+    name: string;
+    email: string;
+    role: Role;
+    siteId: string | null;
+    passwordHash?: string;
+  }
+): Promise<Actor> {
+  await db.insert(users).values({
+    organizationId: input.organizationId,
+    name: input.name,
+    email: input.email,
+    passwordHash: input.passwordHash ?? '$2a$12$0000000000000000000000000000000000000000000000000000',
+    role: input.role,
+    assignedSiteId: input.siteId,
+  });
+  return loadActor(db, input.email);
+}
+
+/** Deuxième organisation complète (entrepôt + boutique + propriétaire). */
+export async function createSecondOrganization(
+  db: Database,
+  suffix = 'b'
+): Promise<{ organizationId: string; centralSiteId: string; shopSiteId: string; owner: Actor; central: Actor; seller: Actor }> {
+  const [organization] = await db
+    .insert(organizations)
+    .values({ name: `Poissonnerie Concurrente ${suffix.toUpperCase()}`, legalName: `Concurrent ${suffix.toUpperCase()} SARL` })
+    .returning({ id: organizations.id });
+  if (!organization) throw new Error('Organisation de test non créée.');
+
+  const [centralSite] = await db
+    .insert(sites)
+    .values({
+      organizationId: organization.id,
+      code: 'CENTRAL',
+      name: 'Entrepôt concurrent',
+      type: 'CENTRAL_WAREHOUSE',
+    })
+    .returning({ id: sites.id });
+  const [shopSite] = await db
+    .insert(sites)
+    .values({
+      organizationId: organization.id,
+      code: 'SHOP_A',
+      name: 'Boutique concurrente A',
+      type: 'SHOP',
+    })
+    .returning({ id: sites.id });
+  if (!centralSite || !shopSite) throw new Error('Sites de test non créés.');
+
+  const owner = await createActor(db, {
+    organizationId: organization.id,
+    name: 'Propriétaire concurrent',
+    email: `owner.${suffix}@concurrent.ci`,
+    role: 'OWNER',
+    siteId: null,
+  });
+  const central = await createActor(db, {
+    organizationId: organization.id,
+    name: 'Central concurrent',
+    email: `central.${suffix}@concurrent.ci`,
+    role: 'CENTRAL_MANAGER',
+    siteId: centralSite.id,
+  });
+  const seller = await createActor(db, {
+    organizationId: organization.id,
+    name: 'Vendeur concurrent',
+    email: `seller.${suffix}@concurrent.ci`,
+    role: 'SELLER',
+    siteId: shopSite.id,
+  });
+
+  return { organizationId: organization.id, centralSiteId: centralSite.id, shopSiteId: shopSite.id, owner, central, seller };
 }
 
 /** Clé d'idempotence unique par test (contrainte UNIQUE en base). */

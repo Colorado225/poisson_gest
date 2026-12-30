@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   index,
   integer,
@@ -22,10 +23,20 @@ export const conversations = pgTable(
     title: text('title').notNull(),
     scope: conversationScopeEnum('scope').notNull(),
     siteId: uuid('site_id').references(() => sites.id, { onDelete: 'cascade' }),
+    /**
+     * Clé canonique des conversations directes : identifiants des deux
+     * participants, triés. Empêche deux binômes distincts de partager un fil.
+     */
+    directKey: text('direct_key'),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('conversations_scope_idx').on(table.scope)]
+  (table) => [
+    index('conversations_scope_idx').on(table.scope),
+    uniqueIndex('conversations_direct_key_uq')
+      .on(table.organizationId, table.directKey)
+      .where(sql`${table.directKey} is not null`),
+  ]
 );
 
 export const conversationMembers = pgTable(

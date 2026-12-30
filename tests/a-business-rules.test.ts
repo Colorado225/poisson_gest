@@ -99,8 +99,10 @@ describe('A. Règles métier invariantes', () => {
 
   it('A6 — un message interne n’autorise aucune opération commerciale', async () => {
     const before = await ctx.db.select({ id: messages.id }).from(messages);
+    // Depuis le durcissement des canaux, un vendeur ne peut pas publier
+    // d'annonce générale : il écrit à l'entrepôt (canal autorisé).
     const sent = await sendMessage(ctx.sellerA, {
-      recipientScope: 'ALL',
+      recipientScope: 'CENTRAL',
       subject: 'Demande de réassort',
       body: 'Merci de prévoir un réapprovisionnement de tilapia.',
     });

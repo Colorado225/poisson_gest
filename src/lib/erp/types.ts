@@ -44,7 +44,8 @@ export type User = {
   id: string;
   organizationId: string;
   name: string;
-  email: string;
+  /** E-mail : exposé au propriétaire uniquement. */
+  email?: string;
   role: Role;
   assignedSiteId: string | null; // null for OWNER (accesses all sites)
   isActive: boolean;
@@ -140,7 +141,8 @@ export type PortReceiptLine = {
   actualQty: number; // pieces or grams (ONLY this enters stock!)
   discrepancyQty: number; // actual - theoretical
   measuredWeightGrams: number | null;
-  unitCostFcfa: number; // cost per PIECE or per KG
+  /** Coût d'achat : absent du DTO des rôles non propriétaires. */
+  unitCostFcfa?: number; // cost per PIECE or per KG
   lotId: string;
   expiryDate: string | null;
 };
@@ -156,7 +158,8 @@ export type InventoryLot = {
   unit: StockUnit;
   receivedQty: number; // pieces or grams
   availableQty: number; // pieces or grams
-  unitCostFcfa: number; // per PIECE or per KG
+  /** Coût d'achat : absent du DTO des rôles non propriétaires. */
+  unitCostFcfa?: number; // per PIECE or per KG
   status: 'AVAILABLE' | 'DEPLETED' | 'QUARANTINED';
 };
 
@@ -307,7 +310,8 @@ export type TransferLotAllocation = {
   lotId: string;
   lotCode: string;
   qty: number;
-  unitCostFcfa: number;
+  /** Coût d'achat : absent du DTO des rôles non propriétaires. */
+  unitCostFcfa?: number;
 };
 
 export type StockTransfer = {
@@ -382,7 +386,8 @@ export type SaleLotAllocation = {
   lotId: string;
   lotCode: string;
   qty: number;
-  unitCostFcfa: number;
+  /** Coût d'achat : absent du DTO des rôles non propriétaires. */
+  unitCostFcfa?: number;
 };
 
 export type SaleLine = {
@@ -399,7 +404,8 @@ export type SaleLine = {
   lineTotalNormalFcfa: number;
   lineDiscountTotalFcfa: number;
   lineTotalFcfa: number;
-  cogsFcfa: number; // calculated from exact allocated lot costs
+  /** COGS : absent du DTO vendeur. */
+  cogsFcfa?: number; // calculated from exact allocated lot costs
   lotAllocations: SaleLotAllocation[];
 };
 
@@ -413,7 +419,8 @@ export type Sale = {
   subtotalNormalFcfa: number;
   discountTotalFcfa: number;
   netTotalFcfa: number;
-  totalCogsFcfa: number;
+  /** COGS : absent du DTO vendeur (marge = donnée propriétaire). */
+  totalCogsFcfa?: number;
   status: 'COMPLETED' | 'REFUNDED';
   refundReason: string | null;
   refundedAt: string | null;
