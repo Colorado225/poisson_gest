@@ -16,7 +16,7 @@ implémentées et couvertes par des tests automatisés.
 | Indicateur | Résultat |
 |---|---|
 | Compilation TypeScript stricte | 0 erreur (`npm run lint`) |
-| Tests Vitest | 12 fichiers, 66 tests, 100 % verts (`npm test`) |
+| Tests Vitest | 13 fichiers, 72 tests, 100 % verts (`npm test`) |
 | Tables PostgreSQL | 56 (+30 énumérations), 2 migrations versionnées |
 | Services métier | 16 modules + 36 commandes typées |
 | Pages protégées | 25 pages rôle + connexion + compte + tickets + messages + notifications |
@@ -42,7 +42,8 @@ implémentées et couvertes par des tests automatisés.
 | 13. UI premium | Shell responsive, Motion (`MotionConfig reducedMotion`), primitives, thème clair/sombre, shadcn | `components/layout`, `components/ui` |
 | 14. Documents de vente | Ticket 58/80 mm et facture simplifiée A4 imprimables, numéro = référence de vente, montants figés, accès par boutique | `ticket.service`, `/tickets/[id]`, tests J |
 | 15. Mentions fiscales | NCC, RCCM, raison sociale, téléphone, adresse, mention de pied et taux de TVA configurables par le propriétaire ; ventilation TVA extraite du TTC ; « Document non fiscal » sans NCC | `organization.service`, `Paramètres`, tests K |
-| 16. Tests et documentation | Suites A–K, e2e, 15 documents, rapport de migration | `tests/`, `e2e/`, `docs/` |
+| 16. Impression et partage | Flux ESC/POS 58/80 mm (Web Serial), translittération CP437, lien de ticket signé 7 jours | `escpos.ts`, `/tickets/[id]`, tests L |
+| 17. Tests et documentation | Suites A–L, e2e, 15 documents, rapport de migration | `tests/`, `e2e/`, `docs/` |
 
 ## 3. Détail fonctionnel
 
@@ -64,6 +65,12 @@ Programmation d'une charge (loyer, électricité, salaires), bouton **« Régler
 l'échéance »** avec montant réellement payé et moyen de paiement, comptabilisation
 immédiate, ventilation, avancement automatique de l'échéance et protection
 contre le double règlement.
+
+### Impression thermique et partage (nouveau)
+Depuis `/tickets/[id]` : impression **ESC/POS** directe vers une imprimante
+thermique USB (58/80 mm, coupe, tiroir-caisse optionnel), impression navigateur
+et **lien de partage signé** valable 7 jours (HMAC, comparaison en temps
+constant, aucun droit supplémentaire). Le mode partagé est en lecture seule.
 
 ### Mentions fiscales (nouveau)
 Le propriétaire renseigne dans **Paramètres** la raison sociale, le NCC, le RCCM,
@@ -98,7 +105,7 @@ analyses, audit).
   404 pour l'entrepôt et pour une vente d'une autre boutique ; `?format=a4` et
   `?format=58` 200, mentions NCC/RCCM et ventilation TVA rendues
   (15 000 FCFA TTC → 12 712 HT + 2 288 TVA).
-- **Tests** : 66 tests Vitest verts, dont immuabilité par triggers, idempotence,
+- **Tests** : 72 tests Vitest verts, dont immuabilité par triggers, idempotence,
   cloisonnement des tickets et prévision/paiement des charges.
 - **Sécurité** : cookies httpOnly, sessions révocables, rate limit, aucun mot de
   passe en clair, aucune route d'inscription propriétaire.
@@ -106,14 +113,15 @@ analyses, audit).
 ## 5. Limites restantes (assumées)
 
 1. **Playwright non exécuté ici** : aucun navigateur n'est installé dans
-   l'environnement (téléchargement indisponible). Les 13 scénarios sont écrits et
+   l'environnement (téléchargement indisponible). Les 14 scénarios sont écrits et
    listés ; les parcours ont été validés par requêtes HTTP authentifiées.
 2. **Pas d'envoi d'e-mail/SMS** : les mots de passe temporaires sont affichés au
    propriétaire, qui les transmet hors application. Intégration fournisseur à prévoir.
 3. **Pas de pièces jointes** dans la messagerie (texte uniquement). L'impression
-   du ticket passe par la boîte de dialogue du navigateur (58/80 mm ou A4,
-   pilote d'imprimante du poste) : pas d'envoi ESC/POS direct ni de ticket
-   numérique par e-mail/SMS.
+   directe ESC/POS exige un poste **Chrome/Edge desktop** avec autorisation du
+   port série ; ailleurs, la boîte de dialogue du navigateur reste utilisable.
+   Le partage se fait par lien signé copié, pas par envoi automatique
+   e-mail/SMS (aucun fournisseur transactionnel branché).
 4. **PGlite = développement/tests** : le moteur embarqué ne doit jamais servir la
    production (mono-processus, stockage local).
 5. **Mots de passe historiques** non migrés : chaque utilisateur reçoit un mot de
@@ -136,7 +144,6 @@ analyses, audit).
 3. Mettre en place la supervision (erreurs 5xx, `COMMAND_FAILED`, échecs de
    connexion) et un tableau de bord d'exploitation.
 4. Planifier l'exercice de restauration trimestriel et mesurer le RTO réel.
-5. Brancher l'impression ESC/POS (58 mm) sur les postes de caisse équipés et
-   l'envoi du ticket par e-mail/SMS, en conservant la référence de vente comme
-   numéro de pièce.
+5. Brancher un fournisseur e-mail/SMS transactionnel pour envoyer le lien de
+   ticket directement depuis l'application (aujourd'hui copié manuellement).
 5. Étendre le module fiscal (factures normalisées) si l'entreprise en a besoin.

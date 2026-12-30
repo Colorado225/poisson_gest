@@ -55,7 +55,10 @@
 ## 6. Documents de vente (ticket / facture simplifiée)
 
 Trois formats imprimables d'un même document : **58 mm**, **80 mm** (défaut) et
-**A4** (`?format=58|a4`), avec une feuille de style `@page` dédiée.
+**A4** (`?format=58|a4`), avec une feuille de style `@page` dédiée. Le même
+document peut être envoyé directement à une imprimante thermique en **ESC/POS**
+(58/80 mm) ou partagé par **lien signé de 7 jours** — voir
+[printing-and-sharing.md](printing-and-sharing.md).
 
 - Le numéro du document est la **référence de vente** (`VTE-000123`), unique par
   organisation. Aucune numérotation parallèle : le ticket ne peut pas diverger
@@ -100,4 +103,6 @@ concerné.
 opérationnel = marge − charges ; `F3` séparation KG/PIECE ; `F4` impact d'une
 vente sur le CA et la marge du site ; `E5` écart de caisse documenté ;
 `I1–I5` charges récurrentes (prévision ≠ paiement) ; `J1–J6` tickets
-(instantané figé, accès par boutique, remboursement toujours lisible).
+(instantané figé, accès par boutique, remboursement toujours lisible) ;
+`K1–K5` mentions fiscales et TVA extraite du TTC ; `L1–L6` impression ESC/POS,
+translittération et lien de partage signé.

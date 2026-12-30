@@ -4,8 +4,12 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, ReceiptText } from 'lucide-react';
 import { requirePageActor } from '@/server/auth/guards';
-import { getSaleTicket, paymentMethodLabel } from '@/server/services/ticket.service';
+import { getSaleTicket, getSharedTicket, paymentMethodLabel } from '@/server/services/ticket.service';
+import { verifyShareToken } from '@/server/tickets/share';
+import { toEscPosInput } from '@/lib/escpos-ticket';
 import { PrintButton } from '@/components/ui/PrintButton';
+import { ThermalPrintButton } from '@/components/tickets/ThermalPrintButton';
+import { ShareTicketButton } from '@/components/tickets/ShareTicketButton';
 import { formatDateTime, formatFcfa, formatQty } from '@/lib/erp/format';
 import { homeForRole } from '@/lib/routes';
 
@@ -15,7 +19,7 @@ export const metadata: Metadata = { title: 'Ticket de caisse — PoissonneriePro
 
 type PageProps = {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ format?: string }>;
+  searchParams: Promise<{ format?: string; share?: string }>;
 };
 
 /**
@@ -26,9 +30,12 @@ type PageProps = {
  */
 export default async function TicketPage({ params, searchParams }: PageProps) {
   const { id } = await params;
-  const { format } = await searchParams;
-  const actor = await requirePageActor();
-  const result = await getSaleTicket(actor, id);
+  const { format, share } = await searchParams;
+
+  // Deux portes d'entrée : session authentifiée, ou lien signé de courte durée.
+  const shared = verifyShareToken(id, share);
+  const actor = shared ? null : await requirePageActor();
+  const result = shared ? await getSharedTicket(id) : await getSaleTicket(actor!, id);
   if (!result.ok) notFound();
 
   const ticket = result.data;
@@ -50,13 +57,19 @@ export default async function TicketPage({ params, searchParams }: PageProps) {
       <style>{pageCss}</style>
 
       <div className="no-print mx-auto max-w-3xl px-4 pt-6 flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href={homeForRole(actor.role)}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Retour à mon espace
-        </Link>
+        {actor ? (
+          <Link
+            href={homeForRole(actor.role)}
+            className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Retour à mon espace
+          </Link>
+        ) : (
+          <span className="text-xs font-semibold text-slate-500">
+            Ticket partagé — lecture seule, lien signé.
+          </span>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           {(['58', '80', 'a4'] as const).map((kind) => {
             const active = kind === format || (!format && kind === '80');
@@ -76,6 +89,8 @@ export default async function TicketPage({ params, searchParams }: PageProps) {
             );
           })}
           <PrintButton />
+          <ThermalPrintButton input={toEscPosInput(ticket)} paperWidthMm={isNarrow ? 58 : 80} />
+          {actor && <ShareTicketButton saleId={ticket.saleId} />}
         </div>
       </div>
 

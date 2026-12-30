@@ -35,6 +35,15 @@ test.describe('Espace vendeur', () => {
     await ticketPage.close();
   });
 
+  test('le ticket propose l’impression thermique et le partage', async ({ page }) => {
+    await page.goto('/boutique/vente');
+    await page.getByRole('link', { name: 'Ticket' }).first().click();
+    const ticketPage = await page.context().waitForEvent('page');
+    await expect(ticketPage.getByRole('button', { name: /Imprimer \(thermique\)/ })).toBeVisible();
+    await expect(ticketPage.getByRole('button', { name: 'Copier le lien de partage' })).toBeVisible();
+    await ticketPage.close();
+  });
+
   test('la caisse du jour est accessible', async ({ page }) => {
     await page.goto('/boutique/caisse');
     await expect(page.getByText(/caisse/i).first()).toBeVisible();

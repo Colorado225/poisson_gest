@@ -95,7 +95,15 @@ le propriétaire toutes, l'entrepôt aucune. Un identifiant appartenant à une
 autre boutique — ou inexistant — renvoie la même page 404 : impossible de
 distinguer « inexistant » de « interdit ».
 
-## 8. Déconnexion et révocation
+## 8. Partage d'un ticket
+
+`createTicketShareLink(saleId)` (Server Action) réutilise `getSaleTicket` : un
+vendeur ne peut partager que les ventes de sa boutique, le propriétaire toutes.
+Le lien produit est **signé (HMAC), limité à ce ticket et expire en 7 jours** ;
+il n'ouvre aucune action et ne remplace jamais une session (voir
+[printing-and-sharing.md](printing-and-sharing.md)).
+
+## 9. Déconnexion et révocation
 
 - `signOutAction` détruit la session en base et efface le cookie.
 - Désactivation d'un compte → sessions révoquées (`revoked_at`) + `session_version`

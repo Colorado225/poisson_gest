@@ -34,7 +34,9 @@ export type SaleTicket = {
   paymentMethod: 'CASH' | 'MOBILE_MONEY';
   refundReason: string | null;
   refundedAt: string | null;
+  organizationId: string;
   organizationName: string;
+  siteId: string;
   siteName: string;
   siteCode: string;
   siteLocation: string;
@@ -68,8 +70,8 @@ export function paymentMethodLabel(method: 'CASH' | 'MOBILE_MONEY'): string {
   return PAYMENT_LABEL[method];
 }
 
-/** Lecture d'un ticket : le vendeur ne voit que sa boutique, le propriétaire tout. */
-export async function getSaleTicket(actor: Actor, saleId: string): Promise<Result<SaleTicket>> {
+/** Chargement brut d'un ticket par identifiant (le contrôle d'accès est fait au-dessus). */
+async function loadTicket(saleId: string): Promise<Result<SaleTicket>> {
   const db = await getDb();
   try {
     const [row] = await db
@@ -92,13 +94,11 @@ export async function getSaleTicket(actor: Actor, saleId: string): Promise<Resul
       .innerJoin(sites, eq(sites.id, sales.siteId))
       .innerJoin(users, eq(users.id, sales.sellerId))
       .innerJoin(organizations, eq(organizations.id, sales.organizationId))
-      .where(and(eq(sales.id, saleId), eq(sales.organizationId, actor.organizationId)))
+      .where(eq(sales.id, saleId))
       .limit(1);
 
     if (!row) return fail('Vente introuvable.');
 
-    // Le contrôle d'accès s'appuie sur l'établissement réel de la vente.
-    assertPermission(actor, 'SALE_READ', row.sale.siteId);
 
     const lineRows = await db
       .select()
@@ -118,7 +118,9 @@ export async function getSaleTicket(actor: Actor, saleId: string): Promise<Resul
       paymentMethod: row.sale.paymentMethod,
       refundReason: row.sale.refundReason,
       refundedAt: row.sale.refundedAt ? row.sale.refundedAt.toISOString() : null,
+      organizationId: row.sale.organizationId,
       organizationName: row.organizationName,
+      siteId: row.sale.siteId,
       siteName: row.siteName,
       siteCode: row.siteCode,
       siteLocation: row.siteLocation,
@@ -153,4 +155,29 @@ export async function getSaleTicket(actor: Actor, saleId: string): Promise<Resul
   } catch (error) {
     return fail(toUserMessage(error));
   }
+}
+
+/**
+ * Lecture authentifiée : le contrôle d'accès s'appuie sur l'établissement réel
+ * de la vente (vendeur = sa boutique, propriétaire = tout, entrepôt = refus).
+ */
+export async function getSaleTicket(actor: Actor, saleId: string): Promise<Result<SaleTicket>> {
+  const ticket = await loadTicket(saleId);
+  if (!ticket.ok) return ticket;
+  if (ticket.data.organizationId !== actor.organizationId) return fail('Vente introuvable.');
+  try {
+    assertPermission(actor, 'SALE_READ', ticket.data.siteId);
+  } catch (error) {
+    return fail(toUserMessage(error));
+  }
+  return ticket;
+}
+
+/**
+ * Lecture par lien signé : réservée à la page `/tickets/[id]?share=…` après
+ * vérification HMAC + échéance. Aucune donnée d'un autre ticket n'est lisible
+ * et aucune action n'est possible avec ce jeton.
+ */
+export async function getSharedTicket(saleId: string): Promise<Result<SaleTicket>> {
+  return loadTicket(saleId);
 }

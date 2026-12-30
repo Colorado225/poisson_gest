@@ -15,6 +15,18 @@ function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+/** Secret d'application (sessions, liens de partage signés). */
+export function getAuthSecret(): string {
+  requireAuthSecret();
+  const secret = process.env.AUTH_SECRET ?? '';
+  if (secret.length < 32) {
+    throw new PermissionError(
+      'Configuration incomplète : AUTH_SECRET (32 caractères minimum) est requis.'
+    );
+  }
+  return secret;
+}
+
 function requireAuthSecret(): void {
   const secret = process.env.AUTH_SECRET ?? '';
   if (secret.length >= 32) return;
