@@ -34,6 +34,7 @@ import {
   AlertTriangle,
   Activity,
 } from 'lucide-react';
+import { TaskPowerUp } from './TaskPowerUp';
 import { useErp } from '../../lib/erp/store';
 import { formatRoleLabel, SPRING_SNAPPY, SPRING_SHEET } from '../../lib/erp/format';
 import type { Role } from '../../lib/erp/types';
@@ -628,6 +629,21 @@ export function AppShell({
           </motion.button>
         </div>
       </nav>
+
+      {/* Power-up mobile-first : tâches primordiales de l'espace courant,
+          ancré dans la zone du pouce (au-dessus de la barre d'onglets). */}
+      <TaskPowerUp
+        role={currentUser.role}
+        tone={isBoutique ? 'boutique' : 'standard'}
+        activeNav={activeNav}
+        badges={{
+          'seller-transfers': sellerPendingTransfers,
+          'central-requests': activeAlertsCount,
+          'central-transfers': pendingDispatchesCount,
+          messages: unreadMessagesCount,
+        }}
+        onSelect={handleSelectNav}
+      />
 
       {/* Role-scoped Quick Search Modal */}
       <AnimatePresence>

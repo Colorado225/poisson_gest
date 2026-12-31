@@ -21,9 +21,12 @@ jeu de démonstration chargé pour chaque fichier).
 | **M — Exports paginés** | `tests/m-exports.test.ts` | Couverture exacte du volume sans doublon, page au-delà de la fin, valeurs réelles (stocks/charges), refus des rôles non habilités, pagination bornée, CSV sûr (BOM, séparateur, guillemets, formules neutralisées). |
 | **N — Supervision** | `tests/n-monitoring.test.ts` | Accès propriétaire seul, fenêtres temporelles, tri et borne des incidents, limitations actives comptées, sessions/latence réelles, connexion refusée journalisée sans désactivation. |
 | **H — Commandes et périmètre** | `tests/h-commands.test.ts` | Exécution via `runCommand`, commande inconnue refusée, permissions côté serveur, instantané filtré par établissement. |
+| **AF — Power-up mobile** | `tests/af-mobile-powerup.test.ts` | Catalogue par espace (5–6 tâches), routes réelles, aucun doublon, libellés courts, infobulles, aucun module d'un autre espace, action de référence en tête. |
 | **Format / argent** | `tests/format-money.test.ts` | FCFA entiers, grammes, lignes PIECE/KG, plafonnement des remises, COGS, divisions par zéro. |
 
-**Total : 84 tests**, tous verts (`npm test`).
+**Total : 34 fichiers / 246 tests verts** (`npm test`) — ce tableau détaille les suites
+historiques ; les suites cartons/kilogrammes (`q` à `ad`) et vocabulaire fournisseur (`ae`)
+sont décrites dans `docs/carton-physical-kg.md` et `docs/database-schema.md`.
 
 ## 2. Couverture des exigences MAJ.md (A → G)
 
