@@ -1348,6 +1348,8 @@ Le responsable central est associé à l'entrepôt central.
 
 Le propriétaire accède à toute l'organisation.
 
+Le propriétaire crée les établissements depuis l'écran « Établissements » : type (`CENTRAL_WAREHOUSE` ou `SHOP`), nom, code fonctionnel unique dans l'organisation (convention `CENTRAL`, `SHOP_A`, `SHOP_B`…) et localisation optionnelle. Un seul entrepôt central est autorisé par organisation. Il crée ensuite le compte du responsable de chaque établissement — responsable central pour l'entrepôt, vendeur rattaché à la boutique — avec un mot de passe temporaire affiché une seule fois. Le serveur refuse toute création d'établissement par un rôle non autorisé et tout rattachement incohérent entre le rôle et le type d'établissement.
+
 ## 14.2 Catalogue
 
 Tables :

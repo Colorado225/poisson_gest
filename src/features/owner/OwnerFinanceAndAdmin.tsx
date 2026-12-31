@@ -1318,25 +1318,40 @@ export function OwnerReportsView() {
 export function OwnerUsersView() {
   const { state, getSiteName, createUser, toggleUserActive } = useErp();
   const [open, setOpen] = useState(false);
+
+  // Cohérence métier rôle ↔ établissement (revérifiée côté serveur) : le
+  // sélecteur ne propose que les établissements compatibles avec le rôle.
+  const firstSiteForRole = (role: Role) => {
+    const requiredType = role === 'CENTRAL_MANAGER' ? 'CENTRAL_WAREHOUSE' : 'SHOP';
+    return state.sites.find((s) => s.type === requiredType)?.id ?? '';
+  };
+
   const [form, setForm] = useState({
     name: '',
     email: '',
     role: 'SELLER' as Role,
-    assignedSiteId: state.sites.find((s) => s.code === 'SHOP_A')?.id ?? '',
+    assignedSiteId: firstSiteForRole('SELLER'),
   });
+
+  const handleRoleChange = (role: Role) => {
+    setForm((f) => ({
+      ...f,
+      role,
+      assignedSiteId: role === 'OWNER' ? '' : firstSiteForRole(role),
+    }));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (
-      await createUser({
-        name: form.name,
-        email: form.email,
-        role: form.role,
-        assignedSiteId: form.role === 'OWNER' ? null : form.assignedSiteId,
-      })
-    ) {
+    const result = await createUser({
+      name: form.name,
+      email: form.email,
+      role: form.role,
+      assignedSiteId: form.role === 'OWNER' ? null : form.assignedSiteId,
+    });
+    if (result.ok) {
       setOpen(false);
-      setForm({ name: '', email: '', role: 'SELLER', assignedSiteId: state.sites.find((s) => s.code === 'SHOP_A')?.id ?? '' });
+      setForm({ name: '', email: '', role: 'SELLER', assignedSiteId: firstSiteForRole('SELLER') });
     }
   };
 
@@ -1472,18 +1487,28 @@ export function OwnerUsersView() {
             <input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="erp-input" />
           </Field>
           <Field label="Rôle">
-            <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })} className="erp-input">
+            <select value={form.role} onChange={(e) => handleRoleChange(e.target.value as Role)} className="erp-input">
               <option value="SELLER">Vendeur (boutique unique)</option>
               <option value="CENTRAL_MANAGER">Responsable entrepôt central</option>
             </select>
           </Field>
-          {form.role === 'SELLER' && (
-            <Field label="Boutique rattachée">
-              <select value={form.assignedSiteId} onChange={(e) => setForm({ ...form, assignedSiteId: e.target.value })} className="erp-input">
-                {state.sites.filter((s) => s.type === 'SHOP').map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
+          {form.role !== 'OWNER' && (
+            <Field
+              label={form.role === 'CENTRAL_MANAGER' ? 'Entrepôt central de rattachement' : 'Boutique rattachée'}
+              hint="Obligatoire : le serveur refuse tout rattachement incohérent avec le rôle."
+            >
+              <select required value={form.assignedSiteId} onChange={(e) => setForm({ ...form, assignedSiteId: e.target.value })} className="erp-input">
+                {state.sites
+                  .filter((s) => s.type === (form.role === 'CENTRAL_MANAGER' ? 'CENTRAL_WAREHOUSE' : 'SHOP'))
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
               </select>
+              {state.sites.filter((s) => s.type === (form.role === 'CENTRAL_MANAGER' ? 'CENTRAL_WAREHOUSE' : 'SHOP')).length === 0 && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  Aucun établissement de ce type pour le moment : créez-le d’abord dans l’écran Établissements.
+                </p>
+              )}
             </Field>
           )}
           <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">

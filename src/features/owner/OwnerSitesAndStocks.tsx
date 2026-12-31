@@ -1,19 +1,125 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Building2, Check, Download, MapPin, ShieldAlert, X } from 'lucide-react';
+import { Check, Copy, Download, MapPin, Plus, ShieldAlert, Store, UserPlus, Warehouse, X } from 'lucide-react';
 import { useErp } from '../../lib/erp/store';
 import { formatDateTime, formatFcfa, formatMovementType, formatQty, SPRING_SNAPPY } from '../../lib/erp/format';
 import { downloadCsv } from '../../lib/erp/csv';
 import { Modal, MotionCard, MotionGrid, PageHeader, ProductThumb, StatusText, Field } from '../../components/ui/Primitives';
+import type { Site } from '../../lib/erp/types';
+
+type SiteFormState = {
+  type: 'CENTRAL_WAREHOUSE' | 'SHOP';
+  name: string;
+  code: string;
+  location: string;
+};
+
+/** Code fonctionnel suggéré selon la convention (CENTRAL, SHOP_A, SHOP_B…). */
+function suggestSiteCode(type: SiteFormState['type'], sites: Site[]): string {
+  if (type === 'CENTRAL_WAREHOUSE') return 'CENTRAL';
+  const used = new Set(sites.map((s) => s.code));
+  for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    const candidate = `SHOP_${letter}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `SHOP_${sites.filter((s) => s.type === 'SHOP').length + 1}`;
+}
+
+function siteTypeCardClass(selected: boolean, disabled = false): string {
+  const base = 'rounded-xl border p-3 text-left transition w-full';
+  const state = selected
+    ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/40'
+    : 'border-[var(--border-subtle)] hover:border-slate-400 dark:hover:border-slate-500';
+  return `${base} ${state} ${disabled ? 'cursor-not-allowed opacity-50' : ''}`;
+}
 
 export function OwnerSitesView() {
-  const { state, getActivePrices } = useErp();
+  const { state, getActivePrices, createSite, createUser, pending } = useErp();
+  const [siteModalOpen, setSiteModalOpen] = useState(false);
+  const [siteForm, setSiteForm] = useState<SiteFormState>({
+    type: 'SHOP',
+    name: '',
+    code: 'SHOP_A',
+    location: '',
+  });
+  const [codeEdited, setCodeEdited] = useState(false);
+
+  const [managerSite, setManagerSite] = useState<Site | null>(null);
+  const [managerForm, setManagerForm] = useState({ name: '', email: '' });
+  const [managerPassword, setManagerPassword] = useState<string | null>(null);
+  const [passwordCopied, setPasswordCopied] = useState(false);
+
+  const centralSite = state.sites.find((s) => s.type === 'CENTRAL_WAREHOUSE');
+
+  const openSiteModal = () => {
+    const type: SiteFormState['type'] = centralSite ? 'SHOP' : 'CENTRAL_WAREHOUSE';
+    setSiteForm({ type, name: '', code: suggestSiteCode(type, state.sites), location: '' });
+    setCodeEdited(false);
+    setSiteModalOpen(true);
+  };
+
+  const changeSiteType = (type: SiteFormState['type']) => {
+    setSiteForm((f) => ({
+      ...f,
+      type,
+      code: codeEdited ? f.code : suggestSiteCode(type, state.sites),
+    }));
+  };
+
+  const submitSite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = await createSite({
+      name: siteForm.name.trim(),
+      code: siteForm.code.trim().toUpperCase(),
+      type: siteForm.type,
+      location: siteForm.location.trim(),
+    });
+    if (ok) setSiteModalOpen(false);
+  };
+
+  const openManagerModal = (site: Site) => {
+    setManagerSite(site);
+    setManagerForm({ name: '', email: '' });
+    setManagerPassword(null);
+    setPasswordCopied(false);
+  };
+
+  const submitManager = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!managerSite) return;
+    // Le rôle est déduit du type d'établissement ; le serveur revérifie la cohérence.
+    const role = managerSite.type === 'CENTRAL_WAREHOUSE' ? 'CENTRAL_MANAGER' : 'SELLER';
+    const result = await createUser(
+      { name: managerForm.name.trim(), email: managerForm.email.trim(), role, assignedSiteId: managerSite.id },
+      { announcePassword: false }
+    );
+    if (result.ok) {
+      setManagerPassword(result.temporaryPassword ?? '');
+      setPasswordCopied(false);
+    }
+  };
+
+  const copyManagerPassword = async () => {
+    if (!managerPassword) return;
+    try {
+      await navigator.clipboard.writeText(managerPassword);
+      setPasswordCopied(true);
+    } catch {
+      setPasswordCopied(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Établissements"
-        description="Hiérarchie opérationnelle : l’entrepôt central approvisionne exclusivement les deux boutiques. Aucune vente consommateur n’a lieu au central."
+        description="Hiérarchie opérationnelle : l’entrepôt central approvisionne les boutiques ; aucune vente consommateur n’a lieu au central. Créez chaque établissement, puis le compte de son responsable."
+        actions={
+          <button type="button" onClick={openSiteModal} className="erp-btn-primary">
+            <Plus className="w-4 h-4" />
+            Nouvel établissement
+          </button>
+        }
       />
 
       <MotionGrid className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
@@ -21,7 +127,11 @@ export function OwnerSitesView() {
           const balances = state.balances.filter((b) => b.siteId === site.id);
           const sales = state.sales.filter((s) => s.siteId === site.id && s.status === 'COMPLETED');
           const revenue = sales.reduce((sum, s) => sum + s.netTotalFcfa, 0);
-          const sellers = state.users.filter((u) => u.assignedSiteId === site.id);
+          const team = state.users.filter((u) => u.assignedSiteId === site.id);
+          const hasResponsible =
+            site.type === 'CENTRAL_WAREHOUSE'
+              ? team.some((u) => u.role === 'CENTRAL_MANAGER')
+              : team.some((u) => u.role === 'SELLER');
 
           return (
             <MotionCard key={site.id} className="p-4 sm:p-5 flex flex-col gap-4">
@@ -34,9 +144,20 @@ export function OwnerSitesView() {
                     <MapPin className="w-3.5 h-3.5 shrink-0" />
                     {site.location}
                   </p>
+                  <div className="flex items-center gap-2 mt-2">
+                    <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                      {site.code}
+                    </span>
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                      {site.type === 'CENTRAL_WAREHOUSE' ? 'Entrepôt central' : 'Boutique'}
+                    </span>
+                    {!site.isActive && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-red-500">Inactif</span>
+                    )}
+                  </div>
                 </div>
                 <div className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-950/60 flex items-center justify-center text-sky-700 dark:text-sky-300 shrink-0">
-                  <Building2 className="w-4 h-4" />
+                  {site.type === 'CENTRAL_WAREHOUSE' ? <Warehouse className="w-4 h-4" /> : <Store className="w-4 h-4" />}
                 </div>
               </div>
 
@@ -82,13 +203,239 @@ export function OwnerSitesView() {
                 </div>
               </div>
 
-              <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] text-xs text-slate-500 dark:text-slate-400">
-                Équipe : {sellers.map((u) => u.name).join(', ') || 'Direction'} · Tarifs ({state.products[0]?.name ?? 'Catalogue'} : pièce {formatFcfa(getActivePrices(state.products[0]?.id ?? '').PIECE)} · kg {formatFcfa(getActivePrices(state.products[0]?.id ?? '').KG)})
+              <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] space-y-2.5 text-xs text-slate-500 dark:text-slate-400">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">Responsable & équipe</span>
+                  <button
+                    type="button"
+                    onClick={() => openManagerModal(site)}
+                    className="erp-btn-secondary px-2.5 py-1.5 text-xs shrink-0"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    {hasResponsible ? 'Ajouter un membre' : 'Créer le responsable'}
+                  </button>
+                </div>
+                {team.length > 0 ? (
+                  <ul className="space-y-1">
+                    {team.map((u) => (
+                      <li key={u.id} className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-slate-700 dark:text-slate-200 truncate">
+                          {u.name}
+                          {!u.isActive && <span className="text-red-500 font-semibold"> (désactivé)</span>}
+                        </span>
+                        <span className="shrink-0">
+                          {u.role === 'CENTRAL_MANAGER'
+                            ? 'Responsable central'
+                            : u.role === 'SELLER'
+                              ? 'Vendeur'
+                              : 'Propriétaire'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-amber-700 dark:text-amber-300">
+                    Aucun compte rattaché : cet établissement n’a pas encore de responsable.
+                  </p>
+                )}
+                <p>
+                  Tarifs ({state.products[0]?.name ?? 'Catalogue'} : pièce {formatFcfa(getActivePrices(state.products[0]?.id ?? '').PIECE)} · kg {formatFcfa(getActivePrices(state.products[0]?.id ?? '').KG)})
+                </p>
               </div>
             </MotionCard>
           );
         })}
       </MotionGrid>
+
+      <Modal
+        open={siteModalOpen}
+        onClose={() => setSiteModalOpen(false)}
+        title="Créer un établissement"
+        description="Un seul entrepôt central est autorisé par organisation. Le code fonctionnel identifie l’établissement dans les échanges internes."
+      >
+        <form onSubmit={submitSite} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              disabled={!!centralSite}
+              onClick={() => changeSiteType('CENTRAL_WAREHOUSE')}
+              className={siteTypeCardClass(siteForm.type === 'CENTRAL_WAREHOUSE', !!centralSite)}
+            >
+              <span className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
+                <Warehouse className="w-4 h-4 shrink-0" />
+                Entrepôt central
+              </span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Stockage & distribution — aucune vente consommateur.
+              </span>
+              {centralSite && (
+                <span className="block text-xs text-amber-600 dark:text-amber-400 mt-1">
+                  Déjà créé : {centralSite.name} ({centralSite.code}).
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => changeSiteType('SHOP')}
+              className={siteTypeCardClass(siteForm.type === 'SHOP')}
+            >
+              <span className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
+                <Store className="w-4 h-4 shrink-0" />
+                Boutique
+              </span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Vente au détail, exploitée par ses vendeurs rattachés.
+              </span>
+            </button>
+          </div>
+
+          <Field label="Nom de l’établissement">
+            <input
+              required
+              minLength={2}
+              maxLength={120}
+              value={siteForm.name}
+              onChange={(e) => setSiteForm((f) => ({ ...f, name: e.target.value }))}
+              className="erp-input"
+              placeholder="Ex. Boutique C — Treichville"
+            />
+          </Field>
+
+          <Field
+            label="Code fonctionnel"
+            hint="Unique dans l’organisation : majuscules, chiffres et _ (2 à 20 caractères). Convention : CENTRAL, SHOP_A, SHOP_B…"
+          >
+            <input
+              required
+              pattern="[A-Z][A-Z0-9_]{1,19}"
+              title="Commencez par une lettre, puis majuscules, chiffres ou _ (20 caractères maximum)."
+              maxLength={20}
+              value={siteForm.code}
+              onChange={(e) => {
+                setCodeEdited(true);
+                setSiteForm((f) => ({ ...f, code: e.target.value.toUpperCase() }));
+              }}
+              className="erp-input font-mono"
+            />
+          </Field>
+
+          <Field label="Localisation (optionnel)">
+            <input
+              maxLength={180}
+              value={siteForm.location}
+              onChange={(e) => setSiteForm((f) => ({ ...f, location: e.target.value }))}
+              className="erp-input"
+              placeholder="Ex. Rue des Jardins, Treichville"
+            />
+          </Field>
+
+          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setSiteModalOpen(false)} className="erp-btn-secondary">
+              Annuler
+            </button>
+            <button type="submit" disabled={pending} className="erp-btn-primary disabled:opacity-50">
+              Créer l’établissement
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={managerSite !== null}
+        onClose={() => setManagerSite(null)}
+        title={
+          managerSite?.type === 'CENTRAL_WAREHOUSE'
+            ? 'Créer le responsable central'
+            : 'Créer le responsable de boutique'
+        }
+        description="Le rôle est déduit du type d’établissement et ne peut pas être modifié ici ; le serveur revérifie cette cohérence."
+      >
+        {managerPassword !== null ? (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-700 dark:text-slate-200">
+              Compte créé pour <span className="font-semibold">{managerForm.name}</span> ({managerForm.email})
+              {managerSite && (
+                <>
+                  , rattaché à <span className="font-semibold">{managerSite.name}</span>
+                </>
+              )}
+              .
+            </p>
+            <div className="rounded-xl border border-amber-300 bg-amber-50 dark:border-amber-800/60 dark:bg-amber-950/30 p-3 space-y-2">
+              <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                Mot de passe temporaire — à transmettre en sécurité
+              </p>
+              <div className="flex items-center gap-2">
+                <code className="flex-1 break-all rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/60 px-2.5 py-1.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {managerPassword}
+                </code>
+                <button type="button" onClick={copyManagerPassword} className="erp-btn-secondary shrink-0">
+                  {passwordCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  {passwordCopied ? 'Copié' : 'Copier'}
+                </button>
+              </div>
+              <p className="text-xs text-amber-700 dark:text-amber-400">
+                Affiché une seule fois : la personne devra le changer à sa première connexion.
+              </p>
+            </div>
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setManagerSite(null)} className="erp-btn-primary">
+                Terminer
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={submitManager} className="space-y-4">
+            {managerSite && (
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-[var(--border-subtle)] p-3 space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                <p>
+                  Établissement :{' '}
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">{managerSite.name}</span> (
+                  {managerSite.type === 'CENTRAL_WAREHOUSE' ? 'Entrepôt central' : 'Boutique'})
+                </p>
+                <p>
+                  Rôle attribué :{' '}
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {managerSite.type === 'CENTRAL_WAREHOUSE'
+                      ? 'Responsable central'
+                      : 'Responsable de boutique (compte vendeur rattaché à cette boutique)'}
+                  </span>
+                </p>
+              </div>
+            )}
+            <Field label="Nom complet">
+              <input
+                required
+                minLength={2}
+                maxLength={80}
+                value={managerForm.name}
+                onChange={(e) => setManagerForm((f) => ({ ...f, name: e.target.value }))}
+                className="erp-input"
+              />
+            </Field>
+            <Field label="Adresse email">
+              <input
+                type="email"
+                required
+                value={managerForm.email}
+                onChange={(e) => setManagerForm((f) => ({ ...f, email: e.target.value }))}
+                className="erp-input"
+              />
+            </Field>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Un mot de passe temporaire sera généré et affiché une seule fois pour être transmis au responsable.
+            </p>
+            <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setManagerSite(null)} className="erp-btn-secondary">
+                Annuler
+              </button>
+              <button type="submit" disabled={pending} className="erp-btn-primary disabled:opacity-50">
+                Créer le compte
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

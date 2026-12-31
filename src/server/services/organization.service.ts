@@ -1,11 +1,11 @@
 import 'server-only';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, type Database } from '../db/client';
 import { organizations, sites } from '../db/schema';
 import type { Site } from '@/lib/erp/types';
 import type { Actor } from '../policies/permissions';
-import { assertPermission } from '../policies/permissions';
+import { assertPermission, BusinessRuleError } from '../policies/permissions';
 import { recordAudit } from './audit.service';
 import { fail, ok, toUserMessage, type Result } from './result';
 
@@ -150,5 +150,114 @@ export async function requireSiteByCode(organizationId: string, code: string): P
 }
 
 export async function requireCentralWarehouse(organizationId: string): Promise<Site> {
-  return requireSiteByCode(organizationId, 'CENTRAL');
+  const all = await listSites(organizationId);
+  const site = all.find((item) => item.type === 'CENTRAL_WAREHOUSE');
+  if (!site) throw new Error('Entrepôt central introuvable.');
+  return site;
+}
+
+const createSiteSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Nom de l’établissement requis (2 caractères minimum).')
+    .max(120, 'Nom trop long (120 caractères maximum).'),
+  // Code fonctionnel : convention CENTRAL / SHOP_A / SHOP_B… normalisé en majuscules.
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(
+      /^[A-Z][A-Z0-9_]{1,19}$/,
+      'Code invalide : 2 à 20 caractères (lettres majuscules, chiffres et _), en commençant par une lettre.'
+    ),
+  type: z.enum(['CENTRAL_WAREHOUSE', 'SHOP']),
+  location: z.string().trim().max(180, 'Localisation trop longue (180 caractères maximum).').optional().default(''),
+});
+
+/**
+ * Création d'un établissement par le propriétaire.
+ *
+ * Règles métier (les index uniques en base font office de dernier rempart en
+ * cas d'écritures concurrentes) : code unique au sein de l'organisation et un
+ * seul entrepôt central par organisation. Le responsable associé (manager
+ * central ou vendeur de boutique) est créé ensuite via `createUser`, dont la
+ * cohérence rôle ↔ type d'établissement est revérifiée côté serveur.
+ */
+export async function createSite(
+  actor: Actor,
+  input: unknown
+): Promise<Result<{ siteId: string; code: string }>> {
+  try {
+    assertPermission(actor, 'ORG_SETTINGS_MANAGE');
+  } catch (error) {
+    return fail((error as Error).message);
+  }
+  const parsed = createSiteSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Établissement invalide.');
+
+  const db = await getDb();
+  const { code, type } = parsed.data;
+
+  const [duplicate] = await db
+    .select({ id: sites.id })
+    .from(sites)
+    .where(and(eq(sites.organizationId, actor.organizationId), eq(sites.code, code)))
+    .limit(1);
+  if (duplicate) {
+    return fail(`Le code « ${code} » est déjà utilisé par un établissement de l’organisation.`);
+  }
+
+  if (type === 'CENTRAL_WAREHOUSE') {
+    const [existingCentral] = await db
+      .select({ id: sites.id, name: sites.name })
+      .from(sites)
+      .where(and(eq(sites.organizationId, actor.organizationId), eq(sites.type, 'CENTRAL_WAREHOUSE')))
+      .limit(1);
+    if (existingCentral) {
+      return fail(
+        `Un entrepôt central existe déjà (« ${existingCentral.name} ») : un seul entrepôt central est autorisé par organisation.`
+      );
+    }
+  }
+
+  try {
+    return await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(sites)
+        .values({
+          organizationId: actor.organizationId,
+          code,
+          name: parsed.data.name,
+          type,
+          location: parsed.data.location,
+          isActive: true,
+        })
+        .returning({ id: sites.id });
+      if (!created) throw new BusinessRuleError('Création de l’établissement impossible.');
+
+      await recordAudit(
+        {
+          actor,
+          action: 'SITE_CREATED',
+          entityType: 'site',
+          entityId: created.id,
+          summary: `Établissement ${parsed.data.name} (${code}, ${type === 'CENTRAL_WAREHOUSE' ? 'entrepôt central' : 'boutique'}) créé.`,
+        },
+        tx
+      );
+
+      return ok({ siteId: created.id, code });
+    });
+  } catch (error) {
+    // Course concurrente : les index uniques en base tranchent, on traduit.
+    const detail = `${(error as Error).message} ${((error as { cause?: { message?: string } }).cause?.message ?? '')}`;
+    if (detail.includes('sites_org_code_uq')) {
+      return fail(`Le code « ${code} » est déjà utilisé par un établissement de l’organisation.`);
+    }
+    if (detail.includes('sites_single_central_uq')) {
+      return fail('Un entrepôt central existe déjà : un seul entrepôt central est autorisé par organisation.');
+    }
+    return fail((error as Error).message);
+  }
 }

@@ -33,7 +33,8 @@ export type Organization = {
 export type Site = {
   id: string;
   organizationId: string;
-  code: 'CENTRAL' | 'SHOP_A' | 'SHOP_B';
+  /** Code fonctionnel unique par organisation (ex. CENTRAL, SHOP_A, SHOP_B…). */
+  code: string;
   name: string;
   type: SiteType;
   location: string;
