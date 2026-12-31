@@ -121,6 +121,11 @@ périmètre d'un simple déploiement.
 | Date (UTC) | Commit | Projet Vercel | Déploiement | Migration | État |
 |---|---|---|---|---|---|
 | 2026-12-31 20:08 | `d3f38b7` (merge PR #26 — refonte cartons/kilogrammes) | `poissonneriepro-ci` (`prj_HrEpmJg8L8WpEiovTGt30SKbyPF1`) | `dpl_DU26YYyMB5BQSRQofebANyzZbW8o` | `0022_carton_physical_kg` appliquée (23 migrations au total) | `READY` / `PROMOTED` — alias `poissonneriepro-ci.vercel.app` |
+| 2026-12-31 20:28 | `410b287` (merge PR #27 — journal de déploiement + preflight corrigé) | idem | `dpl_CM81x7PSshc4dniDPtp58EKoz1i6` | migration rejouée sans effet (23 migrations) | `READY` / `PROMOTED` — alias réassigné |
+
+Une fois le projet relié au dépôt (`productionBranch` = `main`), chaque merge sur `main`
+déclenche un build de production : `npm run db:migrate && npm run build`, puis promotion de
+l'alias `poissonneriepro-ci.vercel.app`. Aucune intervention manuelle n'est nécessaire.
 
 Constats de la mise en production du 2026-12-31 :
 
