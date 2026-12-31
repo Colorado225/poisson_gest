@@ -14,7 +14,7 @@ ERP de gestion d'une poissonnerie multi-établissements à Abidjan (Côte d'Ivoi
 | Rôle | Espace | Périmètre |
 |---|---|---|
 | **Propriétaire** (`OWNER`) | `/proprietaire/*` | Seul décisionnaire : prix, promotions, approbations, charges, utilisateurs, finances. |
-| **Responsable entrepôt** (`CENTRAL_MANAGER`) | `/entrepot/*` | Arrivages du port, point journalier, propositions de réapprovisionnement, préparation et expédition. |
+| **Responsable entrepôt** (`CENTRAL_MANAGER`) | `/entrepot/*` | Arrivages fournisseur, point journalier, propositions de réapprovisionnement, préparation et expédition. |
 | **Vendeur** (`SELLER`) | `/boutique/*` | Ventes, caisse, réception des transferts, signalements — strictement dans sa boutique. |
 
 Aucun réapprovisionnement n'a lieu sans **approbation préalable du propriétaire**.

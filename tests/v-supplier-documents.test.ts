@@ -60,7 +60,7 @@ beforeAll(async () => {
   });
   if (!variant.ok) throw new Error(variant.error);
 
-  const supplier = await createSupplier(ctx.owner, { name: `Fournisseur V ${uniqKey()}`, origin: 'Port' });
+  const supplier = await createSupplier(ctx.owner, { name: `Fournisseur V ${uniqKey()}`, origin: 'Abidjan' });
   if (!supplier.ok) throw new Error(supplier.error);
   supplierId = supplier.data.supplierId;
 

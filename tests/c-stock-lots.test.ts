@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { recordPortReceipt } from '@/server/services/port-receipt.service';
+import { recordSupplierArrival } from '@/server/services/supplier-arrival.service';
 import { createPackagingVariant } from '@/server/services/carton-catalog.service';
 import { recordDailyCount, resolveAnomaly } from '@/server/services/stock-count.service';
 import { allocateFromLots } from '@/server/services/stock.service';
 import {
   inventoryLots,
-  portReceiptLines,
-  portReceipts,
+  supplierArrivalLines,
+  supplierArrivals,
   sites,
   stockAnomalies,
   stockBalances,
@@ -28,20 +28,20 @@ afterAll(async () => {
 });
 
 describe('C. Arrivages, lots FEFO/FIFO et point journalier', () => {
-  it('C1 — arrivage port par format : seuls les cartons comptés entrent en stock (déclaré conservé pour contrôle)', async () => {
+  it('C1 — arrivage fournisseur par format : seuls les cartons comptés entrent en stock (déclaré conservé pour contrôle)', async () => {
     const variantResult = await createPackagingVariant(ctx.owner, {
       productId: ctx.products.tilapia.id,
       sku: `TEST-PORT-${Date.now()}`,
-      label: 'Carton test port',
+      label: 'Carton test fournisseur',
       netWeightGrams: 10_000,
     });
     expect(variantResult.ok).toBe(true);
     if (!variantResult.ok) return;
     const variantId = variantResult.data.variantId;
 
-    const result = await recordPortReceipt(ctx.central, {
+    const result = await recordSupplierArrival(ctx.central, {
       supplierName: 'Pêche Atlantique SARL',
-      origin: 'Port de pêche d’Abidjan',
+      origin: 'Fournisseur de pêche d’Abidjan',
       packagingVariantId: variantId,
       cartonsReceived: 20,
       cartonsCounted: 19,
@@ -53,8 +53,8 @@ describe('C. Arrivages, lots FEFO/FIFO et point journalier', () => {
 
     const [line] = await ctx.db
       .select()
-      .from(portReceiptLines)
-      .where(eq(portReceiptLines.receiptId, result.data.receiptId));
+      .from(supplierArrivalLines)
+      .where(eq(supplierArrivalLines.receiptId, result.data.receiptId));
     expect(line?.theoreticalQty).toBe(20);
     expect(line?.actualQty).toBe(19);
     expect(line?.discrepancyQty).toBe(-1);
@@ -76,14 +76,14 @@ describe('C. Arrivages, lots FEFO/FIFO et point journalier', () => {
     expect(bal?.availableQty).toBe(19);
 
     const [receipt] = await ctx.db
-      .select({ reference: portReceipts.reference })
-      .from(portReceipts)
-      .where(eq(portReceipts.id, result.data.receiptId));
+      .select({ reference: supplierArrivals.reference })
+      .from(supplierArrivals)
+      .where(eq(supplierArrivals.id, result.data.receiptId));
     const movements = await ctx.db
       .select()
       .from(stockMovements)
       .where(
-        and(eq(stockMovements.type, 'PORT_RECEIPT'), eq(stockMovements.businessRef, receipt?.reference ?? ''))
+        and(eq(stockMovements.type, 'SUPPLIER_ARRIVAL'), eq(stockMovements.businessRef, receipt?.reference ?? ''))
       );
     expect(movements.some((movement) => movement.qty === 19)).toBe(true);
   });

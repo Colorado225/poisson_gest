@@ -25,9 +25,9 @@ import {
 import { organizations, sites, users } from './organization';
 import { productPackagingVariants, productPackagingVersions, products, suppliers } from './catalog';
 
-/** Réceptions physiques au port (module Arrivages). */
-export const portReceipts = pgTable(
-  'port_receipts',
+/** Arrivages fournisseur : réceptions physiques (module Arrivages). */
+export const supplierArrivals = pgTable(
+  'supplier_arrivals',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     organizationId: uuid('organization_id')
@@ -47,8 +47,8 @@ export const portReceipts = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex('port_receipts_org_ref_uq').on(table.organizationId, table.reference),
-    index('port_receipts_received_idx').on(table.receivedAt),
+    uniqueIndex('supplier_arrivals_org_ref_uq').on(table.organizationId, table.reference),
+    index('supplier_arrivals_received_idx').on(table.receivedAt),
   ]
 );
 
@@ -56,13 +56,13 @@ export const portReceipts = pgTable(
  * Lignes de réception : la quantité théorique (cartons × pièces) et la quantité
  * physique sont stockées séparément. Seule la quantité physique entre en stock.
  */
-export const portReceiptLines = pgTable(
-  'port_receipt_lines',
+export const supplierArrivalLines = pgTable(
+  'supplier_arrival_lines',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     receiptId: uuid('receipt_id')
       .notNull()
-      .references(() => portReceipts.id, { onDelete: 'cascade' }),
+      .references(() => supplierArrivals.id, { onDelete: 'cascade' }),
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
@@ -90,13 +90,13 @@ export const portReceiptLines = pgTable(
     check('receipt_line_actual_positive', sql`${table.actualQty} > 0`),
     check('receipt_line_theoretical_non_negative', sql`${table.theoreticalQty} >= 0`),
     check('receipt_line_cost_non_negative', sql`${table.unitCost} >= 0`),
-    index('port_receipt_lines_product_idx').on(table.productId),
+    index('supplier_arrival_lines_product_idx').on(table.productId),
   ]
 );
 
 /**
  * Réceptions fournisseurs (Phase 4) — circuit de création actuel, distinct
- * des arrivages port historiques (`port_receipts`, lecture seule après
+ * des arrivages fournisseur (`supplier_arrivals`, lecture seule après
  * bascule d'interface). Une réception est d'abord enregistrée (quantités et
  * coûts d'achat déclarés par le responsable central ou le propriétaire),
  * puis VALIDÉE par le propriétaire seul : c'est la validation qui crée
@@ -159,7 +159,7 @@ export const inventoryLots = pgTable(
     packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
       onDelete: 'restrict',
     }),
-    receiptId: uuid('receipt_id').references(() => portReceipts.id, { onDelete: 'set null' }),
+    receiptId: uuid('receipt_id').references(() => supplierArrivals.id, { onDelete: 'set null' }),
     // Phase 4 : origine fournisseur du lot (réception validée par le OWNER).
     supplierReceiptId: uuid('supplier_receipt_id').references(() => supplierReceipts.id, {
       onDelete: 'set null',

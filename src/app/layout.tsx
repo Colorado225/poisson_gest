@@ -4,7 +4,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'PoissonneriePro CI — ERP de gestion multi-établissements',
   description:
-    'ERP professionnel de gestion de poissonnerie en Côte d’Ivoire : entrepôt central, boutiques A et B, arrivages du port, réapprovisionnements contrôlés, promotions à quota, caisse et pilotage financier.',
+    'ERP professionnel de gestion de poissonnerie en Côte d’Ivoire : entrepôt central, boutiques A et B, arrivages fournisseur, réapprovisionnements contrôlés, promotions à quota, caisse et pilotage financier.',
   applicationName: 'PoissonneriePro CI',
   robots: { index: false, follow: false },
 };

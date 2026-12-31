@@ -38,7 +38,7 @@ toute unité de découpe.
 | Table | Rôle |
 |---|---|
 | `suppliers` | Fournisseurs (nom, provenance). |
-| `port_receipts` / `port_receipt_lines` | Arrivages : cartons, conditionnement **figé**, quantité théorique, quantité physique, écart. |
+| `supplier_arrivals` / `supplier_arrival_lines` | Arrivages fournisseur : cartons, conditionnement **figé**, quantité théorique, quantité physique, écart. |
 | `inventory_lots` | Lots par site : quantité reçue/disponible, coût unitaire, péremption, `parent_lot_id` (traçabilité des transferts). |
 | `lot_cost_components` | Décomposition du coût d'un lot (transport, manutention…). |
 
@@ -47,7 +47,7 @@ toute unité de découpe.
 | Table | Rôle |
 |---|---|
 | `stock_balances` | Solde par site/produit : disponible, réservé, en transit. Contraintes `>= 0`. |
-| `stock_movements` | Journal **immuable** : `PORT_RECEIPT`, `TRANSFER_DISPATCH`, `TRANSFER_RECEIPT`, `SALE`, `RETURN_ACCEPTED`, `INVENTORY_ADJUSTMENT_APPROVED`, `CASH_OUT`… |
+| `stock_movements` | Journal **immuable** : `SUPPLIER_ARRIVAL`, `TRANSFER_DISPATCH`, `TRANSFER_RECEIPT`, `SALE`, `RETURN_ACCEPTED`, `INVENTORY_ADJUSTMENT_APPROVED`, `CASH_OUT`… |
 | `stock_counts` / `stock_count_lines` | Point journalier (théorique vs physique). |
 | `stock_anomalies` | Écarts (point, arrivage, transfert) en attente de décision propriétaire. |
 | `inventory_adjustment_approvals` | Décision du propriétaire sur chaque anomalie. |
@@ -104,3 +104,24 @@ l'historique. Un parent référencé par le journal (utilisateur, boutique,
 lot…) ne se supprime donc pas — ses lignes de journal restent intactes ;
 le cycle de vie applicatif d'un utilisateur est la désactivation
 (`is_active`), jamais la suppression. Suite `ac`.
+
+## 9. Vocabulaire fournisseur (migration 0023)
+
+Le circuit d'arrivage ne porte plus aucune référence portuaire : la
+migration `0023_supplier_arrival_vocabulary` renomme **en place** (aucune
+donnée perdue, aucun `DROP`/`CREATE`) :
+
+| Avant | Après |
+|---|---|
+| `port_receipts` | `supplier_arrivals` |
+| `port_receipt_lines` | `supplier_arrival_lines` |
+| index `port_receipts_org_ref_uq`, `port_receipts_received_idx`, `port_receipt_lines_product_idx` | `supplier_arrivals_org_ref_uq`, `supplier_arrivals_received_idx`, `supplier_arrival_lines_product_idx` |
+| énumération `stock_movement_type.PORT_RECEIPT` | `SUPPLIER_ARRIVAL` |
+| énumération `anomaly_source.PORT_RECEIPT` | `SUPPLIER_ARRIVAL` |
+
+Les contraintes (`_pkey`, clés étrangères) sont renommées par la même
+migration. `inventory_lots.receipt_id` continue de pointer vers
+`supplier_arrivals` : les lots historiques restent rattachés à leur
+arrivage. Les journaux immuables (`audit_logs`, `stock_movements`) ne sont
+jamais réécrits — un renommage de valeur d'énumération est un changement de
+catalogue PostgreSQL, pas un `UPDATE`. Suite `ae`.

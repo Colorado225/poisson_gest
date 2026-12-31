@@ -149,7 +149,7 @@ export function AppShell({
         : currentUser.role === 'CENTRAL_MANAGER'
           ? [
               { key: 'central-dashboard', label: 'Tableau central' },
-              { key: 'central-receipts', label: 'Arrivages du port' },
+              { key: 'central-receipts', label: 'Arrivages fournisseur' },
               { key: 'central-stocks', label: 'Stock & lots' },
               { key: 'central-count', label: 'Point journalier' },
               { key: 'central-requests', label: 'Alertes & demandes' },
@@ -284,7 +284,7 @@ export function AppShell({
 
   const centralNav: NavItem[] = [
     { key: 'central-dashboard', label: 'Tableau central', shortLabel: 'Accueil', icon: LayoutDashboard },
-    { key: 'central-receipts', label: 'Arrivages du port', shortLabel: 'Arrivages', icon: PackagePlus },
+    { key: 'central-receipts', label: 'Arrivages fournisseur', shortLabel: 'Arrivages', icon: PackagePlus },
     { key: 'central-stocks', label: 'Stock & lots', shortLabel: 'Stocks', icon: Warehouse },
     { key: 'central-count', label: 'Point journalier', shortLabel: 'Pointage', icon: ClipboardCheck },
     { key: 'central-requests', label: 'Alertes & demandes', shortLabel: 'Alertes', icon: AlertTriangle, badge: activeAlertsCount },

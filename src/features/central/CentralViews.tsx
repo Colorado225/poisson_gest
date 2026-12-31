@@ -36,11 +36,11 @@ export function CentralDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => 
     <div className="space-y-6">
       <PageHeader
         title="Tableau de bord — Entrepôt central"
-        description="Supervision opérationnelle des arrivages du port, des lots disponibles, des alertes boutiques et des livraisons autorisées par le propriétaire."
+        description="Supervision opérationnelle des arrivages fournisseur, des lots disponibles, des alertes boutiques et des livraisons autorisées par le propriétaire."
         actions={
           <button onClick={() => onNavigate('central-receipts')} className="erp-btn-primary w-full sm:w-auto">
             <PackagePlus className="w-4 h-4" />
-            Nouvel arrivage port
+            Nouvel arrivage fournisseur
           </button>
         }
       />
@@ -151,14 +151,14 @@ export function CentralDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => 
 }
 
 export function CentralReceiptsView() {
-  const { state, getProductName, recordSupplierReceipt, recordPortReceipt } = useErp();
+  const { state, getProductName, recordSupplierReceipt, recordSupplierArrival } = useErp();
   const [open, setOpen] = useState(false);
   const centralSiteId = state.sites.find((site) => site.type === 'CENTRAL_WAREHOUSE')?.id ?? '';
   const activeVariants = state.packagingVariants.filter((v) => v.isActive);
 
   const [supplierId, setSupplierId] = useState('');
-  const [portOpen, setPortOpen] = useState(false);
-  const [portForm, setPortForm] = useState({
+  const [arrivalOpen, setArrivalOpen] = useState(false);
+  const [arrivalForm, setArrivalForm] = useState({
     supplierName: '',
     origin: '',
     variantId: '',
@@ -168,22 +168,22 @@ export function CentralReceiptsView() {
     expiryDate: '',
   });
 
-  const handlePortSubmit = async (e: React.FormEvent) => {
+  const handleArrivalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!portForm.variantId) return;
+    if (!arrivalForm.variantId) return;
     if (
-      await recordPortReceipt({
-        supplierName: portForm.supplierName,
-        origin: portForm.origin,
-        packagingVariantId: portForm.variantId,
-        cartonsReceived: Math.round(Number(portForm.cartonsReceived) || 0),
-        cartonsCounted: Math.round(Number(portForm.cartonsCounted) || 0),
-        unitCostFcfa: Math.round(Number(portForm.unitCostFcfa) || 0),
-        expiryDate: portForm.expiryDate || null,
+      await recordSupplierArrival({
+        supplierName: arrivalForm.supplierName,
+        origin: arrivalForm.origin,
+        packagingVariantId: arrivalForm.variantId,
+        cartonsReceived: Math.round(Number(arrivalForm.cartonsReceived) || 0),
+        cartonsCounted: Math.round(Number(arrivalForm.cartonsCounted) || 0),
+        unitCostFcfa: Math.round(Number(arrivalForm.unitCostFcfa) || 0),
+        expiryDate: arrivalForm.expiryDate || null,
       })
     ) {
-      setPortOpen(false);
-      setPortForm({
+      setArrivalOpen(false);
+      setArrivalForm({
         supplierName: '',
         origin: '',
         variantId: '',
@@ -295,22 +295,22 @@ export function CentralReceiptsView() {
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Arrivages du port</h3>
-          <button onClick={() => setPortOpen(true)} className="erp-btn-secondary">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Arrivages fournisseur</h3>
+          <button onClick={() => setArrivalOpen(true)} className="erp-btn-secondary">
             <PackagePlus className="w-4 h-4" />
-            Nouvel arrivage port
+            Nouvel arrivage fournisseur
           </button>
         </div>
         <p className="text-xs text-slate-500">
-          Arrivages directs au port, en cartons entiers par format : le stock compté est créé immédiatement, tout
+          Arrivages directs du fournisseur, en cartons entiers par format : le stock compté est créé immédiatement, tout
           écart avec la quantité déclarée est soumis au propriétaire. Les anciens arrivages en lots physiques
           restent affichés ci-dessous.
         </p>
-        {state.portReceipts.length === 0 ? (
+        {state.supplierArrivals.length === 0 ? (
           <p className="text-xs text-slate-500">Aucun arrivage enregistré.</p>
         ) : (
           <div className="space-y-4">
-            {state.portReceipts.map((rcpt) => (
+            {state.supplierArrivals.map((rcpt) => (
               <div key={rcpt.id} className="erp-card p-4 text-xs text-slate-600 dark:text-slate-300">
                 <span className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">{rcpt.reference}</span>
                 {' · '}
@@ -397,18 +397,18 @@ export function CentralReceiptsView() {
       </Modal>
 
       <Modal
-        open={portOpen}
-        onClose={() => setPortOpen(false)}
-        title="Nouvel arrivage au port"
+        open={arrivalOpen}
+        onClose={() => setArrivalOpen(false)}
+        title="Nouvel arrivage fournisseur"
         description="Cartons entiers par format : seuls les cartons comptés entrent en stock, immédiatement. Un écart avec la quantité déclarée crée une anomalie soumise au propriétaire."
       >
-        <form onSubmit={handlePortSubmit} className="space-y-4">
+        <form onSubmit={handleArrivalSubmit} className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Fournisseur (débarquement)">
+            <Field label="Fournisseur">
               <input
                 required
-                value={portForm.supplierName}
-                onChange={(e) => setPortForm({ ...portForm, supplierName: e.target.value })}
+                value={arrivalForm.supplierName}
+                onChange={(e) => setArrivalForm({ ...arrivalForm, supplierName: e.target.value })}
                 className="erp-input"
                 placeholder="Ex : Pêche Atlantique SARL"
               />
@@ -416,18 +416,18 @@ export function CentralReceiptsView() {
             <Field label="Provenance">
               <input
                 required
-                value={portForm.origin}
-                onChange={(e) => setPortForm({ ...portForm, origin: e.target.value })}
+                value={arrivalForm.origin}
+                onChange={(e) => setArrivalForm({ ...arrivalForm, origin: e.target.value })}
                 className="erp-input"
-                placeholder="Ex : Port de pêche d’Abidjan"
+                placeholder="Ex : Pêcherie de Locodjro, Abidjan"
               />
             </Field>
           </div>
           <Field label="Format de carton réceptionné">
             <select
               required
-              value={portForm.variantId}
-              onChange={(e) => setPortForm({ ...portForm, variantId: e.target.value })}
+              value={arrivalForm.variantId}
+              onChange={(e) => setArrivalForm({ ...arrivalForm, variantId: e.target.value })}
               className="erp-input"
             >
               <option value="">Sélectionnez un format…</option>
@@ -444,8 +444,8 @@ export function CentralReceiptsView() {
                 type="number"
                 min="1"
                 required
-                value={portForm.cartonsReceived}
-                onChange={(e) => setPortForm({ ...portForm, cartonsReceived: e.target.value })}
+                value={arrivalForm.cartonsReceived}
+                onChange={(e) => setArrivalForm({ ...arrivalForm, cartonsReceived: e.target.value })}
                 className="erp-input font-mono-num"
               />
             </Field>
@@ -454,8 +454,8 @@ export function CentralReceiptsView() {
                 type="number"
                 min="1"
                 required
-                value={portForm.cartonsCounted}
-                onChange={(e) => setPortForm({ ...portForm, cartonsCounted: e.target.value })}
+                value={arrivalForm.cartonsCounted}
+                onChange={(e) => setArrivalForm({ ...arrivalForm, cartonsCounted: e.target.value })}
                 className="erp-input font-mono-num"
               />
             </Field>
@@ -464,8 +464,8 @@ export function CentralReceiptsView() {
                 type="number"
                 min="0"
                 required
-                value={portForm.unitCostFcfa}
-                onChange={(e) => setPortForm({ ...portForm, unitCostFcfa: e.target.value })}
+                value={arrivalForm.unitCostFcfa}
+                onChange={(e) => setArrivalForm({ ...arrivalForm, unitCostFcfa: e.target.value })}
                 className="erp-input font-mono-num"
               />
             </Field>
@@ -473,13 +473,13 @@ export function CentralReceiptsView() {
           <Field label="Conservation (FEFO)">
             <input
               type="date"
-              value={portForm.expiryDate}
-              onChange={(e) => setPortForm({ ...portForm, expiryDate: e.target.value })}
+              value={arrivalForm.expiryDate}
+              onChange={(e) => setArrivalForm({ ...arrivalForm, expiryDate: e.target.value })}
               className="erp-input"
             />
           </Field>
           <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
-            <button type="button" onClick={() => setPortOpen(false)} className="erp-btn-secondary">Annuler</button>
+            <button type="button" onClick={() => setArrivalOpen(false)} className="erp-btn-secondary">Annuler</button>
             <button type="submit" className="erp-btn-primary">Enregistrer l’arrivage</button>
           </div>
         </form>
@@ -500,7 +500,7 @@ export function CentralStocksView() {
     <div className="space-y-6">
       <PageHeader
         title="Stock central & lots FEFO/FIFO"
-        description="Traçabilité complète des lots entrés au port jusqu'à la vente finale. La sortie suit FEFO dès qu'une date limite est renseignée, sinon FIFO."
+        description="Traçabilité complète des lots reçus du fournisseur jusqu'à la vente finale. La sortie suit FEFO dès qu'une date limite est renseignée, sinon FIFO."
         actions={
           <select
             value={productFilter}

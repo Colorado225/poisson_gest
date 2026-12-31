@@ -134,7 +134,7 @@ Il supervise les opérations de l'entrepôt et coordonne les besoins des deux bo
 Il peut :
 
 - Consulter le stock central.
-- Enregistrer les arrivages de poissons en provenance du port.
+- Enregistrer les arrivages de poissons en provenance du fournisseur.
 - Enregistrer les réceptions physiques.
 - Enregistrer les quantités de cartons.
 - Effectuer le point journalier du stock central.
@@ -417,7 +417,7 @@ Chaque ligne de vente doit mémoriser le prix réellement appliqué au moment de
 
 L'entrepôt central :
 
-- Reçoit les marchandises depuis le port.
+- Reçoit les marchandises depuis le fournisseur.
 - Enregistre les quantités réellement reçues.
 - Conserve les marchandises.
 - Effectue un point journalier des stocks.
@@ -604,7 +604,7 @@ Les vendeurs ne peuvent jamais saisir directement une nouvelle quantité en stoc
 
 Tous les mouvements doivent être traçables :
 
-- `PORT_RECEIPT`.
+- `SUPPLIER_ARRIVAL`.
 - `TRANSFER_DISPATCH`.
 - `TRANSFER_RECEIPT`.
 - `SALE`.
@@ -1412,8 +1412,8 @@ Les tarifs sont conservés en FCFA.
 Tables :
 
 - `suppliers`
-- `port_receipts`
-- `port_receipt_lines`
+- `supplier_arrivals`
+- `supplier_arrival_lines`
 - `inventory_lots`
 - `lot_cost_components`
 
@@ -1581,7 +1581,7 @@ authorization.service.ts
 catalog.service.ts
 pricing.service.ts
 packaging.service.ts
-port-receipt.service.ts
+supplier-arrival.service.ts
 stock.service.ts
 stock-count.service.ts
 replenishment.service.ts

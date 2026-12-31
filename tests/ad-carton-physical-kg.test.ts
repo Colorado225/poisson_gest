@@ -80,7 +80,7 @@ beforeAll(async () => {
   variantId = variant.data.variantId;
 
   const supplier = await createSupplier(ctx.owner, {
-    name: 'Pêcherie du Port',
+    name: 'Pêcherie du Littoral',
     code: 'PDP',
     origin: 'Abidjan',
   });

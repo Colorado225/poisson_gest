@@ -1,5 +1,12 @@
 # Audit Phase 0 — Migration « Ventes par cartons & fournisseurs »
 
+> **Note de vocabulaire (migration `0023_supplier_arrival_vocabulary`)** : le circuit
+> historiquement nommé « arrivages du port » s'appelle désormais **arrivage fournisseur**.
+> Les tables `port_receipts` / `port_receipt_lines` ont été renommées en
+> `supplier_arrivals` / `supplier_arrival_lines`, et les valeurs d'énumération
+> `PORT_RECEIPT` en `SUPPLIER_ARRIVAL`. Les noms d'origine cités ci-dessous sont
+> conservés tels quels : ce document est un audit daté, pas une référence à jour.
+
 **Date :** 30 décembre 2026
 **Branche :** `arena/a4377c58-poisson-gest` (depuis `main@be85894e3a26fc50298eb09e42bc2d0ee01d54a1`, fusion PR #8)
 **Périmètre :** audit du code réel uniquement. Aucun code métier n'a été modifié pendant cette phase.

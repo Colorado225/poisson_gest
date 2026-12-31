@@ -1,7 +1,7 @@
 import 'server-only';
 
 /**
- * Port de stockage des binaires documentaires (Phase 5, risques R8/R9 de
+ * Stockage des binaires documentaires (Phase 5, risques R8/R9 de
  * l'audit). Décision du spike : upload DIRECT signé vers Supabase Storage
  * (le navigateur envoie le fichier à Storage avec une URL signée à courte
  * durée), puis confirmation serveur qui télécharge l'objet, recalcule le

@@ -11,8 +11,8 @@ import {
   inventoryLots,
   organizations,
   productKgPriceVersions,
-  portReceiptLines,
-  portReceipts,
+  supplierArrivalLines,
+  supplierArrivals,
   supplierAccountEntries,
   supplierDocuments,
   supplierInvoiceLines,
@@ -63,7 +63,7 @@ import type {
   Expense,
   InventoryLot,
   Message,
-  PortReceipt,
+  SupplierArrival,
   Promotion,
   RecurringExpenseTemplate,
   ReplenishmentRequest,
@@ -246,12 +246,12 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     ? []
     : await db
         .select()
-        .from(portReceipts)
-        .where(eq(portReceipts.organizationId, actor.organizationId))
-        .orderBy(desc(portReceipts.receivedAt));
+        .from(supplierArrivals)
+        .where(eq(supplierArrivals.organizationId, actor.organizationId))
+        .orderBy(desc(supplierArrivals.receivedAt));
   const receiptIds = receiptRows.map((receipt) => receipt.id);
   const receiptLineRows = receiptIds.length
-    ? await db.select().from(portReceiptLines).where(inArray(portReceiptLines.receiptId, receiptIds))
+    ? await db.select().from(supplierArrivalLines).where(inArray(supplierArrivalLines.receiptId, receiptIds))
     : [];
 
   const supplierRows = isSeller
@@ -638,7 +638,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     status: lot.status,
   }));
 
-  const mappedReceipts: PortReceipt[] = receiptRows.map((receipt) => ({
+  const mappedReceipts: SupplierArrival[] = receiptRows.map((receipt) => ({
     id: receipt.id,
     reference: receipt.reference,
     supplierName: receipt.supplierName,
@@ -1217,7 +1217,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         cogsFcfa: Number(row.cogsFcfa ?? 0),
         marginFcfa: Number(row.revenueFcfa ?? 0) - Number(row.cogsFcfa ?? 0),
       })),
-    portReceipts: mappedReceipts,
+    supplierArrivals: mappedReceipts,
     lots: mappedLots,
     balances: balanceRows.map((balance) => ({
       siteId: balance.siteId,
