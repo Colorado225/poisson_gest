@@ -15,7 +15,7 @@ import {
   stockUnitEnum,
 } from './enums';
 import { organizations, sites, users } from './organization';
-import { products } from './catalog';
+import { productPackagingVariants, products } from './catalog';
 import { replenishmentAlerts } from './stock';
 
 /**
@@ -41,6 +41,10 @@ export const replenishmentRequests = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
+    // Phase 2 : demande par format de carton (NULL = demande legacy produit).
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
     unit: stockUnitEnum('unit').notNull(),
     alertId: uuid('alert_id').references(() => replenishmentAlerts.id, { onDelete: 'set null' }),
     proposedQty: integer('proposed_qty').notNull(),

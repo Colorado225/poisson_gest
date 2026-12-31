@@ -11,7 +11,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { stockUnitEnum, transferStatusEnum } from './enums';
 import { organizations, sites, users } from './organization';
-import { products } from './catalog';
+import { productPackagingVariants, products } from './catalog';
 import { inventoryLots } from './procurement';
 import { replenishmentRequests } from './replenishment';
 
@@ -39,6 +39,10 @@ export const stockTransfers = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
+    // Phase 2 : transfert d'un format de carton (NULL = legacy produit).
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
     unit: stockUnitEnum('unit').notNull(),
     approvedQty: integer('approved_qty').notNull(),
     dispatchedQty: integer('dispatched_qty').notNull().default(0),
@@ -73,6 +77,9 @@ export const stockTransferLines = pgTable(
       .notNull()
       .references(() => inventoryLots.id, { onDelete: 'restrict' }),
     lotCode: text('lot_code').notNull(),
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
     unit: stockUnitEnum('unit').notNull(),
     approvedQty: integer('approved_qty').notNull(),
     dispatchedQty: integer('dispatched_qty').notNull().default(0),
@@ -114,6 +121,9 @@ export const stockTransferDiscrepancies = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
     unit: stockUnitEnum('unit').notNull(),
     qty: integer('qty').notNull(),
     note: text('note').notNull().default(''),

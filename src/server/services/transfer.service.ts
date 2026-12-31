@@ -1,5 +1,5 @@
 import 'server-only';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, type Database } from '../db/client';
 import {
@@ -85,10 +85,13 @@ export async function dispatchTransfer(actor: Actor, input: unknown): Promise<Re
         .limit(1);
       if (!product) throw new BusinessRuleError('Produit introuvable.');
 
+      // Phase 2 : l'allocation est filtrée par format — un transfert de
+      // cartons 12 kg ne peut jamais prélever les lots 15 kg ou legacy.
       const allocations = await allocateFromLots(txDb, {
         siteId: transfer.sourceSiteId,
         productId: transfer.productId,
         qty,
+        packagingVariantId: transfer.packagingVariantId,
       });
 
       // Lots destinataires : miroirs des lots d'origine (traçabilité conservée).
@@ -106,6 +109,7 @@ export async function dispatchTransfer(actor: Actor, input: unknown): Promise<Re
             productId: transfer.productId,
             siteId: transfer.destinationSiteId,
             parentLotId: allocation.lotId,
+            packagingVariantId: transfer.packagingVariantId,
             receiptId: sourceLot?.receiptId ?? null,
             receivedAt: new Date(),
             expiryDate: sourceLot?.expiryDate ?? null,
@@ -122,6 +126,7 @@ export async function dispatchTransfer(actor: Actor, input: unknown): Promise<Re
           transferId: transfer.id,
           lotId: allocation.lotId,
           lotCode: allocation.lotCode,
+          packagingVariantId: transfer.packagingVariantId,
           unit: transfer.unit,
           approvedQty: Math.min(allocation.qty, transfer.approvedQty),
           dispatchedQty: allocation.qty,
@@ -132,6 +137,7 @@ export async function dispatchTransfer(actor: Actor, input: unknown): Promise<Re
         await recordMovement(txDb, {
           organizationId: actor.organizationId,
           productId: transfer.productId,
+          packagingVariantId: transfer.packagingVariantId,
           lotId: allocation.lotId,
           sourceSiteId: transfer.sourceSiteId,
           destinationSiteId: transfer.destinationSiteId,
@@ -147,6 +153,7 @@ export async function dispatchTransfer(actor: Actor, input: unknown): Promise<Re
       await applyBalanceDelta(txDb, actor.organizationId, {
         siteId: transfer.sourceSiteId,
         productId: transfer.productId,
+        packagingVariantId: transfer.packagingVariantId,
         availableDelta: -qty,
         // La réservation couvre l'approbation entière : une expédition partielle
         // ne doit pas laisser de stock réservé orphelin (le transfert quitte
@@ -157,6 +164,7 @@ export async function dispatchTransfer(actor: Actor, input: unknown): Promise<Re
       await applyBalanceDelta(txDb, actor.organizationId, {
         siteId: transfer.destinationSiteId,
         productId: transfer.productId,
+        packagingVariantId: transfer.packagingVariantId,
         inTransitDelta: qty,
       });
 
@@ -321,6 +329,7 @@ export async function receiveTransfer(actor: Actor, input: unknown): Promise<Res
         await recordMovement(txDb, {
           organizationId: actor.organizationId,
           productId: transfer.productId,
+          packagingVariantId: transfer.packagingVariantId,
           lotId: childLot?.id ?? line.lotId,
           sourceSiteId: transfer.sourceSiteId,
           destinationSiteId: transfer.destinationSiteId,
@@ -342,6 +351,7 @@ export async function receiveTransfer(actor: Actor, input: unknown): Promise<Res
       await applyBalanceDelta(txDb, actor.organizationId, {
         siteId: transfer.destinationSiteId,
         productId: transfer.productId,
+        packagingVariantId: transfer.packagingVariantId,
         availableDelta: parsed.data.receivedQty,
         inTransitDelta: -parsed.data.receivedQty,
       });
@@ -386,6 +396,7 @@ export async function receiveTransfer(actor: Actor, input: unknown): Promise<Res
         await txDb.insert(stockTransferDiscrepancies).values({
           transferId: transfer.id,
           productId: transfer.productId,
+          packagingVariantId: transfer.packagingVariantId,
           unit: transfer.unit,
           qty: missing,
           note: parsed.data.note,
@@ -394,6 +405,7 @@ export async function receiveTransfer(actor: Actor, input: unknown): Promise<Res
           organizationId: actor.organizationId,
           siteId: transfer.destinationSiteId,
           productId: transfer.productId,
+          packagingVariantId: transfer.packagingVariantId,
           sourceType: 'TRANSFER_DISCREPANCY',
           sourceRef: transfer.reference,
           unit: transfer.unit,
@@ -422,6 +434,7 @@ export async function receiveTransfer(actor: Actor, input: unknown): Promise<Res
         organizationId: actor.organizationId,
         siteId: transfer.destinationSiteId,
         productId: transfer.productId,
+        packagingVariantId: transfer.packagingVariantId,
       });
 
       await recordAudit(
@@ -457,11 +470,24 @@ export async function receiveTransfer(actor: Actor, input: unknown): Promise<Res
   }
 }
 
-export async function listDestinationLots(db: Database, siteId: string, productId: string) {
+export async function listDestinationLots(
+  db: Database,
+  siteId: string,
+  productId: string,
+  packagingVariantId?: string | null
+) {
   return db
     .select()
     .from(inventoryLots)
-    .where(and(eq(inventoryLots.siteId, siteId), eq(inventoryLots.productId, productId)))
+    .where(
+      and(
+        eq(inventoryLots.siteId, siteId),
+        eq(inventoryLots.productId, productId),
+        ...(packagingVariantId !== undefined
+          ? [packagingVariantId ? eq(inventoryLots.packagingVariantId, packagingVariantId) : isNull(inventoryLots.packagingVariantId)]
+          : [])
+      )
+    )
     .orderBy(asc(inventoryLots.receivedAt));
 }
 

@@ -23,10 +23,13 @@ import {
   getBalance,
   recordMovement,
 } from './stock.service';
+import { findVariantForOrg } from './carton-catalog.service';
 
 const countSchema = z.object({
   siteId: z.uuid(),
   productId: z.uuid(),
+  // Phase 2 : comptage d'un format précis (cartons) ; absent = legacy produit.
+  packagingVariantId: z.uuid().nullable().optional(),
   physicalQty: z.number().int().min(0, 'Quantité physique invalide.').max(50_000_000),
   comment: z.string().trim().max(300).default(''),
 });
@@ -65,7 +68,17 @@ export async function recordDailyCount(actor: Actor, input: unknown): Promise<Re
         .limit(1);
       if (!product) throw new BusinessRuleError('Produit introuvable.');
 
-      const balance = await getBalance(txDb, site.id, product.id);
+      let variant: Awaited<ReturnType<typeof findVariantForOrg>> = null;
+      if (parsed.data.packagingVariantId) {
+        variant = await findVariantForOrg(txDb, actor, parsed.data.packagingVariantId);
+        if (!variant || variant.productId !== product.id) {
+          throw new BusinessRuleError('Format de carton introuvable pour ce produit.');
+        }
+      }
+      const variantId = variant?.id ?? null;
+      const countUnit = variant ? 'CARTON' : product.stockUnit;
+
+      const balance = await getBalance(txDb, site.id, product.id, variantId);
       const theoreticalQty = balance?.availableQty ?? 0;
       const discrepancyQty = parsed.data.physicalQty - theoreticalQty;
       const hasAnomaly = discrepancyQty !== 0;
@@ -85,7 +98,8 @@ export async function recordDailyCount(actor: Actor, input: unknown): Promise<Re
       await txDb.insert(stockCountLines).values({
         countId: count.id,
         productId: product.id,
-        unit: product.stockUnit,
+        packagingVariantId: variantId,
+        unit: countUnit,
         theoreticalQty,
         physicalQty: parsed.data.physicalQty,
         discrepancyQty,
@@ -104,9 +118,10 @@ export async function recordDailyCount(actor: Actor, input: unknown): Promise<Re
           organizationId: actor.organizationId,
           siteId: site.id,
           productId: product.id,
+          packagingVariantId: variantId,
           sourceType: 'DAILY_COUNT',
           sourceRef: count.id,
-          unit: product.stockUnit,
+          unit: countUnit,
           theoreticalQty,
           observedQty: parsed.data.physicalQty,
           discrepancyQty,
@@ -234,6 +249,7 @@ export async function resolveAnomaly(actor: Actor, input: unknown): Promise<Resu
           productId: anomaly.productId,
           siteId: anomaly.siteId,
           receivedQty: delta,
+          packagingVariantId: anomaly.packagingVariantId,
           unit: anomaly.unit,
           unitCost: 0,
         });
@@ -242,6 +258,7 @@ export async function resolveAnomaly(actor: Actor, input: unknown): Promise<Resu
           siteId: anomaly.siteId,
           productId: anomaly.productId,
           qty: Math.abs(delta),
+          packagingVariantId: anomaly.packagingVariantId,
         });
       }
 
@@ -250,12 +267,14 @@ export async function resolveAnomaly(actor: Actor, input: unknown): Promise<Resu
         await applyBalanceDelta(txDb, actor.organizationId, {
           siteId: anomaly.siteId,
           productId: anomaly.productId,
+          packagingVariantId: anomaly.packagingVariantId,
           inTransitDelta: -Math.abs(delta),
         });
       } else if (delta !== 0) {
         await applyBalanceDelta(txDb, actor.organizationId, {
           siteId: anomaly.siteId,
           productId: anomaly.productId,
+          packagingVariantId: anomaly.packagingVariantId,
           availableDelta: delta,
         });
       }
@@ -264,6 +283,7 @@ export async function resolveAnomaly(actor: Actor, input: unknown): Promise<Resu
         await recordMovement(txDb, {
           organizationId: actor.organizationId,
           productId: anomaly.productId,
+          packagingVariantId: anomaly.packagingVariantId,
           sourceSiteId: anomaly.siteId,
           destinationSiteId: anomaly.siteId,
           qty: Math.abs(delta),

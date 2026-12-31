@@ -11,7 +11,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { lotStatusEnum, stockUnitEnum } from './enums';
 import { organizations, sites, users } from './organization';
-import { productPackagingVersions, products, suppliers } from './catalog';
+import { productPackagingVariants, productPackagingVersions, products, suppliers } from './catalog';
 
 /** Réceptions physiques au port (module Arrivages). */
 export const portReceipts = pgTable(
@@ -94,6 +94,11 @@ export const inventoryLots = pgTable(
       .notNull()
       .references(() => sites.id, { onDelete: 'restrict' }),
     parentLotId: uuid('parent_lot_id'),
+    // Phase 2 : format de carton du lot (NULL = lot legacy PIECE/KG, jamais
+    // converti). L'allocation FEFO/FIFO ne mélange jamais les formats.
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
     receiptId: uuid('receipt_id').references(() => portReceipts.id, { onDelete: 'set null' }),
     receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
     expiryDate: timestamp('expiry_date', { withTimezone: true }),
@@ -107,6 +112,7 @@ export const inventoryLots = pgTable(
   (table) => [
     uniqueIndex('inventory_lots_code_uq').on(table.organizationId, table.lotCode),
     index('inventory_lots_product_site_idx').on(table.productId, table.siteId),
+    index('inventory_lots_variant_idx').on(table.productId, table.siteId, table.packagingVariantId),
     check('lot_qty_non_negative', sql`${table.availableQty} >= 0 AND ${table.receivedQty} >= 0`),
     check('lot_cost_non_negative', sql`${table.unitCost} >= 0`),
   ]

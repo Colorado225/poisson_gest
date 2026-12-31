@@ -404,6 +404,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     lotCode: lot.lotCode,
     productId: lot.productId,
     siteId: lot.siteId,
+    packagingVariantId: lot.packagingVariantId,
     receiptId: lot.receiptId ?? '',
     receivedAt: lot.receivedAt.toISOString(),
     expiryDate: lot.expiryDate ? lot.expiryDate.toISOString() : null,
@@ -455,6 +456,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       .map((line) => ({
         id: line.id,
         productId: line.productId,
+        packagingVariantId: line.packagingVariantId,
         theoreticalQty: line.theoreticalQty,
         physicalQty: line.physicalQty,
         discrepancyQty: line.discrepancyQty,
@@ -466,6 +468,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     id: anomaly.id,
     siteId: anomaly.siteId,
     productId: anomaly.productId,
+    packagingVariantId: anomaly.packagingVariantId,
     sourceType: anomaly.sourceType,
     sourceRef: anomaly.sourceRef,
     theoreticalQty: anomaly.theoreticalQty,
@@ -486,6 +489,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     reference: request.reference,
     targetSiteId: request.targetSiteId,
     productId: request.productId,
+    packagingVariantId: request.packagingVariantId,
     unit: request.unit,
     alertId: request.alertId,
     proposedQty: request.proposedQty,
@@ -520,6 +524,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     sourceSiteId: transfer.sourceSiteId,
     destinationSiteId: transfer.destinationSiteId,
     productId: transfer.productId,
+    packagingVariantId: transfer.packagingVariantId,
     unit: transfer.unit,
     approvedQty: transfer.approvedQty,
     dispatchedQty: transfer.dispatchedQty,
@@ -529,6 +534,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     lotAllocations: transferLineRows
       .filter((line) => line.transferId === transfer.id)
       .map((line) => ({
+        packagingVariantId: line.packagingVariantId,
         lotId: line.lotId,
         lotCode: line.lotCode,
         qty: line.dispatchedQty,
@@ -801,6 +807,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       id: threshold.id,
       productId: threshold.productId,
       siteId: threshold.siteId,
+      packagingVariantId: threshold.packagingVariantId,
       minQty: threshold.minQty,
       updatedBy: threshold.updatedBy ?? '',
       updatedAt: threshold.updatedAt.toISOString(),
@@ -816,6 +823,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     balances: balanceRows.map((balance) => ({
       siteId: balance.siteId,
       productId: balance.productId,
+      packagingVariantId: balance.packagingVariantId,
       availableQty: balance.availableQty,
       inTransitQty: balance.inTransitQty,
       reservedQty: balance.reservedQty,
@@ -826,6 +834,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     movements: movementRows.map((movement) => ({
       id: movement.id,
       productId: movement.productId,
+      packagingVariantId: movement.packagingVariantId,
       lotId: movement.lotId,
       sourceSiteId: movement.sourceSiteId,
       destinationSiteId: movement.destinationSiteId,
@@ -843,6 +852,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       id: alert.id,
       siteId: alert.siteId,
       productId: alert.productId,
+      packagingVariantId: alert.packagingVariantId,
       triggerType: alert.triggerType,
       urgency: alert.urgency === 'URGENT' ? 'URGENT' : 'NORMAL',
       indicatedQty: alert.indicatedQty,

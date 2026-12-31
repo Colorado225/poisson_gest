@@ -9,6 +9,8 @@ import {
   products,
   sites,
 } from '../db/schema';
+import { productPackagingVariants } from '../db/schema';
+import { variantCondition } from './stock.service';
 import type { Actor } from '../policies/permissions';
 import { assertPermission } from '../policies/permissions';
 import { recordAudit } from './audit.service';
@@ -54,6 +56,8 @@ const packagingUpdateSchema = z.object({
 const thresholdSchema = z.object({
   siteId: z.uuid(),
   productId: z.uuid(),
+  // Phase 2 : seuil propre à un format (en cartons) ; absent = seuil legacy.
+  packagingVariantId: z.uuid().nullable().optional(),
   minQty: z.number().int().min(0, 'Le seuil ne peut pas être négatif.').max(5_000_000),
 });
 
@@ -253,26 +257,58 @@ export async function updateThreshold(actor: Actor, input: unknown): Promise<Res
     return fail((error as Error).message);
   }
 
-  await db
-    .insert(productStockThresholds)
-    .values({
+  const variantId = parsed.data.packagingVariantId ?? null;
+  if (variantId) {
+    const [variant] = await db
+      .select({ id: productPackagingVariants.id, productId: productPackagingVariants.productId })
+      .from(productPackagingVariants)
+      .where(
+        and(
+          eq(productPackagingVariants.id, variantId),
+          eq(productPackagingVariants.organizationId, actor.organizationId)
+        )
+      )
+      .limit(1);
+    if (!variant || variant.productId !== parsed.data.productId) {
+      return fail('Format de carton introuvable pour ce produit.');
+    }
+  }
+
+  // Upsert manuel : les index uniques partiels (legacy / par format) ne
+  // désignent pas une cible ON CONFLICT unique côté Drizzle.
+  const [existing] = await db
+    .select({ id: productStockThresholds.id })
+    .from(productStockThresholds)
+    .where(
+      and(
+        eq(productStockThresholds.productId, parsed.data.productId),
+        eq(productStockThresholds.siteId, parsed.data.siteId),
+        variantCondition(productStockThresholds.packagingVariantId, variantId)
+      )
+    )
+    .limit(1);
+  if (existing) {
+    await db
+      .update(productStockThresholds)
+      .set({ minQty: parsed.data.minQty, updatedBy: actor.id, updatedAt: new Date() })
+      .where(eq(productStockThresholds.id, existing.id));
+  } else {
+    await db.insert(productStockThresholds).values({
       organizationId: actor.organizationId,
       productId: parsed.data.productId,
       siteId: parsed.data.siteId,
+      packagingVariantId: variantId,
       minQty: parsed.data.minQty,
       updatedBy: actor.id,
       updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: [productStockThresholds.productId, productStockThresholds.siteId],
-      set: { minQty: parsed.data.minQty, updatedBy: actor.id, updatedAt: new Date() },
     });
+  }
 
   await recordAudit({
     actor,
     action: 'THRESHOLD_UPDATED',
     entityType: 'product_stock_threshold',
-    entityId: `${parsed.data.productId}:${parsed.data.siteId}`,
+    entityId: `${parsed.data.productId}:${parsed.data.siteId}:${variantId ?? 'legacy'}`,
     summary: `Seuil d’alerte fixé à ${parsed.data.minQty} pour le produit ${parsed.data.productId}.`,
     siteId: parsed.data.siteId,
   });
