@@ -20,6 +20,10 @@ ERP de gestion d'une poissonnerie multi-établissements à Abidjan (Côte d'Ivoi
 Aucun réapprovisionnement n'a lieu sans **approbation préalable du propriétaire**.
 Un vendeur ne peut jamais lire ni modifier les données de l'autre boutique.
 
+Chaque espace dispose d'un **power-up mobile-first** (bouton flottant en bas à
+droite) qui déploie les six tâches primordiales de l'interface et se referme dès
+qu'une tâche est choisie — voir `docs/mobile-powerup.md`.
+
 ## 2. Stack
 
 Next.js 15 (App Router, Server Actions) · TypeScript strict · Tailwind CSS v4 ·
