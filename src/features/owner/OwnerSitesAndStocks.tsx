@@ -662,7 +662,7 @@ export function OwnerSitesView() {
 }
 
 export function OwnerStocksAndAnomaliesView() {
-  const { state, getSiteName, getProductName, getUserName, resolveAnomaly, updateThreshold, validateSupplierReceipt, createSupplier } = useErp();
+  const { state, getSiteName, getProductName, getUserName, resolveAnomaly, updateThreshold, validateSupplierReceipt, createSupplier, recordOpeningStock } = useErp();
   const unitOfBalance = (packagingVariantId: string | null, stockUnit: StockUnit): StockUnit =>
     packagingVariantId ? 'CARTON' : stockUnit;
 
@@ -681,6 +681,15 @@ export function OwnerStocksAndAnomaliesView() {
   const [newThresholdDisplay, setNewThresholdDisplay] = useState('');
   const [receiptNotes, setReceiptNotes] = useState<Record<string, string>>({});
   const [supplierForm, setSupplierForm] = useState({ name: '', code: '', origin: '' });
+  const [openingSiteId, setOpeningSiteId] = useState(state.sites[0]?.id ?? '');
+  const [openingProductId, setOpeningProductId] = useState(state.products[0]?.id ?? '');
+  const [openingVariantId, setOpeningVariantId] = useState('');
+  const [openingQty, setOpeningQty] = useState('10');
+  const [openingCost, setOpeningCost] = useState('');
+  const [openingExpiry, setOpeningExpiry] = useState('');
+  const [openingNote, setOpeningNote] = useState('');
+  const openingVariants = state.packagingVariants.filter((v) => v.productId === openingProductId && v.isActive);
+  const openingVariant = openingVariants.find((v) => v.id === openingVariantId) ?? openingVariants[0] ?? null;
 
   const filteredMovements = state.movements.filter((m) => {
     const matchesSite =
@@ -692,6 +701,26 @@ export function OwnerStocksAndAnomaliesView() {
   });
 
   const selectedAnomaly = state.anomalies.find((a) => a.id === selectedAnomalyId) ?? null;
+
+  const handleOpeningStock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!openingVariant) return;
+    if (
+      await recordOpeningStock({
+        siteId: openingSiteId,
+        packagingVariantId: openingVariant.id,
+        qty: Math.round(Number(openingQty)),
+        unitCostFcfa: Math.round(Number(openingCost) || 0),
+        expiryDate: openingExpiry ? new Date(`${openingExpiry}T00:00:00`).toISOString() : undefined,
+        note: openingNote,
+      })
+    ) {
+      setOpeningQty('10');
+      setOpeningCost('');
+      setOpeningExpiry('');
+      setOpeningNote('');
+    }
+  };
 
   const handleResolve = async (decision: 'APPROVE_ADJUSTMENT' | 'REJECT') => {
     if (!selectedAnomaly) return;
@@ -786,6 +815,59 @@ export function OwnerStocksAndAnomaliesView() {
 
       {tab === 'balances' && (
         <>
+          {/* Ouverture sécurisée d'un stock initial en cartons */}
+          <form onSubmit={handleOpeningStock} className="erp-card p-5 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Package className="w-4 h-4 text-sky-700 dark:text-sky-400" />
+                Ouvrir un stock initial en cartons
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Crée un lot traçable du format choisi dans l’établissement visé, sans convertir le stock physique
+                legacy. À utiliser au démarrage d’une boutique ou à l’arrivée d’un nouveau format.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <Field label="Établissement">
+                <select value={openingSiteId} onChange={(e) => setOpeningSiteId(e.target.value)} className="erp-input">
+                  {state.sites.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Produit">
+                <select value={openingProductId} onChange={(e) => { setOpeningProductId(e.target.value); setOpeningVariantId(''); }} className="erp-input">
+                  {state.products.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Format de carton">
+                <select value={openingVariant?.id ?? ''} onChange={(e) => setOpeningVariantId(e.target.value)} className="erp-input" disabled={openingVariants.length === 0}>
+                  {openingVariants.length === 0 && <option value="">Aucun format actif</option>}
+                  {openingVariants.map((v) => (
+                    <option key={v.id} value={v.id}>{v.label} ({v.sku})</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Quantité initiale (cartons)">
+                <input type="number" step="1" min="1" required value={openingQty} onChange={(e) => setOpeningQty(e.target.value)} className="erp-input font-mono-num" />
+              </Field>
+              <Field label="Coût d’achat par carton (FCFA)" hint="0 si inconnu — jamais inventé.">
+                <input type="number" step="1" min="0" required value={openingCost} onChange={(e) => setOpeningCost(e.target.value)} className="erp-input font-mono-num" placeholder="Ex : 18500" />
+              </Field>
+              <Field label="Date de péremption (optionnel)">
+                <input type="date" value={openingExpiry} onChange={(e) => setOpeningExpiry(e.target.value)} className="erp-input" />
+              </Field>
+              <Field label="Note (optionnel)">
+                <input value={openingNote} onChange={(e) => setOpeningNote(e.target.value)} className="erp-input" placeholder="Inventaire d’ouverture…" />
+              </Field>
+            </div>
+            <button type="submit" className="erp-btn-primary" disabled={!openingVariant}>
+              Enregistrer le stock d’ouverture
+            </button>
+          </form>
+
           {/* Mobile balances cards */}
           <MotionGrid className="md:hidden grid grid-cols-1 gap-3">
             {state.balances.map((b) => {

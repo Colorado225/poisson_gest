@@ -4,22 +4,22 @@ Chaque règle indique **où** elle est appliquée et **quel test** la protège.
 
 | # | Règle | Application | Test |
 |---|---|---|---|
-| 1 | Aucun poisson découpé : unités `PIECE` et `KG` seulement, aucun SKU/`CUT`. | `products.stock_unit` (contrainte SQL `products_unit_allowed`), `stockUnitSchema`, catalogue. | A1 |
+| 1 | Aucun poisson découpé : le produit entier a pour unité physique `PIECE` ou `KG` ; `CARTON` n'est jamais une unité de produit, seulement celle des **formats** de vente. Aucun SKU/`CUT`. | `products.stock_unit` (contrainte SQL `products_unit_allowed`), `stockUnitSchema`, catalogue ; `sale_lines`/`stock_balances` par variante. | A1, T1–T11 |
 | 2 | Poids stockés en **grammes entiers** ; les prix au kg s'appliquent à `qty/1000`. | `quantityMultiplier`, `computeLineTotal` (`src/lib/money.ts`). | format-money |
 | 3 | Montants en **FCFA entiers** ; aucun flottant en base. | `integer` Drizzle, `assertIntegerAmount`, contraintes `CHECK`. | A7, format-money |
-| 4 | Le carton n'est pas un produit : conditionnement **versionné**, jamais rétroactif. | `product_packaging_versions` + `getApplicablePackaging(at)` ; la ligne d'arrivage fige `pieces_per_carton_snapshot`. | A2, C1 |
+| 4 | Le carton vendu est un **format** du produit (variante commerciale), jamais un produit : SKU, libellé et prix **par carton versionnés** ; chaque ligne de vente/stock fige ses instantanés de format/son prix, jamais rétroactifs. Le conditionnement legacy `pcs/carton` ne sert qu'aux boutiques non activées. | `product_packaging_variants` + `product_packaging_price_versions` ; `sale_lines.packaging_*_snapshot` ; activation par boutique (`sites.carton_sales_activated_at`). | A2, Q1–Q9, R1–R9, T |
 | 5 | Photo de prix par ligne de vente ; prix fixé par le propriétaire uniquement. | `sale_lines.normal_unit_price` / `final_unit_price` ; `getApplicablePrice` côté serveur. | E1 |
 | 6 | Les transferts internes ne sont **jamais** du chiffre d'affaires. | `analytics.service` (CA = `sales.net_total` uniquement). | F1 |
-| 7 | KG et PIECE ne sont **jamais** mélangés dans un classement. | `topByQuantity: { PIECE, KG }`, `sellThroughByProduct[].unit`. | F3 |
+| 7 | KG, PIECE et CARTON ne sont **jamais** mélangés dans un classement ni un total de quantités. | `topByQuantity: { PIECE, KG, CARTON }` (`analytics.service`) ; rapports séparant `soldQty` (physique) et cartons. | F3 |
 | 8 | Journal des mouvements **immuable** ; correction = écriture inverse. | Triggers `*_immutable` ; `refundSale`, `resolveAnomaly`. | G2, G3, E4 |
 | 9 | Aucun stock négatif. | `applyBalanceDelta`, contraintes `CHECK >= 0`, verrous `FOR UPDATE`. | C3, E1 |
 | 10 | Aucun réapprovisionnement sans **approbation propriétaire préalable**. | `decideReplenishment` crée seule le transfert ; `dispatchTransfer` exige `APPROVED`/`PREPARING`. | D1, D2 |
 | 11 | Le demandeur ne peut pas approuver sa propre demande. | `decideReplenishment` : `request.proposedBy !== actor.id`. | D1 |
-| 12 | Seule la quantité physique constatée entre en stock (arrivage). | `recordPortReceipt` : `actualQty` → lot + solde ; écart conservé. | C1 |
-| 13 | Un écart de point journalier ne modifie **jamais** le stock sans décision. | `recordDailyCount` crée une anomalie `PENDING_OWNER` ; `resolveAnomaly` ajuste. | C3 |
+| 12 | Seule la quantité physique constatée entre en stock (arrivage). | `recordPortReceipt` (modèle format, migration 0021) : `cartonsCounted` → lot `CARTON` + solde du format au central ; écart = anomalie propriétaire. Ancien circuit physique conservé en lecture seule. | C1 |
+| 13 | Un écart de point journalier ne modifie **jamais** le stock sans décision. Comptage possible par format (cartons) comme par produit entier. | `recordDailyCount` (champ `packagingVariantId` optionnel) crée une anomalie `PENDING_OWNER` ; `resolveAnomaly` ajuste. | C3, S (comptage par format) |
 | 14 | Réception partielle : seule la quantité confirmée entre en stock ; le manquant devient une anomalie. | `receiveTransfer`. | D4 |
 | 15 | Une quantité supérieure à l'expédition est refusée. | `receiveTransfer` : `receivedQty <= restant expédié`. | D4 |
-| 16 | Quota promotionnel consommé **atomiquement** ; épuisement automatique. | `consumePromotionQuota` (UPDATE conditionnel + `EXHAUSTED`). | E3 |
+| 16 | Quota promotionnel consommé **atomiquement** ; épuisement automatique. Quotas indépendants par unité (`PIECE`/`KG` legacy, `CARTON` par format). | `consumePromotionQuota` (UPDATE conditionnel + `EXHAUSTED`) ; `createCartonSale` consomme le quota `CARTON`. | E3, T (promotion carton) |
 | 17 | Idempotence sur les opérations sensibles. | `sales_idempotency_uq`, `idempotency_keys`, retour `duplicate`. | E2, G4 |
 | 18 | Toute opération sensible est **transactionnelle**. | `db.transaction` dans chaque service d'écriture. | C, D, E |
 | 19 | Notifications et messages n'autorisent **aucune** opération métier. | `notify`/`sendMessage` n'écrivent que des messages ; aucune commande n'en dépend. | A6 |

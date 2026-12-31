@@ -1,7 +1,7 @@
 # Phase 1 — Catalogue des cartons et tarification par format
 
-**Statut :** livré sur `main` après la Phase 0 (audit : `docs/audits/carton-supplier-migration-audit.md`).
-**Périmètre :** modèle de données des variantes + prix par carton, services serveur, permissions, snapshot, interface propriétaire, tests. Le stock par variante (Phase 2), le POS carton (Phase 3) et l'activation du modèle (Phase 8) sont hors périmètre.
+**Statut :** document **historique de la Phase 1**, livré sur `main` après la Phase 0 (audit : `docs/audits/carton-supplier-migration-audit.md`). Les phases 2 à 8 sont depuis livrées (stock par variante, POS carton, réceptions fournisseur, activation par boutique) : voir `docs/carton-cutover.md` pour l'état courant et `docs/business-rules.md` pour les règles impératives à jour.
+**Périmètre Phase 1 :** modèle de données des variantes + prix par carton, services serveur, permissions, snapshot, interface propriétaire, tests.
 
 ## Modèle de données
 
@@ -40,8 +40,8 @@ L'unité canonique historique d'un produit (`products.stock_unit` = `PIECE|KG`, 
 
 **Résultats Phase 1 :** `tsc` vert · tests ciblés 18/18 · suite complète **128/128** (baseline 110 + 18 nouveaux) · build vert.
 
-## Hors périmètre (phases suivantes)
+## Hors périmètre Phase 1 (livré ensuite)
 
-- Phase 2 : `packaging_variant_id` sur soldes/lots/mouvements, index partiels, stock d'ouverture, transferts par variante.
-- Phase 3 : POS carton + `createCartonSale`, rejet `KG/PIECE` après activation.
-- Phase 8 : activation (`carton_sales_activated_at`) après comptage physique et validation des stocks initiaux.
+- Phase 2 : `packaging_variant_id` sur soldes/lots/mouvements, index partiels, stock d'ouverture, transferts par variante. **Livré.**
+- Phase 3 : POS carton + `createCartonSale`, rejet `KG/PIECE` après activation. **Livré.**
+- Phase 8 : activation (`carton_sales_activated_at`) après comptage physique et validation des stocks initiaux. **Livré** (activation par boutique ; voir `docs/carton-cutover.md`).

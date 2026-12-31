@@ -589,18 +589,35 @@ export function CentralDailyCountView() {
   const { state, getProductName, recordDailyCount } = useErp();
   const central = state.sites.find((s) => s.type === 'CENTRAL_WAREHOUSE');
   const [productId, setProductId] = useState(state.products[0]?.id ?? '');
+  const [packagingVariantId, setPackagingVariantId] = useState('');
   const [physicalDisplay, setPhysicalDisplay] = useState('');
   const [comment, setComment] = useState('');
 
   const prod = state.products.find((p) => p.id === productId);
-  const theoretical = state.balances.find((b) => b.siteId === central?.id && b.productId === productId)?.availableQty ?? 0;
+  const productVariants = state.packagingVariants.filter((v) => v.productId === productId && v.isActive);
+  const selectedVariant = productVariants.find((v) => v.id === packagingVariantId) ?? null;
+  const theoretical =
+    state.balances.find(
+      (b) =>
+        b.siteId === central?.id &&
+        b.productId === productId &&
+        (b.packagingVariantId ?? null) === (selectedVariant?.id ?? null)
+    )?.availableQty ?? 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!central || !prod) return;
     const raw = Number(physicalDisplay.replace(',', '.'));
-    const stored = prod.stockUnit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
-    if (await recordDailyCount({ siteId: central.id, productId: prod.id, physicalQty: stored, comment })) {
+    const stored = !selectedVariant && prod.stockUnit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
+    if (
+      await recordDailyCount({
+        siteId: central.id,
+        productId: prod.id,
+        packagingVariantId: selectedVariant?.id ?? null,
+        physicalQty: stored,
+        comment,
+      })
+    ) {
       setPhysicalDisplay('');
       setComment('');
     }
@@ -626,12 +643,28 @@ export function CentralDailyCountView() {
               ))}
             </select>
           </Field>
+          {productVariants.length > 0 && (
+            <Field label="Format compté">
+              <select value={packagingVariantId} onChange={(e) => setPackagingVariantId(e.target.value)} className="erp-input">
+                <option value="">Produit entier ({prod?.stockUnit === 'KG' ? 'kg' : 'pièces'})</option>
+                {productVariants.map((v) => (
+                  <option key={v.id} value={v.id}>{v.label} ({v.sku}) — cartons</option>
+                ))}
+              </select>
+            </Field>
+          )}
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 text-xs flex justify-between">
             <span className="text-slate-500">Stock théorique actuel</span>
-            <span className="font-mono-num font-bold">{prod ? formatQty(theoretical, prod.stockUnit) : '—'}</span>
+            <span className="font-mono-num font-bold">{prod ? formatQty(theoretical, selectedVariant ? 'CARTON' : prod.stockUnit) : '—'}</span>
           </div>
-          <Field label={`Quantité physiquement comptée (${prod?.stockUnit === 'KG' ? 'kg' : 'pièces'})`}>
-            <input type="number" step={prod?.stockUnit === 'KG' ? '0.1' : '1'} min="0" required value={physicalDisplay} onChange={(e) => setPhysicalDisplay(e.target.value)} className="erp-input font-mono-num" />
+          <Field
+            label={
+              selectedVariant
+                ? `Cartons physiquement comptés — ${selectedVariant.label}`
+                : `Quantité physiquement comptée (${prod?.stockUnit === 'KG' ? 'kg' : 'pièces'})`
+            }
+          >
+            <input type="number" step={selectedVariant || prod?.stockUnit !== 'KG' ? '1' : '0.1'} min="0" required value={physicalDisplay} onChange={(e) => setPhysicalDisplay(e.target.value)} className="erp-input font-mono-num" />
           </Field>
           <Field label="Observation / justification">
             <textarea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} className="erp-input" placeholder="Précisez la cause en cas d’écart..." />
@@ -652,10 +685,13 @@ export function CentralDailyCountView() {
                 </div>
                 {cnt.lines.map((l) => {
                   const p = state.products.find((x) => x.id === l.productId);
-                  const u = p?.stockUnit ?? 'PIECE';
+                  const u = l.packagingVariantId ? 'CARTON' : (p?.stockUnit ?? 'PIECE');
+                  const v = l.packagingVariantId
+                    ? state.packagingVariants.find((x) => x.id === l.packagingVariantId)
+                    : null;
                   return (
                     <div key={l.id} className="text-xs flex justify-between gap-2">
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">{getProductName(l.productId)}</span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">{getProductName(l.productId)}{v ? ` — ${v.label}` : ''}</span>
                       <span className="font-mono-num text-slate-600 dark:text-slate-400">
                         Théo. {formatQty(l.theoreticalQty, u)} / Phys. {formatQty(l.physicalQty, u)} ({l.discrepancyQty === 0 ? '0' : formatQty(l.discrepancyQty, u)})
                       </span>

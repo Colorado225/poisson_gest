@@ -30,6 +30,7 @@ export type EscPosSourceTicket = {
   };
   lines: {
     productName: string;
+    packagingLabel?: string;
     unit: 'PIECE' | 'KG' | 'CARTON';
     qty: number;
     finalUnitPriceFcfa: number;
@@ -57,7 +58,7 @@ export function toEscPosInput(ticket: EscPosSourceTicket): EscPosTicketInput {
     sellerName: ticket.sellerName,
     paymentLabel: PAYMENT_LABEL[ticket.paymentMethod],
     lines: ticket.lines.map((line) => ({
-      name: line.productName,
+      name: line.packagingLabel ? `${line.productName} — ${line.packagingLabel}` : line.productName,
       quantity: formatQty(line.qty, line.unit),
       unitPrice: formatFcfa(line.finalUnitPriceFcfa),
       total: formatFcfa(line.lineTotalFcfa),

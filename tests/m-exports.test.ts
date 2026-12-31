@@ -62,7 +62,10 @@ describe('M. Exports serveur paginés', () => {
     if (stock.ok) {
       expect(stock.data.total).toBe(stockTotal);
       expect(stock.data.columns).toContain('Disponible');
-      expect(typeof stock.data.rows[0]?.[3]).toBe('number');
+      expect(stock.data.columns).toContain('Format');
+      expect(typeof stock.data.rows[0]?.[4]).toBe('number');
+      // Les soldes par format sont exportés dans leur vraie unité, jamais en kg/pièces.
+      expect(stock.data.rows.some((r) => r[3] === 'CARTON')).toBe(true);
     }
 
     const expenseTotal = await countOf(expenses);
