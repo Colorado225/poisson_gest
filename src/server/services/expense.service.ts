@@ -137,7 +137,7 @@ const expenseSchema = z.object({
   amountFcfa: z.number().int().min(1, 'Montant requis.').max(100_000_000),
   paymentMethod: z.enum(['CASH', 'MOBILE_MONEY']),
   allocationMethod: z.enum(['DIRECT', 'EQUAL', 'REVENUE_SHARE', 'CUSTOM']).default('DIRECT'),
-  customShopAPercent: z.number().int().min(0).max(100).optional(),
+  customPercents: z.record(z.uuid(), z.number().int().min(0).max(100)).optional(),
   notes: z.string().trim().max(300).default(''),
   recurringTemplateId: z.uuid().nullable().optional(),
 });
@@ -150,7 +150,7 @@ const expenseSchema = z.object({
 async function computeAllocations(
   txDb: Database,
   actor: Actor,
-  input: { amountFcfa: number; siteScope: string; allocationMethod: string; customShopAPercent?: number }
+  input: { amountFcfa: number; siteScope: string; allocationMethod: string; customPercents?: Record<string, number> }
 ): Promise<{ siteId: string; amountFcfa: number; percentage: number }[]> {
   if (input.siteScope !== 'COMPANY') {
     return [{ siteId: input.siteScope, amountFcfa: input.amountFcfa, percentage: 100 }];
@@ -171,17 +171,46 @@ async function computeAllocations(
   }
 
   if (input.allocationMethod === 'CUSTOM') {
-    const shopA = shops.find((shop) => shop.code === 'SHOP_A');
-    const shopB = shops.find((shop) => shop.code === 'SHOP_B');
-    const percentA = input.customShopAPercent;
-    if (!shopA || !shopB || percentA === undefined) {
-      throw new BusinessRuleError('Ventilation personnalisée : Boutique A et Boutique B requises.');
+    // Suite Phase 8 : pourcentages explicites par boutique SHOP (toute
+    // organisation, tout nombre de boutiques), somme obligatoirement 100.
+    // Les boutiques absentes de la carte valent 0 %. L'arrondi est ajusté
+    // sur les plus grosses parts : la somme ventilée égale toujours le
+    // montant, et aucune part ne passe sous zéro.
+    const percents = input.customPercents;
+    if (!percents) {
+      throw new BusinessRuleError('Ventilation personnalisée : les pourcentages par boutique sont requis.');
     }
-    const amountA = Math.round((input.amountFcfa * percentA) / 100);
-    return [
-      { siteId: shopA.id, amountFcfa: amountA, percentage: percentA },
-      { siteId: shopB.id, amountFcfa: input.amountFcfa - amountA, percentage: 100 - percentA },
-    ];
+    const shopById = new Map(shops.map((shop) => [shop.id, shop]));
+    for (const siteId of Object.keys(percents)) {
+      if (!shopById.has(siteId)) {
+        throw new BusinessRuleError('Ventilation personnalisée : boutique inconnue ou non commerciale dans la répartition.');
+      }
+    }
+    const totalPercent = shops.reduce((sum, shop) => sum + (percents[shop.id] ?? 0), 0);
+    if (totalPercent !== 100) {
+      throw new BusinessRuleError(
+        `Ventilation personnalisée : les pourcentages doivent totaliser 100 (actuel : ${totalPercent}).`
+      );
+    }
+    const shares = shops.map((shop) => {
+      const percentage = percents[shop.id] ?? 0;
+      return { siteId: shop.id, amountFcfa: Math.round((input.amountFcfa * percentage) / 100), percentage };
+    });
+    let remaining = input.amountFcfa - shares.reduce((sum, share) => sum + share.amountFcfa, 0);
+    if (remaining !== 0) {
+      const order = shares
+        .map((_, index) => index)
+        .sort((x, y) => (shares[y]?.amountFcfa ?? 0) - (shares[x]?.amountFcfa ?? 0));
+      for (const index of order) {
+        if (remaining === 0) break;
+        const share = shares[index];
+        if (!share) continue;
+        const adjusted = Math.max(0, share.amountFcfa + remaining);
+        remaining -= adjusted - share.amountFcfa;
+        share.amountFcfa = adjusted;
+      }
+    }
+    return shares;
   }
 
   // REVENUE_SHARE : prorata du chiffre d'affaires des 30 derniers jours.
@@ -273,7 +302,7 @@ export async function createExpense(actor: Actor, input: unknown): Promise<Resul
         amountFcfa: parsed.data.amountFcfa,
         siteScope: scope.siteScope,
         allocationMethod: parsed.data.allocationMethod,
-        customShopAPercent: parsed.data.customShopAPercent,
+        customPercents: parsed.data.customPercents,
       });
 
       const [expense] = await txDb
@@ -376,10 +405,9 @@ async function settleRecurringTemplate(txDb: Database, input: SettleInput): Prom
   const allocations = await computeAllocations(txDb, input.actor, {
     amountFcfa: amount,
     siteScope: template.siteScope,
-    allocationMethod: template.allocationMethod,
     // Une charge récurrente commune en répartition personnalisée revient à un
-    // partage explicite par défaut (50/50), jamais à une répartition arbitraire.
-    customShopAPercent: 50,
+    // partage égal explicite par défaut, jamais à une répartition arbitraire.
+    allocationMethod: template.allocationMethod === 'CUSTOM' ? 'EQUAL' : template.allocationMethod,
   });
 
   const [expense] = await txDb

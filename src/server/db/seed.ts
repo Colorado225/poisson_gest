@@ -14,6 +14,8 @@ import {
   portReceiptLines,
   portReceipts,
   productCategories,
+  productPackagingPriceVersions,
+  productPackagingVariants,
   productPackagingVersions,
   productPriceVersions,
   productStockThresholds,
@@ -922,6 +924,91 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
       createdBy: ownerId,
     },
   ]);
+
+  // ─── Jeu de démonstration cartons (Phase 8, audit §9.5) ─────────────────
+  // Catalogue par formats + prix ouverts + stocks initiaux cartons (lots,
+  // soldes, mouvements OPENING_STOCK), insérés APRÈS tout le legacy.
+  // Aucune boutique n'est activée : en démo, le POS reste en mode legacy
+  // tant que le propriétaire n'active pas la boutique (Établissements) —
+  // les suites historiques PIECE/KG ne sont donc pas affectées.
+  const cartonVariantDefs = [
+    { productKey: 'tilapia', sku: 'TIL-12KG-DEMO', label: 'Carton 12 kg (démo)', netWeightGrams: 12_000, price: 30_000 },
+    { productKey: 'tilapia', sku: 'TIL-15KG-DEMO', label: 'Carton 15 kg (démo)', netWeightGrams: 15_000, price: 38_000 },
+    { productKey: 'maquereau', sku: 'MAQ-10KG-DEMO', label: 'Carton 10 kg (démo)', netWeightGrams: 10_000, price: 28_000 },
+  ] as const;
+  const demoVariantIds = new Map<string, string>();
+  for (const def of cartonVariantDefs) {
+    const product = productsByKey[def.productKey]!;
+    const [variant] = await db
+      .insert(productPackagingVariants)
+      .values({
+        organizationId,
+        productId: product.id,
+        sku: def.sku,
+        label: def.label,
+        netWeightGrams: def.netWeightGrams,
+        createdBy: ownerId,
+      })
+      .returning({ id: productPackagingVariants.id });
+    if (!variant) throw new Error('Seed : variante carton non créée.');
+    demoVariantIds.set(def.sku, variant.id);
+    await db.insert(productPackagingPriceVersions).values({
+      packagingVariantId: variant.id,
+      priceAmount: def.price,
+      reason: 'Jeu de démonstration carton (Phase 8).',
+      effectiveFrom: daysAgo(30),
+      createdBy: ownerId,
+    });
+  }
+
+  const demoOpeningLots = [
+    { sku: 'TIL-12KG-DEMO', productKey: 'tilapia', siteId: centralId, lotCode: 'OUV-DEMO-CENTRAL-T12', qty: 100, unitCost: 10_000 },
+    { sku: 'TIL-12KG-DEMO', productKey: 'tilapia', siteId: shopAId, lotCode: 'OUV-DEMO-SHOPA-T12', qty: 25, unitCost: 10_000 },
+    { sku: 'MAQ-10KG-DEMO', productKey: 'maquereau', siteId: shopBId, lotCode: 'OUV-DEMO-SHOPB-M10', qty: 20, unitCost: 9_000 },
+  ] as const;
+  for (const def of demoOpeningLots) {
+    const product = productsByKey[def.productKey]!;
+    const variantId = demoVariantIds.get(def.sku)!;
+    const receivedAt = daysAgo(20);
+    const [lot] = await db
+      .insert(inventoryLots)
+      .values({
+        organizationId,
+        lotCode: def.lotCode,
+        productId: product.id,
+        siteId: def.siteId,
+        packagingVariantId: variantId,
+        receivedAt,
+        expiryDate: new Date(receivedAt.getTime() + 90 * DAY_MS),
+        unit: 'CARTON',
+        receivedQty: def.qty,
+        availableQty: def.qty,
+        unitCost: def.unitCost,
+        status: 'AVAILABLE',
+      })
+      .returning({ id: inventoryLots.id });
+    if (!lot) throw new Error('Seed : lot carton non créé.');
+    await db.insert(stockBalances).values({
+      organizationId,
+      siteId: def.siteId,
+      productId: product.id,
+      packagingVariantId: variantId,
+      availableQty: def.qty,
+    });
+    await db.insert(stockMovements).values({
+      organizationId,
+      productId: product.id,
+      packagingVariantId: variantId,
+      lotId: lot.id,
+      destinationSiteId: def.siteId,
+      qty: def.qty,
+      unit: 'CARTON',
+      type: 'OPENING_STOCK',
+      businessRef: def.lotCode,
+      note: 'Ouverture de stock — jeu de démonstration carton.',
+      createdBy: centralUserId,
+    });
+  }
 
   return { organizationId, userIds: Object.values(userIds) };
 }

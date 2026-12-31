@@ -92,10 +92,17 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
     const balance = await balanceOf(ctx.sites.central, ctx.products.tilapia.id, variant12Id);
     expect(balance?.availableQty).toBe(100);
 
+    // Filtré par variante : le seed démo (Phase 8) contient ses propres
+    // mouvements OPENING_STOCK sur d'autres formats.
     const movements = await ctx.db
       .select()
       .from(stockMovements)
-      .where(eq(stockMovements.type, 'OPENING_STOCK'));
+      .where(
+        and(
+          eq(stockMovements.type, 'OPENING_STOCK'),
+          eq(stockMovements.packagingVariantId, variant12Id)
+        )
+      );
     expect(movements.length).toBe(1);
     expect(movements[0]?.packagingVariantId).toBe(variant12Id);
     expect(movements[0]?.qty).toBe(100);

@@ -1,6 +1,8 @@
 # Phase 8 — Bascule POS carton boutique par boutique et durcissement
 
-Livré après la Phase 7 (`docs/supplier-costing.md`). Matériaux :
+Livré après la Phase 7 (`docs/supplier-costing.md`), complété par une suite
+le 2026-12-31 (charges CUSTOM généralisées, messagerie CENTRAL, seed démo
+carton — voir « Dette résolue »). Matériaux :
 audit §4 (composants obsolètes), §7 (plan de retour arrière),
 §9.5 (seed démo), §12 (hypothèses E2E).
 
@@ -85,22 +87,28 @@ uniquement — les autres ne sont pas impactées.
     conversations (`ALL`, `CENTRAL`, `SHOP_A`, `SHOP_B`, `DIRECT`)
     restent valides telles quelles.
 
-## Dette restante assumée (hors Phase 8)
+## Dette résolue après la Phase 8 (suite du 2026-12-31)
 
-- **Charges communes « personnalisée »** (`expense.service.ts`) :
-  la ventilation CUSTOM suppose exactement deux boutiques codées
-  `SHOP_A`/`SHOP_B` avec un pourcentage pour A. Généraliser requiert
-  une saisie de pourcentages par boutique (schéma d'entrée + UI).
-  Les méthodes EQUAL et REVENUE_SHARE fonctionnent, elles, avec
-  n'importe quelles boutiques.
-- **Messagerie, scope CENTRAL** : les membres d'une conversation
-  « Entrepôt central » sont tous les utilisateurs actifs (comportement
-  historique conservé) ; à resserrer sur l'équipe centrale si le
-  besoin se confirme.
-- **Seed démo carton** (audit §9.5) : différé. Le seed legacy sert
-  les tests et les E2E ; en démonstration, la bascule carton se prépare
-  manuellement via l'UI (créer formats/prix, ouvrir le stock, activer).
-  Aucun chemin production n'est concerné.
+- **Charges communes « personnalisée » généralisées** : la ventilation
+  CUSTOM prend désormais une carte de pourcentages par boutique SHOP
+  (`customPercents`, somme obligatoirement 100, arrondi exact ajusté sur
+  les plus grosses parts — la somme ventilée égale toujours le montant).
+  L'UI présente un champ par boutique réelle. Les templates récurrents
+  CUSTOM règlent en partage égal explicite. Suite `ab` (AB1–AB6).
+- **Messagerie, scope CENTRAL resserré** : les membres d'une conversation
+  « Entrepôt central » sont les utilisateurs rattachés au site central,
+  le propriétaire et l'expéditeur. Les anciennes conversations CENTRAL
+  (site_id NULL) restent lisibles par leurs membres historiques ;
+  les nouveaux envois ouvrent un fil rattaché au site central (AB7).
+- **Seed démo carton livré** (audit §9.5) : variantes + prix ouverts +
+  stocks initiaux (lots/soldes/mouvements) après le legacy, **sans**
+  activer de boutique — la démo POS reste en legacy tant que le
+  propriétaire n'active pas, et les suites historiques ne sont pas
+  affectées (le helper de test `stockOf` lit le solde legacy, variante
+  NULL). Pour démo carton : activer la boutique dans l'UI (AB8).
+
+## Dette restante assumée
+
 - **E2E Playwright** : specs auditées compatibles (smoke tests,
   seed non activée = flux legacy toujours valide). Exécution
   impossible dans le sandbox de dev (téléchargement du navigateur
@@ -136,4 +144,6 @@ uniquement — les autres ne sont pas impactées.
 - messagerie : boutique au code réel joignable, scope inconnu refusé (AA6).
 
 Suites `s`/`t`/`z` adaptées aux fixtures par boutique ; suite
-complète 213/213, build vert.
+complète 213/213 à la livraison Phase 8, puis **221/221** après la suite
+`ab` (charges CUSTOM multi-boutiques, messagerie CENTRAL, seed démo
+carton), build vert.
