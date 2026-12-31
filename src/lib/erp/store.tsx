@@ -198,7 +198,13 @@ type ErpContextValue = {
     input: { name: string; email: string; role: Role; assignedSiteId: string | null },
     options?: { announcePassword?: boolean }
   ) => Promise<{ ok: boolean; temporaryPassword?: string }>;
-  createSite: (input: { name: string; code: string; type: SiteType; location: string }) => Promise<boolean>;
+  createSite: (input: {
+    name: string;
+    code: string;
+    type: SiteType;
+    location: string;
+    manager?: { name: string; email: string };
+  }) => Promise<{ ok: boolean; temporaryPassword?: string }>;
   updateOrganizationSettings: (input: {
     legalName: string;
     taxId: string;
@@ -494,7 +500,12 @@ export function ErpProvider({
       }
       return { ok: true, temporaryPassword: password };
     },
-    createSite: (input) => mutate('CREATE_SITE', input, 'Établissement créé.'),
+    createSite: async (input) => {
+      const response = await dispatch('CREATE_SITE', input, 'Établissement créé.');
+      if (!response.ok) return { ok: false };
+      const data = response.data as { temporaryPassword?: string } | null;
+      return { ok: true, temporaryPassword: data?.temporaryPassword };
+    },
   };
 
   return <ErpContext.Provider value={value}>{children}</ErpContext.Provider>;

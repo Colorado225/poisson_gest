@@ -1350,6 +1350,8 @@ Le propriétaire accède à toute l'organisation.
 
 Le propriétaire crée les établissements depuis l'écran « Établissements » : type (`CENTRAL_WAREHOUSE` ou `SHOP`), nom, code fonctionnel unique dans l'organisation (convention `CENTRAL`, `SHOP_A`, `SHOP_B`…) et localisation optionnelle. Un seul entrepôt central est autorisé par organisation. Il crée ensuite le compte du responsable de chaque établissement — responsable central pour l'entrepôt, vendeur rattaché à la boutique — avec un mot de passe temporaire affiché une seule fois. Le serveur refuse toute création d'établissement par un rôle non autorisé et tout rattachement incohérent entre le rôle et le type d'établissement.
 
+La dépendance va de l'établissement vers le compte (un responsable exige un établissement de rattachement) : la création peut donc inclure, dans la même opération atomique, le compte du responsable — rôle déduit du type d'établissement côté serveur, mot de passe temporaire généré automatiquement et affiché une seule fois ; en cas d'échec sur le responsable, l'établissement n'est pas créé. À défaut, l'établissement est créé sans responsable et signalé comme tel jusqu'à la création du compte.
+
 ## 14.2 Catalogue
 
 Tables :

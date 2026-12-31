@@ -33,6 +33,56 @@ function siteTypeCardClass(selected: boolean, disabled = false): string {
   return `${base} ${state} ${disabled ? 'cursor-not-allowed opacity-50' : ''}`;
 }
 
+/** Panneau de fin de création d'un compte : mot de passe temporaire affiché une seule fois. */
+function TemporaryPasswordPanel({
+  userName,
+  userEmail,
+  siteName,
+  password,
+  copied,
+  onCopy,
+  onDone,
+}: {
+  userName: string;
+  userEmail: string;
+  siteName: string;
+  password: string;
+  copied: boolean;
+  onCopy: () => void;
+  onDone: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-700 dark:text-slate-200">
+        Compte créé pour <span className="font-semibold">{userName}</span> ({userEmail}), rattaché à{' '}
+        <span className="font-semibold">{siteName}</span>.
+      </p>
+      <div className="rounded-xl border border-amber-300 bg-amber-50 dark:border-amber-800/60 dark:bg-amber-950/30 p-3 space-y-2">
+        <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+          Mot de passe temporaire — à transmettre en sécurité
+        </p>
+        <div className="flex items-center gap-2">
+          <code className="flex-1 break-all rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/60 px-2.5 py-1.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+            {password}
+          </code>
+          <button type="button" onClick={onCopy} className="erp-btn-secondary shrink-0">
+            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+            {copied ? 'Copié' : 'Copier'}
+          </button>
+        </div>
+        <p className="text-xs text-amber-700 dark:text-amber-400">
+          Affiché une seule fois : la personne devra le changer à sa première connexion.
+        </p>
+      </div>
+      <div className="flex justify-end">
+        <button type="button" onClick={onDone} className="erp-btn-primary">
+          Terminer
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function OwnerSitesView() {
   const { state, getActivePrices, createSite, createUser, pending } = useErp();
   const [siteModalOpen, setSiteModalOpen] = useState(false);
@@ -43,6 +93,10 @@ export function OwnerSitesView() {
     location: '',
   });
   const [codeEdited, setCodeEdited] = useState(false);
+  const [withManager, setWithManager] = useState(true);
+  const [siteManagerName, setSiteManagerName] = useState('');
+  const [siteManagerEmail, setSiteManagerEmail] = useState('');
+  const [sitePassword, setSitePassword] = useState<string | null>(null);
 
   const [managerSite, setManagerSite] = useState<Site | null>(null);
   const [managerForm, setManagerForm] = useState({ name: '', email: '' });
@@ -55,7 +109,17 @@ export function OwnerSitesView() {
     const type: SiteFormState['type'] = centralSite ? 'SHOP' : 'CENTRAL_WAREHOUSE';
     setSiteForm({ type, name: '', code: suggestSiteCode(type, state.sites), location: '' });
     setCodeEdited(false);
+    setWithManager(true);
+    setSiteManagerName('');
+    setSiteManagerEmail('');
+    setSitePassword(null);
+    setPasswordCopied(false);
     setSiteModalOpen(true);
+  };
+
+  const closeSiteModal = () => {
+    setSiteModalOpen(false);
+    setSitePassword(null);
   };
 
   const changeSiteType = (type: SiteFormState['type']) => {
@@ -68,13 +132,24 @@ export function OwnerSitesView() {
 
   const submitSite = async (e: React.FormEvent) => {
     e.preventDefault();
-    const ok = await createSite({
+    const result = await createSite({
       name: siteForm.name.trim(),
       code: siteForm.code.trim().toUpperCase(),
       type: siteForm.type,
       location: siteForm.location.trim(),
+      ...(withManager
+        ? { manager: { name: siteManagerName.trim(), email: siteManagerEmail.trim() } }
+        : {}),
     });
-    if (ok) setSiteModalOpen(false);
+    if (!result.ok) return;
+    if (result.temporaryPassword) {
+      // Création atomique réussie : l'établissement et son responsable existent ;
+      // on bascule sur l'affichage unique du mot de passe temporaire.
+      setSitePassword(result.temporaryPassword);
+      setPasswordCopied(false);
+    } else {
+      setSiteModalOpen(false);
+    }
   };
 
   const openManagerModal = (site: Site) => {
@@ -99,10 +174,10 @@ export function OwnerSitesView() {
     }
   };
 
-  const copyManagerPassword = async () => {
-    if (!managerPassword) return;
+  const copyPassword = async (value: string | null) => {
+    if (!value) return;
     try {
-      await navigator.clipboard.writeText(managerPassword);
+      await navigator.clipboard.writeText(value);
       setPasswordCopied(true);
     } catch {
       setPasswordCopied(false);
@@ -113,7 +188,7 @@ export function OwnerSitesView() {
     <div className="space-y-6">
       <PageHeader
         title="Établissements"
-        description="Hiérarchie opérationnelle : l’entrepôt central approvisionne les boutiques ; aucune vente consommateur n’a lieu au central. Créez chaque établissement, puis le compte de son responsable."
+        description="Hiérarchie opérationnelle : l’entrepôt central approvisionne les boutiques ; aucune vente consommateur n’a lieu au central. Créez chaque établissement (avec le compte de son responsable), puis complétez les équipes depuis chaque carte."
         actions={
           <button type="button" onClick={openSiteModal} className="erp-btn-primary">
             <Plus className="w-4 h-4" />
@@ -249,95 +324,159 @@ export function OwnerSitesView() {
 
       <Modal
         open={siteModalOpen}
-        onClose={() => setSiteModalOpen(false)}
+        onClose={closeSiteModal}
         title="Créer un établissement"
         description="Un seul entrepôt central est autorisé par organisation. Le code fonctionnel identifie l’établissement dans les échanges internes."
       >
-        <form onSubmit={submitSite} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              type="button"
-              disabled={!!centralSite}
-              onClick={() => changeSiteType('CENTRAL_WAREHOUSE')}
-              className={siteTypeCardClass(siteForm.type === 'CENTRAL_WAREHOUSE', !!centralSite)}
-            >
-              <span className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
-                <Warehouse className="w-4 h-4 shrink-0" />
-                Entrepôt central
-              </span>
-              <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Stockage & distribution — aucune vente consommateur.
-              </span>
-              {centralSite && (
-                <span className="block text-xs text-amber-600 dark:text-amber-400 mt-1">
-                  Déjà créé : {centralSite.name} ({centralSite.code}).
+        {sitePassword !== null ? (
+          <TemporaryPasswordPanel
+            userName={siteManagerName}
+            userEmail={siteManagerEmail}
+            siteName={siteForm.name}
+            password={sitePassword}
+            copied={passwordCopied}
+            onCopy={() => void copyPassword(sitePassword)}
+            onDone={closeSiteModal}
+          />
+        ) : (
+          <form onSubmit={submitSite} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={!!centralSite}
+                onClick={() => changeSiteType('CENTRAL_WAREHOUSE')}
+                className={siteTypeCardClass(siteForm.type === 'CENTRAL_WAREHOUSE', !!centralSite)}
+              >
+                <span className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
+                  <Warehouse className="w-4 h-4 shrink-0" />
+                  Entrepôt central
                 </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => changeSiteType('SHOP')}
-              className={siteTypeCardClass(siteForm.type === 'SHOP')}
+                <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Stockage & distribution — aucune vente consommateur.
+                </span>
+                {centralSite && (
+                  <span className="block text-xs text-amber-600 dark:text-amber-400 mt-1">
+                    Déjà créé : {centralSite.name} ({centralSite.code}).
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => changeSiteType('SHOP')}
+                className={siteTypeCardClass(siteForm.type === 'SHOP')}
+              >
+                <span className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
+                  <Store className="w-4 h-4 shrink-0" />
+                  Boutique
+                </span>
+                <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Vente au détail, exploitée par ses vendeurs rattachés.
+                </span>
+              </button>
+            </div>
+
+            <Field label="Nom de l’établissement">
+              <input
+                required
+                minLength={2}
+                maxLength={120}
+                value={siteForm.name}
+                onChange={(e) => setSiteForm((f) => ({ ...f, name: e.target.value }))}
+                className="erp-input"
+                placeholder="Ex. Boutique C — Treichville"
+              />
+            </Field>
+
+            <Field
+              label="Code fonctionnel"
+              hint="Unique dans l’organisation : majuscules, chiffres et _ (2 à 20 caractères). Convention : CENTRAL, SHOP_A, SHOP_B…"
             >
-              <span className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
-                <Store className="w-4 h-4 shrink-0" />
-                Boutique
-              </span>
-              <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Vente au détail, exploitée par ses vendeurs rattachés.
-              </span>
-            </button>
-          </div>
+              <input
+                required
+                pattern="[A-Z][A-Z0-9_]{1,19}"
+                title="Commencez par une lettre, puis majuscules, chiffres ou _ (20 caractères maximum)."
+                maxLength={20}
+                value={siteForm.code}
+                onChange={(e) => {
+                  setCodeEdited(true);
+                  setSiteForm((f) => ({ ...f, code: e.target.value.toUpperCase() }));
+                }}
+                className="erp-input font-mono"
+              />
+            </Field>
 
-          <Field label="Nom de l’établissement">
-            <input
-              required
-              minLength={2}
-              maxLength={120}
-              value={siteForm.name}
-              onChange={(e) => setSiteForm((f) => ({ ...f, name: e.target.value }))}
-              className="erp-input"
-              placeholder="Ex. Boutique C — Treichville"
-            />
-          </Field>
+            <Field label="Localisation (optionnel)">
+              <input
+                maxLength={180}
+                value={siteForm.location}
+                onChange={(e) => setSiteForm((f) => ({ ...f, location: e.target.value }))}
+                className="erp-input"
+                placeholder="Ex. Rue des Jardins, Treichville"
+              />
+            </Field>
 
-          <Field
-            label="Code fonctionnel"
-            hint="Unique dans l’organisation : majuscules, chiffres et _ (2 à 20 caractères). Convention : CENTRAL, SHOP_A, SHOP_B…"
-          >
-            <input
-              required
-              pattern="[A-Z][A-Z0-9_]{1,19}"
-              title="Commencez par une lettre, puis majuscules, chiffres ou _ (20 caractères maximum)."
-              maxLength={20}
-              value={siteForm.code}
-              onChange={(e) => {
-                setCodeEdited(true);
-                setSiteForm((f) => ({ ...f, code: e.target.value.toUpperCase() }));
-              }}
-              className="erp-input font-mono"
-            />
-          </Field>
+            <div className="rounded-xl border border-[var(--border-subtle)] p-3 space-y-3">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={withManager}
+                  onChange={(e) => setWithManager(e.target.checked)}
+                  className="mt-1 shrink-0"
+                />
+                <span>
+                  <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    Créer aussi le compte du responsable
+                  </span>
+                  <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Recommandé : l’établissement est immédiatement exploitable. Le rôle est attribué
+                    automatiquement selon le type (
+                    {siteForm.type === 'CENTRAL_WAREHOUSE'
+                      ? 'responsable central'
+                      : 'responsable de boutique (vendeur)'}
+                    ) et le mot de passe temporaire est généré puis affiché une seule fois.
+                  </span>
+                </span>
+              </label>
+              {withManager ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Nom du responsable">
+                    <input
+                      required
+                      minLength={2}
+                      maxLength={80}
+                      value={siteManagerName}
+                      onChange={(e) => setSiteManagerName(e.target.value)}
+                      className="erp-input"
+                    />
+                  </Field>
+                  <Field label="Email du responsable">
+                    <input
+                      type="email"
+                      required
+                      value={siteManagerEmail}
+                      onChange={(e) => setSiteManagerEmail(e.target.value)}
+                      className="erp-input"
+                    />
+                  </Field>
+                </div>
+              ) : (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  Sans responsable, l’établissement ne pourra pas être exploité : créez le compte ensuite
+                  depuis sa carte (« Créer le responsable »).
+                </p>
+              )}
+            </div>
 
-          <Field label="Localisation (optionnel)">
-            <input
-              maxLength={180}
-              value={siteForm.location}
-              onChange={(e) => setSiteForm((f) => ({ ...f, location: e.target.value }))}
-              className="erp-input"
-              placeholder="Ex. Rue des Jardins, Treichville"
-            />
-          </Field>
-
-          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
-            <button type="button" onClick={() => setSiteModalOpen(false)} className="erp-btn-secondary">
-              Annuler
-            </button>
-            <button type="submit" disabled={pending} className="erp-btn-primary disabled:opacity-50">
-              Créer l’établissement
-            </button>
-          </div>
-        </form>
+            <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+              <button type="button" onClick={closeSiteModal} className="erp-btn-secondary">
+                Annuler
+              </button>
+              <button type="submit" disabled={pending} className="erp-btn-primary disabled:opacity-50">
+                Créer l’établissement
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       <Modal
@@ -351,39 +490,15 @@ export function OwnerSitesView() {
         description="Le rôle est déduit du type d’établissement et ne peut pas être modifié ici ; le serveur revérifie cette cohérence."
       >
         {managerPassword !== null ? (
-          <div className="space-y-4">
-            <p className="text-sm text-slate-700 dark:text-slate-200">
-              Compte créé pour <span className="font-semibold">{managerForm.name}</span> ({managerForm.email})
-              {managerSite && (
-                <>
-                  , rattaché à <span className="font-semibold">{managerSite.name}</span>
-                </>
-              )}
-              .
-            </p>
-            <div className="rounded-xl border border-amber-300 bg-amber-50 dark:border-amber-800/60 dark:bg-amber-950/30 p-3 space-y-2">
-              <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
-                Mot de passe temporaire — à transmettre en sécurité
-              </p>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 break-all rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/60 px-2.5 py-1.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
-                  {managerPassword}
-                </code>
-                <button type="button" onClick={copyManagerPassword} className="erp-btn-secondary shrink-0">
-                  {passwordCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                  {passwordCopied ? 'Copié' : 'Copier'}
-                </button>
-              </div>
-              <p className="text-xs text-amber-700 dark:text-amber-400">
-                Affiché une seule fois : la personne devra le changer à sa première connexion.
-              </p>
-            </div>
-            <div className="flex justify-end">
-              <button type="button" onClick={() => setManagerSite(null)} className="erp-btn-primary">
-                Terminer
-              </button>
-            </div>
-          </div>
+          <TemporaryPasswordPanel
+            userName={managerForm.name}
+            userEmail={managerForm.email}
+            siteName={managerSite?.name ?? ''}
+            password={managerPassword}
+            copied={passwordCopied}
+            onCopy={() => void copyPassword(managerPassword)}
+            onDone={() => setManagerSite(null)}
+          />
         ) : (
           <form onSubmit={submitManager} className="space-y-4">
             {managerSite && (
