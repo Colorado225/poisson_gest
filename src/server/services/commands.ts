@@ -15,6 +15,7 @@ import * as supplierDocumentsSvc from './supplier-document.service';
 import * as supplierInvoicesSvc from './supplier-invoice.service';
 import * as supplierPaymentsSvc from './supplier-payment.service';
 import * as supplierAccountSvc from './supplier-account.service';
+import * as supplierCostingSvc from './supplier-costing.service';
 import * as replenishment from './replenishment.service';
 import * as transfers from './transfer.service';
 import * as promotions from './promotion.service';
@@ -59,6 +60,9 @@ const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('RECORD_SUPPLIER_PAYMENT'), input: z.unknown() }),
   z.object({ type: z.literal('CANCEL_SUPPLIER_PAYMENT'), input: z.unknown() }),
   z.object({ type: z.literal('RECORD_SUPPLIER_ADJUSTMENT'), input: z.unknown() }),
+  z.object({ type: z.literal('ADD_RECEIPT_COST_COMPONENT'), input: z.unknown() }),
+  z.object({ type: z.literal('REMOVE_RECEIPT_COST_COMPONENT'), input: z.unknown() }),
+  z.object({ type: z.literal('ALLOCATE_RECEIPT_COSTS'), input: z.unknown() }),
   z.object({ type: z.literal('RECORD_OPENING_STOCK'), input: z.unknown() }),
   z.object({ type: z.literal('RECORD_DAILY_COUNT'), input: z.unknown() }),
   z.object({ type: z.literal('RESOLVE_ANOMALY'), input: z.unknown() }),
@@ -152,6 +156,12 @@ export async function runCommand(actor: Actor, raw: unknown): Promise<Result<Com
         return supplierPaymentsSvc.cancelSupplierPayment(actor, command.input);
       case 'RECORD_SUPPLIER_ADJUSTMENT':
         return supplierAccountSvc.recordSupplierAdjustment(actor, command.input);
+      case 'ADD_RECEIPT_COST_COMPONENT':
+        return supplierCostingSvc.addReceiptCostComponent(actor, command.input);
+      case 'REMOVE_RECEIPT_COST_COMPONENT':
+        return supplierCostingSvc.removeReceiptCostComponent(actor, command.input);
+      case 'ALLOCATE_RECEIPT_COSTS':
+        return supplierCostingSvc.allocateReceiptCosts(actor, command.input);
       case 'RECORD_OPENING_STOCK':
         return openingStock.recordOpeningStock(actor, command.input);
       case 'RECORD_DAILY_COUNT':

@@ -113,6 +113,20 @@
       "when": 1798718753012,
       "tag": "0015_supplier_finance",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798718754012,
+      "tag": "0016_add_supplier_cost_enums",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798718755012,
+      "tag": "0017_supplier_costing",
+      "breakpoints": true
     }
   ]
 }
