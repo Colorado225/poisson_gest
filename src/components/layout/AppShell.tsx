@@ -26,6 +26,7 @@ import {
   Sun,
   Tag,
   TrendingUp,
+  Truck,
   Users,
   Wallet,
   Warehouse,
@@ -46,6 +47,7 @@ export type NavKey =
   | 'owner-replenishments'
   | 'owner-stocks'
   | 'owner-expenses'
+  | 'owner-suppliers'
   | 'owner-supplier-invoices'
   | 'owner-supplier-payments'
   | 'owner-supplier-accounts'
@@ -267,6 +269,7 @@ export function AppShell({
     { key: 'owner-promotions', label: 'Promotions', shortLabel: 'Promos', icon: Tag },
     { key: 'owner-cash', label: 'Caisses & ventes', shortLabel: 'Caisses', icon: Wallet },
     { key: 'owner-expenses', label: 'Charges & dépenses', icon: Receipt },
+    { key: 'owner-suppliers', label: 'Fournisseurs', icon: Truck },
     { key: 'owner-supplier-invoices', label: 'Factures fournisseurs', shortLabel: 'Factures', icon: FileText },
     { key: 'owner-supplier-payments', label: 'Paiements fournisseurs', shortLabel: 'Paiements', icon: Banknote },
     { key: 'owner-supplier-accounts', label: 'Comptes fournisseurs', shortLabel: 'Comptes', icon: Scale },
