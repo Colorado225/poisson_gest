@@ -11,6 +11,8 @@ import {
   organizations,
   portReceiptLines,
   portReceipts,
+  supplierReceiptLines,
+  supplierReceipts,
   productCategories,
   productPackagingPriceVersions,
   productPackagingVariants,
@@ -220,6 +222,21 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     ? []
     : await db.select().from(suppliers).where(eq(suppliers.organizationId, actor.organizationId)).orderBy(asc(suppliers.name));
 
+  // Réceptions fournisseurs : jamais exposées au vendeur (coûts inclus).
+  // Le responsable central voit les siennes (quantités + coûts qu'il a saisis).
+  const supplierReceiptRows = isSeller
+    ? []
+    : await db
+        .select()
+        .from(supplierReceipts)
+        .where(eq(supplierReceipts.organizationId, actor.organizationId))
+        .orderBy(desc(supplierReceipts.receivedAt))
+        .limit(200);
+  const supplierReceiptIds = supplierReceiptRows.map((receipt) => receipt.id);
+  const supplierReceiptLineRows = supplierReceiptIds.length
+    ? await db.select().from(supplierReceiptLines).where(inArray(supplierReceiptLines.receiptId, supplierReceiptIds))
+    : [];
+
   // ─── Points journaliers et anomalies ───────────────────────────────────────
   const countRows = isSeller
     ? []
@@ -405,6 +422,8 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     productId: lot.productId,
     siteId: lot.siteId,
     packagingVariantId: lot.packagingVariantId,
+    supplierReceiptId: lot.supplierReceiptId,
+    supplierReceiptLineId: lot.supplierReceiptLineId,
     receiptId: lot.receiptId ?? '',
     receivedAt: lot.receivedAt.toISOString(),
     expiryDate: lot.expiryDate ? lot.expiryDate.toISOString() : null,
@@ -820,8 +839,42 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     suppliers: supplierRows.map((supplier) => ({
       id: supplier.id,
       name: supplier.name,
+      code: supplier.code,
       origin: supplier.origin,
       contact: supplier.contact,
+      phone: supplier.phone,
+      email: supplier.email,
+      address: supplier.address,
+      taxId: supplier.taxId,
+      tradeRegister: supplier.tradeRegister,
+      paymentTerms: supplier.paymentTerms,
+      notes: supplier.notes,
+      isActive: supplier.isActive,
+    })),
+    supplierReceipts: supplierReceiptRows.map((receipt) => ({
+      id: receipt.id,
+      reference: receipt.reference,
+      supplierId: receipt.supplierId,
+      supplierNameSnapshot: receipt.supplierNameSnapshot,
+      siteId: receipt.siteId,
+      receivedAt: receipt.receivedAt.toISOString(),
+      notes: receipt.notes,
+      status: receipt.status,
+      createdBy: receipt.createdBy ?? '',
+      validatedBy: receipt.validatedBy,
+      validatedAt: receipt.validatedAt ? receipt.validatedAt.toISOString() : null,
+      validationNote: receipt.validationNote,
+      lines: supplierReceiptLineRows
+        .filter((line) => line.receiptId === receipt.id)
+        .map((line) => ({
+          id: line.id,
+          productId: line.productId,
+          packagingVariantId: line.packagingVariantId,
+          qtyCartons: line.qtyCartons,
+          unitCostFcfa: line.unitCostFcfa,
+          expiryDate: line.expiryDate ? line.expiryDate.toISOString() : null,
+          lotId: line.lotId,
+        })),
     })),
     portReceipts: mappedReceipts,
     lots: mappedLots,

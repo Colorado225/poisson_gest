@@ -556,14 +556,16 @@ export function OwnerSitesView() {
 }
 
 export function OwnerStocksAndAnomaliesView() {
-  const { state, getSiteName, getProductName, getUserName, resolveAnomaly, updateThreshold } = useErp();
-  const [tab, setTab] = useState<'balances' | 'anomalies' | 'movements'>('balances');
+  const { state, getSiteName, getProductName, getUserName, resolveAnomaly, updateThreshold, validateSupplierReceipt, createSupplier } = useErp();
+  const [tab, setTab] = useState<'balances' | 'anomalies' | 'receipts' | 'movements'>('balances');
   const [movSiteFilter, setMovSiteFilter] = useState<string>('ALL');
   const [movTypeFilter, setMovTypeFilter] = useState<string>('ALL');
   const [selectedAnomalyId, setSelectedAnomalyId] = useState<string | null>(null);
   const [resolutionNote, setResolutionNote] = useState('');
   const [thresholdModal, setThresholdModal] = useState<{ siteId: string; productId: string; unit: 'PIECE' | 'KG'; current: number } | null>(null);
   const [newThresholdDisplay, setNewThresholdDisplay] = useState('');
+  const [receiptNotes, setReceiptNotes] = useState<Record<string, string>>({});
+  const [supplierForm, setSupplierForm] = useState({ name: '', code: '', origin: '' });
 
   const filteredMovements = state.movements.filter((m) => {
     const matchesSite =
@@ -633,6 +635,7 @@ export function OwnerStocksAndAnomaliesView() {
         {[
           { key: 'balances', label: 'Soldes & seuils' },
           { key: 'anomalies', label: `Anomalies (${state.anomalies.filter((a) => a.status === 'PENDING_OWNER').length})` },
+          { key: 'receipts', label: `Réceptions (${state.supplierReceipts.filter((r) => r.status === 'PENDING_OWNER_VALIDATION').length})` },
           { key: 'movements', label: 'Journal' },
         ].map((t) => {
           const active = tab === t.key;
@@ -875,6 +878,106 @@ export function OwnerStocksAndAnomaliesView() {
             </div>
           </div>
         </>
+      )}
+
+      {tab === 'receipts' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (await createSupplier({ name: supplierForm.name, code: supplierForm.code || undefined, origin: supplierForm.origin })) {
+                setSupplierForm({ name: '', code: '', origin: '' });
+              }
+            }}
+            className="erp-card grid grid-cols-1 gap-3 p-5 sm:grid-cols-4"
+          >
+            <Field label="Nouveau fournisseur">
+              <input required value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} placeholder="Nom du fournisseur" className="erp-input" />
+            </Field>
+            <Field label="Code (optionnel)">
+              <input value={supplierForm.code} onChange={(e) => setSupplierForm({ ...supplierForm, code: e.target.value })} placeholder="Ex. PAC-01" className="erp-input" />
+            </Field>
+            <Field label="Provenance">
+              <input value={supplierForm.origin} onChange={(e) => setSupplierForm({ ...supplierForm, origin: e.target.value })} placeholder="Port, ville…" className="erp-input" />
+            </Field>
+            <div className="flex items-end">
+              <button type="submit" className="erp-btn-primary w-full">
+                <Plus className="h-4 w-4" /> Créer le fournisseur
+              </button>
+            </div>
+          </form>
+          {state.supplierReceipts.length === 0 ? (
+            <div className="erp-card p-6 text-sm text-slate-500">
+              Aucune réception fournisseur enregistrée. Le responsable central enregistre les livraisons en cartons ; elles attendront votre validation ici, sans créer de stock.
+            </div>
+          ) : (
+            state.supplierReceipts.map((receipt) => {
+              const variantLabel = (variantId: string) => {
+                const variant = state.packagingVariants.find((v) => v.id === variantId);
+                return variant ? `${variant.label} (${variant.sku})` : 'Format';
+              };
+              const total = receipt.lines.reduce((sum, l) => sum + l.qtyCartons * l.unitCostFcfa, 0);
+              return (
+                <div key={receipt.id} className="erp-card space-y-3 p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap gap-2 text-xs text-slate-500">
+                        <span className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">{receipt.reference}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{formatDateTime(receipt.receivedAt)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {receipt.status === 'VALIDATED' ? 'Validée' : receipt.status === 'REJECTED' ? 'Refusée' : 'En attente de votre validation'}
+                        </span>
+                      </div>
+                      <h3 className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">{receipt.supplierNameSnapshot}</h3>
+                      {receipt.notes && <p className="mt-1 text-xs text-slate-500">{receipt.notes}</p>}
+                      {receipt.validationNote && <p className="mt-1 text-xs text-slate-500">Décision : {receipt.validationNote}</p>}
+                    </div>
+                    <span className="font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">{formatFcfa(total)}</span>
+                  </div>
+                  <div className="divide-y divide-[var(--border-subtle)]">
+                    {receipt.lines.map((line) => (
+                      <div key={line.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">
+                          {getProductName(line.productId)} — {variantLabel(line.packagingVariantId)}
+                        </span>
+                        <span className="font-mono-num text-slate-600 dark:text-slate-300">
+                          {line.qtyCartons} carton(s) × {formatFcfa(line.unitCostFcfa)}
+                          {line.lotId ? ' · lot créé' : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {receipt.status === 'PENDING_OWNER_VALIDATION' && (
+                    <div className="space-y-3 pt-1">
+                      <input
+                        value={receiptNotes[receipt.id] ?? ''}
+                        onChange={(e) => setReceiptNotes((prev) => ({ ...prev, [receipt.id]: e.target.value }))}
+                        placeholder="Note de décision (optionnel)"
+                        className="erp-input"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={() => validateSupplierReceipt({ receiptId: receipt.id, decision: 'VALIDATE', note: receiptNotes[receipt.id] ?? '' })}
+                          className="erp-btn-primary"
+                        >
+                          <Check className="h-4 w-4" /> Valider — créer le stock
+                        </button>
+                        <button
+                          onClick={() => validateSupplierReceipt({ receiptId: receipt.id, decision: 'REJECT', note: receiptNotes[receipt.id] ?? '' })}
+                          className="erp-btn-secondary"
+                        >
+                          <X className="h-4 w-4" /> Refuser
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
       )}
 
       {tab === 'movements' && (

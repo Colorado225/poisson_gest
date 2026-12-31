@@ -25,6 +25,8 @@ export const stockMovementTypeEnum = pgEnum('stock_movement_type', [
   // Ouverture sécurisée d'un stock initial en cartons (Phase 2) : mouvement
   // explicite, jamais une réécriture des soldes existants.
   'OPENING_STOCK',
+  // Réception fournisseur validée par le propriétaire (Phase 4) : crée les lots.
+  'SUPPLIER_RECEIPT',
 ]);
 
 export const lotStatusEnum = pgEnum('lot_status', ['AVAILABLE', 'DEPLETED', 'QUARANTINED']);
@@ -87,6 +89,12 @@ export const transferStatusEnum = pgEnum('transfer_status', [
   'DISCREPANCY',
   'COMPLETED',
   'CANCELLED',
+]);
+
+export const supplierReceiptStatusEnum = pgEnum('supplier_receipt_status', [
+  'PENDING_OWNER_VALIDATION',
+  'VALIDATED',
+  'REJECTED',
 ]);
 
 export const discountTypeEnum = pgEnum('discount_type', ['PERCENTAGE', 'FIXED_AMOUNT']);
@@ -160,6 +168,8 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'CASH_DISCREPANCY',
   'EXPENSE_DUE',
   'PRICE_UPDATED',
+  'SUPPLIER_RECEIPT_PENDING',
+  'SUPPLIER_RECEIPT_VALIDATED',
 ]);
 
 export const conversationScopeEnum = pgEnum('conversation_scope', [

@@ -119,6 +119,8 @@ export function formatMovementType(type: string): string {
     SALE: 'Vente boutique',
     RETURN_ACCEPTED: 'Retour accepté',
     INVENTORY_ADJUSTMENT_APPROVED: 'Ajustement approuvé',
+    OPENING_STOCK: 'Ouverture de stock',
+    SUPPLIER_RECEIPT: 'Réception fournisseur',
   };
   return map[type] ?? type;
 }

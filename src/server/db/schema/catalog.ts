@@ -238,10 +238,26 @@ export const suppliers = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'restrict' }),
     name: text('name').notNull(),
+    // Phase 4 : fiche fournisseur externe (aucun compte utilisateur lié).
+    // `code` optionnel unique par organisation (insensible à la casse) ;
+    // NCC/RCCM et conditions de paiement restent informatifs à ce stade.
+    code: text('code'),
     origin: text('origin').notNull().default(''),
     contact: text('contact').notNull().default(''),
+    phone: text('phone').notNull().default(''),
+    email: text('email').notNull().default(''),
+    address: text('address').notNull().default(''),
+    taxId: text('tax_id').notNull().default(''),
+    tradeRegister: text('trade_register').notNull().default(''),
+    paymentTerms: text('payment_terms').notNull().default(''),
+    notes: text('notes').notNull().default(''),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [uniqueIndex('suppliers_org_name_uq').on(table.organizationId, sql`lower(${table.name})`)]
+  (table) => [
+    uniqueIndex('suppliers_org_name_uq').on(table.organizationId, sql`lower(${table.name})`),
+    uniqueIndex('suppliers_org_code_uq')
+      .on(table.organizationId, sql`lower(${table.code})`)
+      .where(sql`${table.code} IS NOT NULL AND ${table.code} <> ''`),
+  ]
 );

@@ -163,7 +163,8 @@ export type MovementInput = {
     | 'SALE'
     | 'RETURN_ACCEPTED'
     | 'INVENTORY_ADJUSTMENT_APPROVED'
-    | 'OPENING_STOCK';
+    | 'OPENING_STOCK'
+    | 'SUPPLIER_RECEIPT';
   businessRef: string;
   note?: string;
   createdBy: string;
@@ -371,6 +372,8 @@ export async function createLot(
     productId: string;
     siteId: string;
     receiptId?: string | null;
+    supplierReceiptId?: string | null;
+    supplierReceiptLineId?: string | null;
     parentLotId?: string | null;
     packagingVariantId?: string | null;
     receivedQty: number;
@@ -388,6 +391,8 @@ export async function createLot(
       productId: input.productId,
       siteId: input.siteId,
       receiptId: input.receiptId ?? null,
+      supplierReceiptId: input.supplierReceiptId ?? null,
+      supplierReceiptLineId: input.supplierReceiptLineId ?? null,
       parentLotId: input.parentLotId ?? null,
       packagingVariantId: input.packagingVariantId ?? null,
       receivedAt: input.receivedAt ?? new Date(),
