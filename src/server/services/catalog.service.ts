@@ -17,14 +17,23 @@ const categorySchema = z.object({
 
 const updateCategorySchema = categorySchema.extend({ categoryId: z.uuid() });
 
+const priceSchema = z.number().int().min(100, 'Prix minimum 100 FCFA.').max(5_000_000);
+
 const productSchema = z.object({
   categoryId: z.uuid('Catégorie requise.'),
   sku: z.string().trim().min(2, 'Référence requise.').max(32),
   name: z.string().trim().min(2, 'Nom commercial requis.').max(100),
   description: z.string().trim().max(300).default(''),
+  // Unité PHYSIQUE de stockage canonique (comptée en pièces ou pesée en grammes).
   stockUnit: stockUnitSchema,
   piecesPerCarton: z.number().int().min(1, 'Au moins 1 pièce par carton.').max(500),
-  priceAmountFcfa: z.number().int().min(100, 'Prix minimum 100 FCFA.').max(5_000_000),
+  // Double tarification obligatoire : un prix par PIÈCE et un prix par KG.
+  // L'ancien champ unique `priceAmountFcfa` couvre l'unité de stock (compat).
+  priceAmountFcfa: priceSchema.optional(),
+  priceByPieceFcfa: priceSchema.optional(),
+  priceByKgFcfa: priceSchema.optional(),
+  // Poids physique moyen mesuré (g/pièce) pour la conversion vente <-> stock.
+  referenceWeightGramsPerPiece: z.number().int().min(0).max(1_000_000).default(0),
 });
 
 const updateProductSchema = z.object({
@@ -168,6 +177,17 @@ export async function createProduct(actor: Actor, input: unknown): Promise<Resul
   const parsed = productSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Produit invalide.');
 
+  // Double tarification : les DEUX tarifs sont obligatoires dès la création.
+  const piecePrice =
+    parsed.data.priceByPieceFcfa ??
+    (parsed.data.stockUnit === 'PIECE' ? parsed.data.priceAmountFcfa : undefined);
+  const kgPrice =
+    parsed.data.priceByKgFcfa ??
+    (parsed.data.stockUnit === 'KG' ? parsed.data.priceAmountFcfa : undefined);
+  if (piecePrice === undefined || kgPrice === undefined) {
+    return fail('Les deux tarifs sont obligatoires : prix à la pièce ET prix au kilogramme.');
+  }
+
   const db = await getDb();
   return db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
@@ -204,19 +224,15 @@ export async function createProduct(actor: Actor, input: unknown): Promise<Resul
         name: parsed.data.name,
         description: parsed.data.description,
         stockUnit: parsed.data.stockUnit,
+        referenceWeightGramsPerPiece: parsed.data.referenceWeightGramsPerPiece,
       })
       .returning({ id: products.id });
     if (!created) return fail('Création du produit impossible.');
 
     await insertPackagingVersion(txDb, created.id, parsed.data.piecesPerCarton, actor.id);
-    await insertPriceVersion(
-      txDb,
-      created.id,
-      parsed.data.stockUnit,
-      parsed.data.priceAmountFcfa,
-      actor.id,
-      'Tarif initial à la création du produit'
-    );
+    // Deux versions tarifaires ouvertes simultanément : PIECE et KG.
+    await insertPriceVersion(txDb, created.id, 'PIECE', piecePrice, actor.id, 'Tarif initial à la création du produit');
+    await insertPriceVersion(txDb, created.id, 'KG', kgPrice, actor.id, 'Tarif initial à la création du produit');
 
     await recordAudit(
       {

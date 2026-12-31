@@ -40,7 +40,8 @@ type ErpContextValue = {
   getSiteName: (siteId: string | null | undefined) => string;
   getUserName: (userId: string | null | undefined) => string;
   getProductName: (productId: string) => string;
-  getActivePrice: (productId: string) => number;
+  getActivePrice: (productId: string, unit?: StockUnit) => number;
+  getActivePrices: (productId: string) => { PIECE: number; KG: number };
   getActivePackaging: (productId: string) => number;
   unreadNotificationsCount: number;
   unreadMessagesCount: number;
@@ -55,7 +56,12 @@ type ErpContextValue = {
     description?: string;
     stockUnit: StockUnit;
     piecesPerCarton: number;
-    priceAmountFcfa: number;
+    /** Double tarifaire (les deux sont obligatoires côté serveur). */
+    priceByPieceFcfa?: number;
+    priceByKgFcfa?: number;
+    referenceWeightGramsPerPiece?: number;
+    /** Compat ancien format (un seul tarif, unité de stock). */
+    priceAmountFcfa?: number;
   }) => Promise<boolean>;
   updateProduct: (input: {
     productId: string;
@@ -65,7 +71,17 @@ type ErpContextValue = {
     description?: string;
   }) => Promise<boolean>;
   toggleProductActive: (productId: string) => Promise<boolean>;
-  updatePrice: (input: { productId: string; priceAmountFcfa: number; reason: string }) => Promise<boolean>;
+  updatePrice: (input: {
+    productId: string;
+    reason: string;
+    /** Double tarifaire : chaque prix fourni différemment crée sa version. */
+    priceByPieceFcfa?: number;
+    priceByKgFcfa?: number;
+    referenceWeightGramsPerPiece?: number;
+    /** Compat ancien format (un seul tarif, unité optionnelle). */
+    priceAmountFcfa?: number;
+    unit?: StockUnit;
+  }) => Promise<boolean>;
   updatePackaging: (input: { productId: string; piecesPerCarton: number }) => Promise<boolean>;
   updateThreshold: (input: { siteId: string; productId: string; minQty: number }) => Promise<boolean>;
   recordPortReceipt: (input: {
@@ -148,7 +164,7 @@ type ErpContextValue = {
     siteId: string;
     paymentMethod: PaymentMethod;
     idempotencyKey: string;
-    items: { productId: string; qty: number }[];
+    items: { productId: string; qty: number; unit?: StockUnit }[];
   }) => Promise<Sale | null>;
   refundSale: (input: { saleId: string; reason: string }) => Promise<boolean>;
   createExpense: (input: {
@@ -313,13 +329,26 @@ export function ErpProvider({
   );
 
   const getActivePrice = useCallback(
-    (productId: string) => {
+    (productId: string, unit?: StockUnit) => {
+      const product = state.products.find((p) => p.id === productId);
+      const targetUnit = unit ?? product?.stockUnit;
       const pricing = state.priceVersions.find(
-        (version) => version.productId === productId && version.effectiveTo === null
+        (version) =>
+          version.productId === productId &&
+          version.effectiveTo === null &&
+          (targetUnit === undefined || version.unit === targetUnit)
       );
       return pricing?.priceAmountFcfa ?? 0;
     },
-    [state.priceVersions]
+    [state.priceVersions, state.products]
+  );
+
+  const getActivePrices = useCallback(
+    (productId: string) => ({
+      PIECE: getActivePrice(productId, 'PIECE'),
+      KG: getActivePrice(productId, 'KG'),
+    }),
+    [getActivePrice]
   );
 
   const getActivePackaging = useCallback(
@@ -377,6 +406,7 @@ export function ErpProvider({
     getUserName,
     getProductName,
     getActivePrice,
+    getActivePrices,
     getActivePackaging,
     unreadNotificationsCount,
     unreadMessagesCount,

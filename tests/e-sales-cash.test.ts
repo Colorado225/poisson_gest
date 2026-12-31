@@ -29,7 +29,7 @@ describe('E. Ventes, promotions et caisse', () => {
     const [allocation] = await ctx.db
       .select()
       .from(promotionQuotaAllocations)
-      .where(eq(promotionQuotaAllocations.siteId, ctx.sites.shopB))
+      .where(and(eq(promotionQuotaAllocations.siteId, ctx.sites.shopB), eq(promotionQuotaAllocations.unit, 'PIECE')))
       .limit(1);
     expect(allocation).toBeDefined();
     const quotaBefore = allocation?.remainingQuota ?? 0;

@@ -718,6 +718,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       name: product.name,
       description: product.description,
       stockUnit: product.stockUnit,
+      referenceWeightGramsPerPiece: product.referenceWeightGramsPerPiece,
       imageUrl: product.imageUrl ?? undefined,
       isActive: product.isActive,
       createdAt: product.createdAt.toISOString(),

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { AlertTriangle, ArrowLeftRight, CheckCircle2, PackageX, Scale, Warehouse } from 'lucide-react';
 import { useErp } from '../../lib/erp/store';
-import { formatPricePerUnit, formatQty } from '../../lib/erp/format';
+import { formatFcfa, formatQty } from '../../lib/erp/format';
 import { ProductThumb } from '../../components/ui/Primitives';
 import type { Product } from '../../lib/erp/types';
 import {
@@ -53,7 +53,7 @@ function StockLevelBar({ available, threshold, state }: { available: number; thr
 }
 
 export function SellerStockView() {
-  const { state, currentUser, getSiteName, getActivePrice } = useErp();
+  const { state, currentUser, getSiteName, getActivePrices } = useErp();
   const siteId = currentUser?.assignedSiteId ?? '';
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StockStateKey>('ALL');
@@ -172,7 +172,7 @@ export function SellerStockView() {
                       {[category, p.sku].filter(Boolean).join(' · ')}
                     </p>
                     <p className="font-mono-num mt-1 text-xs font-bold text-teal-700 dark:text-teal-300">
-                      {formatPricePerUnit(getActivePrice(p.id), p.stockUnit)}
+                      {getActivePrices(p.id).PIECE > 0 ? `${formatFcfa(getActivePrices(p.id).PIECE)} / pièce` : '—'} · {getActivePrices(p.id).KG > 0 ? `${formatFcfa(getActivePrices(p.id).KG)} / kg` : '—'}
                     </p>
                   </div>
                 </div>

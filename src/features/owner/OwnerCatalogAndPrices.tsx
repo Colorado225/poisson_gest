@@ -8,7 +8,7 @@ import type { StockUnit } from '../../lib/erp/types';
 export function OwnerCatalogView() {
   const {
     state,
-    getActivePrice,
+    getActivePrices,
     getActivePackaging,
     getUserName,
     createCategory,
@@ -44,7 +44,9 @@ export function OwnerCatalogView() {
     description: '',
     stockUnit: 'PIECE' as StockUnit,
     piecesPerCarton: '10',
-    priceAmountFcfa: '3000',
+    priceByPieceFcfa: '3000',
+    priceByKgFcfa: '3000',
+    referenceWeightGramsPerPiece: '0',
   });
   const [pkgPieces, setPkgPieces] = useState('');
 
@@ -61,9 +63,15 @@ export function OwnerCatalogView() {
     e.preventDefault();
     if (
       await createProduct({
-        ...prodForm,
+        categoryId: prodForm.categoryId,
+        sku: prodForm.sku,
+        name: prodForm.name,
+        description: prodForm.description,
+        stockUnit: prodForm.stockUnit,
         piecesPerCarton: Number(prodForm.piecesPerCarton),
-        priceAmountFcfa: Number(prodForm.priceAmountFcfa),
+        priceByPieceFcfa: Number(prodForm.priceByPieceFcfa),
+        priceByKgFcfa: Number(prodForm.priceByKgFcfa),
+        referenceWeightGramsPerPiece: Number(prodForm.referenceWeightGramsPerPiece),
       })
     ) {
       setProdOpen(false);
@@ -74,7 +82,9 @@ export function OwnerCatalogView() {
         description: '',
         stockUnit: 'PIECE',
         piecesPerCarton: '10',
-        priceAmountFcfa: '3000',
+        priceByPieceFcfa: '3000',
+        priceByKgFcfa: '3000',
+        referenceWeightGramsPerPiece: '0',
       });
     }
   };
@@ -115,7 +125,7 @@ export function OwnerCatalogView() {
     <div className="space-y-6">
       <PageHeader
         title="Catalogue partagé"
-        description="Référentiel unique administré par le propriétaire. Règle absolue : seuls les poissons d’origine entiers existent (unités PIECE ou KG, jamais de stock découpé ni de carton vendu comme produit)."
+        description="Règle absolue : seuls les poissons d’origine entiers existent (unités PIECE ou KG, jamais de stock découpé ni de carton vendu comme produit). Chaque poisson possède deux tarifs — pièce et kilogramme — configurés produit par produit ; l’unité de stock reste la référence physique des lots."
         actions={
           <>
             <button onClick={() => setCatOpen(true)} className="erp-btn-secondary">
@@ -173,7 +183,7 @@ export function OwnerCatalogView() {
       <MotionGrid className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5">
         {state.products.map((prod) => {
           const cat = state.categories.find((c) => c.id === prod.categoryId);
-          const price = getActivePrice(prod.id);
+          const prices = getActivePrices(prod.id);
           const pkg = getActivePackaging(prod.id);
           return (
             <MotionCard key={prod.id} className="overflow-hidden flex flex-col group">
@@ -195,9 +205,15 @@ export function OwnerCatalogView() {
 
                 <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] space-y-1.5 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Tarif actif</span>
+                    <span className="text-slate-500">Prix à la pièce</span>
                     <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
-                      {formatPricePerUnit(price, prod.stockUnit)}
+                      {prices.PIECE > 0 ? formatFcfa(prices.PIECE) : '—'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Prix au kilogramme</span>
+                    <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
+                      {prices.KG > 0 ? formatFcfa(prices.KG) : '—'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
@@ -205,6 +221,16 @@ export function OwnerCatalogView() {
                     <span className="font-semibold text-sky-700 dark:text-sky-300">
                       {prod.stockUnit === 'KG' ? 'Kilogramme (grammes)' : 'Pièce entière'}
                     </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Poids de référence</span>
+                    {prod.referenceWeightGramsPerPiece > 0 ? (
+                      <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-300">
+                        {prod.referenceWeightGramsPerPiece} g/pièce
+                      </span>
+                    ) : (
+                      <StatusText tone="danger">Non configuré</StatusText>
+                    )}
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500">Carton (logistique)</span>
@@ -354,19 +380,30 @@ export function OwnerCatalogView() {
                 ))}
               </select>
             </Field>
-            <Field label="Unité de stock & vente">
+            <Field label="Unité de stock physique">
               <select value={prodForm.stockUnit} onChange={(e) => setProdForm({ ...prodForm, stockUnit: e.target.value as StockUnit })} className="erp-input">
-                <option value="PIECE">PIECE (à la pièce entière)</option>
-                <option value="KG">KG (au poids réel en grammes)</option>
+                <option value="PIECE">PIECE (stock compté en pièces)</option>
+                <option value="KG">KG (stock pesé en grammes)</option>
               </select>
+            </Field>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Prix initial à la pièce (FCFA)">
+              <input type="number" min="100" step="50" required value={prodForm.priceByPieceFcfa} onChange={(e) => setProdForm({ ...prodForm, priceByPieceFcfa: e.target.value })} className="erp-input font-mono-num" />
+            </Field>
+            <Field label="Prix initial au kilogramme (FCFA)">
+              <input type="number" min="100" step="50" required value={prodForm.priceByKgFcfa} onChange={(e) => setProdForm({ ...prodForm, priceByKgFcfa: e.target.value })} className="erp-input font-mono-num" />
             </Field>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Pièces théoriques / carton">
               <input type="number" min="1" required value={prodForm.piecesPerCarton} onChange={(e) => setProdForm({ ...prodForm, piecesPerCarton: e.target.value })} className="erp-input font-mono-num" />
             </Field>
-            <Field label={`Tarif initial (FCFA / ${prodForm.stockUnit === 'KG' ? 'kg' : 'pièce'})`}>
-              <input type="number" min="100" step="50" required value={prodForm.priceAmountFcfa} onChange={(e) => setProdForm({ ...prodForm, priceAmountFcfa: e.target.value })} className="erp-input font-mono-num" />
+            <Field
+              label="Poids de référence moyen (g/pièce)"
+              hint="Mesure physique : permet de vendre dans l'autre unité. 0 = vente cross-unit bloquée."
+            >
+              <input type="number" min="0" step="10" required value={prodForm.referenceWeightGramsPerPiece} onChange={(e) => setProdForm({ ...prodForm, referenceWeightGramsPerPiece: e.target.value })} className="erp-input font-mono-num" />
             </Field>
           </div>
           <Field label="Description">
@@ -490,119 +527,189 @@ export function OwnerCatalogView() {
 }
 
 export function OwnerPricesView() {
-  const { state, getActivePrice, getUserName, updatePrice } = useErp();
+  const { state, getActivePrices, getUserName, updatePrice, notifyToast } = useErp();
   const [editProdId, setEditProdId] = useState<string | null>(null);
-  const [newPrice, setNewPrice] = useState('');
+  const [newPiecePrice, setNewPiecePrice] = useState('');
+  const [newKgPrice, setNewKgPrice] = useState('');
+  const [newRefWeight, setNewRefWeight] = useState('');
   const [reason, setReason] = useState('');
+
+  const editProduct = state.products.find((p) => p.id === editProdId) ?? null;
+  const editCurrent = editProdId ? getActivePrices(editProdId) : { PIECE: 0, KG: 0 };
+
+  const openEdit = (productId: string) => {
+    const prices = getActivePrices(productId);
+    const product = state.products.find((p) => p.id === productId);
+    setEditProdId(productId);
+    setNewPiecePrice(prices.PIECE > 0 ? String(prices.PIECE) : '');
+    setNewKgPrice(prices.KG > 0 ? String(prices.KG) : '');
+    setNewRefWeight(String(product?.referenceWeightGramsPerPiece ?? 0));
+    setReason('');
+  };
 
   const handleSavePrice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editProdId) return;
-    if (await updatePrice({ productId: editProdId, priceAmountFcfa: Number(newPrice), reason })) {
+    const piece = Number(newPiecePrice);
+    const kg = Number(newKgPrice);
+    const refWeight = Number(newRefWeight);
+    const pieceChanged = Number.isFinite(piece) && piece !== editCurrent.PIECE;
+    const kgChanged = Number.isFinite(kg) && kg !== editCurrent.KG;
+    const refChanged = Number.isFinite(refWeight) && refWeight !== (editProduct?.referenceWeightGramsPerPiece ?? 0);
+    if (!pieceChanged && !kgChanged && !refChanged) {
+      notifyToast('error', 'Modifiez au moins un tarif (ou le poids de référence) avant d’enregistrer.');
+      return;
+    }
+    if (await updatePrice({
+      productId: editProdId,
+      reason,
+      ...(pieceChanged ? { priceByPieceFcfa: piece } : {}),
+      ...(kgChanged ? { priceByKgFcfa: kg } : {}),
+      ...(refChanged ? { referenceWeightGramsPerPiece: refWeight } : {}),
+    })) {
       setEditProdId(null);
       setReason('');
     }
   };
 
+  const sortedHistory = [...state.priceVersions].sort(
+    (a, b) => new Date(b.effectiveFrom).getTime() - new Date(a.effectiveFrom).getTime()
+  );
+
+  const completeness = (productId: string) => {
+    const prices = getActivePrices(productId);
+    return prices.PIECE > 0 && prices.KG > 0;
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Gestion centralisée des tarifs"
-        description="Le propriétaire est l’unique autorité tarifaire. Chaque modification crée une nouvelle version historisée ; les ventes passées conservent le prix appliqué à l’instant T."
+        title="Catalogue et tarification des poissons"
+        description="Le propriétaire est l’unique autorité tarifaire. Chaque poisson possède deux tarifs commercialisables — prix à la pièce et prix au kilogramme — administrables indépendamment. Chaque modification crée une nouvelle version datée et motivée ; les ventes passées conservent le prix appliqué à l’instant T."
       />
 
       {/* Mobile tariff cards */}
       <MotionGrid className="md:hidden grid grid-cols-1 gap-3.5">
-        {state.products.map((prod) => (
-          <MotionCard key={prod.id} className="p-4 space-y-3 text-xs">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <ProductThumb src={prod.imageUrl} alt={prod.name} className="w-11 h-11 rounded-xl shrink-0" />
-                <div className="min-w-0">
-                  <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{prod.name}</div>
-                  <div className="text-[11px] text-slate-500">{prod.sku} · {prod.stockUnit === 'KG' ? 'Au kg' : 'Pièce entière'}</div>
+        {state.products.map((prod) => {
+          const prices = getActivePrices(prod.id);
+          const complete = prices.PIECE > 0 && prices.KG > 0;
+          return (
+            <MotionCard key={prod.id} className="p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <ProductThumb src={prod.imageUrl} alt={prod.name} className="w-11 h-11 rounded-xl shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{prod.name}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {prod.sku} · Stock : {prod.stockUnit === 'KG' ? 'kilogrammes' : 'pièces'}
+                    </div>
+                  </div>
+                </div>
+                <StatusText tone={complete ? 'success' : 'warning'}>
+                  {complete ? 'Tarifs complets' : 'Tarif manquant'}
+                </StatusText>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2">
+                  <div className="text-[10px] font-semibold text-slate-500">Prix à la pièce</div>
+                  <div className="font-mono-num text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                    {prices.PIECE > 0 ? formatFcfa(prices.PIECE) : '—'}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2">
+                  <div className="text-[10px] font-semibold text-slate-500">Prix au kilogramme</div>
+                  <div className="font-mono-num text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                    {prices.KG > 0 ? formatFcfa(prices.KG) : '—'}
+                  </div>
                 </div>
               </div>
-              <div className="text-right shrink-0">
-                <div className="text-[10px] text-slate-500">Tarif actif</div>
-                <div className="font-mono-num text-base font-extrabold text-slate-900 dark:text-slate-100">
-                  {formatFcfa(getActivePrice(prod.id))}
-                </div>
+              <div className="text-[11px] text-slate-500">
+                Poids de référence :{' '}
+                <span className="font-mono-num font-bold text-slate-700 dark:text-slate-200">
+                  {prod.referenceWeightGramsPerPiece > 0
+                    ? `${prod.referenceWeightGramsPerPiece} g/pièce`
+                    : 'non configuré (vente cross-unit bloquée)'}
+                </span>
               </div>
-            </div>
-            <button
-              onClick={() => {
-                setEditProdId(prod.id);
-                setNewPrice(String(getActivePrice(prod.id)));
-                setReason('');
-              }}
-              className="erp-btn-secondary w-full"
-            >
-              Modifier le tarif
-            </button>
-          </MotionCard>
-        ))}
+              <button onClick={() => openEdit(prod.id)} className="erp-btn-secondary w-full">
+                Modifier les tarifs
+              </button>
+            </MotionCard>
+          );
+        })}
       </MotionGrid>
+
       {/* Desktop table */}
       <div className="hidden md:block erp-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900/40 text-slate-500 dark:text-slate-400">
-                <th className="py-3 px-4 font-semibold">Produit</th>
-                <th className="py-3 px-4 font-semibold">Unité</th>
-                <th className="py-3 px-4 font-semibold text-right">Tarif normal actif</th>
+                <th className="py-3 px-4 font-semibold">Poisson</th>
+                <th className="py-3 px-4 font-semibold text-right">Prix / pièce</th>
+                <th className="py-3 px-4 font-semibold text-right">Prix / kg</th>
+                <th className="py-3 px-4 font-semibold text-right">Poids réf.</th>
+                <th className="py-3 px-4 font-semibold">Statut tarifaire</th>
                 <th className="py-3 px-4 font-semibold text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {state.products.map((prod) => (
-                <tr key={prod.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                  <td className="py-3 px-4">
-                    <div className="flex items-center gap-3">
-                      <ProductThumb src={prod.imageUrl} alt={prod.name} className="w-9 h-9 rounded-lg" />
-                      <div>
-                        <div className="font-semibold text-slate-900 dark:text-slate-100">{prod.name}</div>
-                        <div className="text-[11px] text-slate-500">{prod.sku}</div>
+              {state.products.map((prod) => {
+                const prices = getActivePrices(prod.id);
+                const category = state.categories.find((c) => c.id === prod.categoryId);
+                return (
+                  <tr key={prod.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-3">
+                        <ProductThumb src={prod.imageUrl} alt={prod.name} className="w-9 h-9 rounded-lg" />
+                        <div>
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">{prod.name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {prod.sku} · {category?.name ?? '—'} · stock {prod.stockUnit === 'KG' ? 'kg' : 'pièces'}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
-                    {prod.stockUnit === 'KG' ? 'Kilogramme' : 'Pièce entière'}
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">
-                    {formatFcfa(getActivePrice(prod.id))}
-                  </td>
-                  <td className="py-3 px-4 text-right">
-                    <button
-                      onClick={() => {
-                        setEditProdId(prod.id);
-                        setNewPrice(String(getActivePrice(prod.id)));
-                        setReason('');
-                      }}
-                      className="text-sky-700 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
-                    >
-                      Modifier le tarif
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {prices.PIECE > 0 ? formatFcfa(prices.PIECE) : '—'}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {prices.KG > 0 ? formatFcfa(prices.KG) : '—'}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono-num text-slate-600 dark:text-slate-300">
+                      {prod.referenceWeightGramsPerPiece > 0 ? `${prod.referenceWeightGramsPerPiece} g` : '—'}
+                    </td>
+                    <td className="py-3 px-4">
+                      <StatusText tone={completeness(prod.id) ? 'success' : 'warning'}>
+                        {completeness(prod.id) ? 'Complet' : 'Incomplet'}
+                      </StatusText>
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        onClick={() => openEdit(prod.id)}
+                        className="text-sky-700 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+                      >
+                        Modifier les tarifs
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Price history */}
+      {/* Price history (par produit et par unité, newest first) */}
       <div className="erp-card overflow-hidden">
         <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-2">
           <History className="w-4 h-4 text-slate-500" />
           <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            Historique complet des versions de prix
+            Historique des modifications tarifaires
           </h2>
         </div>
-        {/* Mobile price history */}
         <div className="md:hidden divide-y divide-[var(--border-subtle)]">
-          {state.priceVersions.map((pv) => {
+          {sortedHistory.map((pv) => {
             const prod = state.products.find((p) => p.id === pv.productId);
             return (
               <div key={pv.id} className="p-4 space-y-1 text-xs">
@@ -625,7 +732,6 @@ export function OwnerPricesView() {
             );
           })}
         </div>
-        {/* Desktop table */}
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
@@ -633,13 +739,13 @@ export function OwnerPricesView() {
                 <th className="py-2.5 px-4 font-semibold">Produit</th>
                 <th className="py-2.5 px-4 font-semibold text-right">Prix</th>
                 <th className="py-2.5 px-4 font-semibold">Motif</th>
-                <th className="py-2.5 px-4 font-semibold">Début</th>
+                <th className="py-2.5 px-4 font-semibold">Date d'effet</th>
                 <th className="py-2.5 px-4 font-semibold">Statut</th>
                 <th className="py-2.5 px-4 font-semibold">Auteur</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {state.priceVersions.map((pv) => {
+              {sortedHistory.map((pv) => {
                 const prod = state.products.find((p) => p.id === pv.productId);
                 return (
                   <tr key={pv.id}>
@@ -666,19 +772,30 @@ export function OwnerPricesView() {
       <Modal
         open={Boolean(editProdId)}
         onClose={() => setEditProdId(null)}
-        title="Nouvelle version tarifaire"
-        description="Les vendeurs voient immédiatement le nouveau prix sans pouvoir le modifier."
+        title={editProduct ? `Tarification — ${editProduct.name}` : 'Nouvelle version tarifaire'}
+        description="Modifiez le prix à la pièce, le prix au kilogramme, ou les deux. Un prix laissé inchangé n'est pas versionné. Les vendeurs consultent les deux tarifs sans jamais pouvoir les modifier."
       >
         <form onSubmit={handleSavePrice} className="space-y-4">
-          <Field label="Nouveau prix unitaire (FCFA)">
-            <input type="number" min="100" step="50" required value={newPrice} onChange={(e) => setNewPrice(e.target.value)} className="erp-input font-mono-num" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label={`Nouveau prix à l'unité (actuel : ${editCurrent.PIECE > 0 ? formatFcfa(editCurrent.PIECE) : '—'})`}>
+              <input type="number" min="100" step="50" required value={newPiecePrice} onChange={(e) => setNewPiecePrice(e.target.value)} className="erp-input font-mono-num" />
+            </Field>
+            <Field label={`Nouveau prix au kilogramme (actuel : ${editCurrent.KG > 0 ? formatFcfa(editCurrent.KG) : '—'})`}>
+              <input type="number" min="100" step="50" required value={newKgPrice} onChange={(e) => setNewKgPrice(e.target.value)} className="erp-input font-mono-num" />
+            </Field>
+          </div>
+          <Field
+            label="Poids de référence moyen (g/pièce)"
+            hint="Mesure physique du produit : indispensable pour vendre dans l'autre unité (conversion stock). 0 = cross-unit bloqué."
+          >
+            <input type="number" min="0" step="10" value={newRefWeight} onChange={(e) => setNewRefWeight(e.target.value)} className="erp-input font-mono-num" />
           </Field>
           <Field label="Motif du changement">
             <input required value={reason} onChange={(e) => setReason(e.target.value)} className="erp-input" placeholder="Ex : Hausse du cours au port autonome" />
           </Field>
           <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
             <button type="button" onClick={() => setEditProdId(null)} className="erp-btn-secondary">Annuler</button>
-            <button type="submit" className="erp-btn-primary">Appliquer le tarif</button>
+            <button type="submit" className="erp-btn-primary">Appliquer les tarifs</button>
           </div>
         </form>
       </Modal>

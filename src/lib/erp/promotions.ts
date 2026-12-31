@@ -11,7 +11,9 @@ export function findApplicablePromotion(
   state: ErpDatabaseState,
   siteId: string,
   productId: string,
-  normalUnitPriceFcfa: number
+  normalUnitPriceFcfa: number,
+  /** Unité de la ligne de vente : seul un quota de cette unité finance la remise. */
+  unit?: 'PIECE' | 'KG'
 ): {
   promotion: Promotion;
   allocationIndex: number;
@@ -34,9 +36,13 @@ export function findApplicablePromotion(
       (promotion.targetScope === 'CATEGORY' && promotion.targetCategoryId === product.categoryId);
     if (!matchesProduct) continue;
 
+    const saleUnit = unit ?? product.stockUnit;
     const allocationIndex = promotion.allocations.findIndex(
       (allocation) =>
-        allocation.productId === productId && allocation.siteId === siteId && allocation.remainingQuota > 0
+        allocation.productId === productId &&
+        allocation.siteId === siteId &&
+        allocation.unit === saleUnit &&
+        allocation.remainingQuota > 0
     );
     if (allocationIndex === -1) continue;
 

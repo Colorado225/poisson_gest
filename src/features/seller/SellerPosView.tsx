@@ -12,6 +12,7 @@ import {
   Smartphone,
   Scale,
   Tag,
+  Fish,
   Trash2,
   Wallet,
 } from 'lucide-react';
@@ -26,8 +27,9 @@ import {
   uid,
 } from '../../lib/erp/format';
 import { findApplicablePromotion } from '../../lib/erp/promotions';
+import { maxSaleQtyFromStock } from '../../lib/money';
 import { Modal, ProductThumb } from '../../components/ui/Primitives';
-import type { PaymentMethod, Product, Sale } from '../../lib/erp/types';
+import type { PaymentMethod, Product, Sale, StockUnit } from '../../lib/erp/types';
 import {
   ShopCard,
   ShopCardHeader,
@@ -40,7 +42,7 @@ import {
   ShopSearch,
 } from './boutique-ui';
 
-type CartItem = { productId: string; qty: number }; // pièces ou grammes entiers
+type CartItem = { productId: string; qty: number; unit: StockUnit }; // pièces entières ou grammes entiers selon l'unité choisie
 type Promo = NonNullable<ReturnType<typeof findApplicablePromotion>>;
 type CartPreviewRow = {
   item: CartItem;
@@ -272,9 +274,13 @@ function PosProductTile({
   prod,
   available,
   threshold,
+  prices,
+  modeUnit,
+  onModeUnitChange,
   normalPrice,
   promo,
   inCartQty,
+  inCartQtyOtherUnit,
   categoryName,
   weightInput,
   onWeightChange,
@@ -286,9 +292,13 @@ function PosProductTile({
   prod: Product;
   available: number;
   threshold: number;
+  prices: { PIECE: number; KG: number };
+  modeUnit: StockUnit;
+  onModeUnitChange: (unit: StockUnit) => void;
   normalPrice: number;
   promo: Promo | null;
   inCartQty: number;
+  inCartQtyOtherUnit: number;
   categoryName?: string;
   weightInput: string;
   onWeightChange: (value: string) => void;
@@ -304,6 +314,14 @@ function PosProductTile({
       ? { label: 'Stock bas', tone: 'gold' as const }
       : { label: 'Disponible', tone: 'lagoon' as const };
   const effectivePrice = promo ? promo.finalUnitPriceFcfa : normalPrice;
+  const otherUnit: StockUnit = modeUnit === 'KG' ? 'PIECE' : 'KG';
+  const crossUnitBlocked = modeUnit !== prod.stockUnit && prod.referenceWeightGramsPerPiece <= 0;
+  const maxMode = maxSaleQtyFromStock({
+    availableStockQty: available,
+    stockUnit: prod.stockUnit,
+    saleUnit: modeUnit,
+    referenceWeightGramsPerPiece: prod.referenceWeightGramsPerPiece,
+  });
   // Jauge de stock (cartes au kilo) : remplissage vs double du seuil d'alerte.
   const stockMeterPct = Math.max(
     0,
@@ -334,7 +352,7 @@ function PosProductTile({
             {promoBadgeLabel(promo)}
           </span>
         )}
-        {inCartQty > 0 && (
+        {(inCartQty > 0 || inCartQtyOtherUnit > 0) && (
           <motion.span
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
@@ -342,7 +360,9 @@ function PosProductTile({
             className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white shadow-lg"
           >
             <ShoppingCart className="h-3 w-3" />
-            {formatQty(inCartQty, prod.stockUnit)}
+            {[inCartQty > 0 ? formatQty(inCartQty, modeUnit) : '', inCartQtyOtherUnit > 0 ? formatQty(inCartQtyOtherUnit, otherUnit) : '']
+              .filter(Boolean)
+              .join(' · ')}
           </motion.span>
         )}
         <span className="absolute bottom-3 left-3 text-[11px] font-bold tracking-wide text-white/90">
@@ -363,7 +383,7 @@ function PosProductTile({
             </p>
           </div>
           <div className="shrink-0 text-right">
-            {prod.stockUnit === 'KG' ? (
+            {modeUnit === 'KG' ? (
               <div className="rounded-xl bg-teal-700/10 px-2.5 py-1.5">
                 {promo && (
                   <div className="font-mono-num text-[10px] leading-tight text-[var(--shop-muted)] line-through">
@@ -385,12 +405,12 @@ function PosProductTile({
                   {formatFcfa(normalPrice)}
                 </div>
                 <div className="font-mono-num text-sm font-extrabold whitespace-nowrap text-teal-700 dark:text-teal-300">
-                  {formatPricePerUnit(promo.finalUnitPriceFcfa, prod.stockUnit)}
+                  {formatFcfa(promo.finalUnitPriceFcfa)} / pièce
                 </div>
               </>
             ) : (
               <div className="font-mono-num text-sm font-extrabold whitespace-nowrap text-[var(--shop-ink)]">
-                {formatPricePerUnit(normalPrice, prod.stockUnit)}
+                {formatFcfa(normalPrice)} / pièce
               </div>
             )}
           </div>
@@ -423,17 +443,56 @@ function PosProductTile({
           <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-50 px-2.5 py-2 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
             <span className="truncate">{promo.promotion.name}</span>
             <span className="font-mono-num shrink-0 font-bold">
-              Reste {formatQty(promo.remainingQuota, prod.stockUnit)}
+              Reste {formatQty(promo.remainingQuota, modeUnit)}
             </span>
           </div>
         )}
+
+        {/* Choix du mode de vente par ligne : à la pièce ou au kilo. */}
+        <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[var(--shop-surface-2)] p-1" role="radiogroup" aria-label={`Mode de vente pour ${prod.name}`}>
+          {(['PIECE', 'KG'] as StockUnit[]).map((unit) => {
+            const selected = modeUnit === unit;
+            const unitPrice = prices[unit];
+            return (
+              <button
+                key={unit}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => onModeUnitChange(unit)}
+                className={`flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 transition-all ${
+                  selected
+                    ? 'bg-teal-700 text-white shadow'
+                    : 'text-[var(--shop-muted)] hover:text-[var(--shop-ink)]'
+                }`}
+              >
+                <span className="flex items-center gap-1 text-[11px] font-extrabold">
+                  {unit === 'KG' ? <Scale className="h-3.5 w-3.5" /> : <Fish className="h-3.5 w-3.5" />}
+                  {unit === 'KG' ? 'Au kilo' : 'À la pièce'}
+                </span>
+                <span className={`font-mono-num text-[10px] ${selected ? 'text-teal-100' : ''}`}>
+                  {unitPrice > 0 ? `${formatFcfa(unitPrice)} / ${unit === 'KG' ? 'kg' : 'pièce'}` : 'Non tarifé'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
         <div className="mt-auto pt-1">
           {outOfStock ? (
             <button disabled className="shop-btn-ghost w-full opacity-70">
               Rupture de stock
             </button>
-          ) : prod.stockUnit === 'PIECE' ? (
+          ) : prices[modeUnit] <= 0 ? (
+            <button disabled className="shop-btn-ghost w-full opacity-70">
+              Tarif {modeUnit === 'KG' ? 'au kilo' : 'à la pièce'} non configuré
+            </button>
+          ) : crossUnitBlocked ? (
+            <p className="flex items-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-50 px-3 py-2.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300" role="alert">
+              <Scale className="h-4 w-4 shrink-0" />
+              Poids de référence non configuré : pesée impossible sur ce stock en pièces.
+            </p>
+          ) : modeUnit === 'PIECE' ? (
             inCartQty > 0 ? (
               <div className="flex items-center gap-2">
                 <button
@@ -449,15 +508,16 @@ function PosProductTile({
                 </div>
                 <button
                   type="button"
+                  disabled={inCartQty + 1 > maxMode}
                   onClick={onAddPiece}
                   aria-label={`Ajouter 1 pièce de ${prod.name}`}
-                  className="shop-btn-primary min-h-[46px] w-11 shrink-0 px-0"
+                  className="shop-btn-primary min-h-[46px] w-11 shrink-0 px-0 disabled:opacity-40"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
               </div>
             ) : (
-              <button type="button" disabled={available <= 0} onClick={onAddPiece} className="shop-btn-primary w-full">
+              <button type="button" disabled={available <= 0 || maxMode <= 0} onClick={onAddPiece} className="shop-btn-primary w-full disabled:opacity-40">
                 <Plus className="h-4 w-4" />
                 Ajouter 1 pièce
               </button>
@@ -465,7 +525,7 @@ function PosProductTile({
           ) : (
             <KgWeighPanel
               prod={prod}
-              available={available}
+              available={maxMode}
               inCartQty={inCartQty}
               normalPrice={normalPrice}
               promo={promo}
@@ -502,7 +562,7 @@ function CartPanel({
   paymentMethod: PaymentMethod;
   onPaymentChange: (method: PaymentMethod) => void;
   onClear: () => void;
-  onRemove: (productId: string) => void;
+  onRemove: (productId: string, unit: StockUnit) => void;
   onDecrementPiece: (productId: string) => void;
   onCheckout: () => void;
   canCheckout: boolean;
@@ -555,9 +615,9 @@ function CartPanel({
         ) : (
           <ul className="max-h-[340px] divide-y divide-[var(--shop-line)] overflow-y-auto">
             <AnimatePresence initial={false}>
-              {rows.map(({ item, prod, netTotal, discountTotal }) => (
+              {rows.map(({ item, prod, netTotal, discountTotal, normalPrice }) => (
                 <motion.li
-                  key={item.productId}
+                  key={`${item.productId}:${item.unit ?? prod.stockUnit}`}
                   layout
                   initial={{ opacity: 0, x: -12 }}
                   animate={{ opacity: 1, x: 0 }}
@@ -569,7 +629,8 @@ function CartPanel({
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-bold text-[var(--shop-ink)]">{prod.name}</div>
                     <div className="font-mono-num mt-0.5 text-[var(--shop-muted)]">
-                      {formatQty(item.qty, prod.stockUnit)}
+                      {formatQty(item.qty, item.unit ?? prod.stockUnit)} × {formatFcfa(normalPrice)}
+                      {(item.unit ?? prod.stockUnit) === 'KG' ? ' / kg' : ' / pièce'}
                     </div>
                     {discountTotal > 0 && (
                       <div className="font-mono-num font-semibold text-teal-700 dark:text-teal-300">
@@ -580,7 +641,7 @@ function CartPanel({
                   <span className="font-mono-num shrink-0 font-extrabold text-[var(--shop-ink)]">
                     {formatFcfa(netTotal)}
                   </span>
-                  {prod.stockUnit === 'PIECE' && (
+                  {(item.unit ?? prod.stockUnit) === 'PIECE' && (
                     <motion.button
                       whileTap={{ scale: 0.85 }}
                       type="button"
@@ -594,7 +655,7 @@ function CartPanel({
                   <motion.button
                     whileTap={{ scale: 0.85 }}
                     type="button"
-                    onClick={() => onRemove(item.productId)}
+                    onClick={() => onRemove(item.productId, item.unit ?? prod.stockUnit)}
                     className="flex min-h-[34px] min-w-[34px] cursor-pointer items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                     aria-label="Supprimer ligne"
                   >
@@ -807,13 +868,14 @@ function RecentSalesList({
 /* ─── Vue principale : point de vente ─────────────────────────────────────── */
 
 export function SellerPosView() {
-  const { state, currentUser, getSiteName, getActivePrice, createSale, notifyToast } = useErp();
+  const { state, currentUser, getSiteName, getActivePrices, createSale, notifyToast } = useErp();
   const siteId = currentUser?.assignedSiteId ?? '';
   const cartRef = useRef<HTMLDivElement>(null);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
   const [weightInputs, setWeightInputs] = useState<Record<string, string>>({});
+  const [saleModes, setSaleModes] = useState<Record<string, StockUnit>>({});
   const [receiptSale, setReceiptSale] = useState<Sale | null>(null);
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState<string>('ALL');
@@ -833,24 +895,45 @@ export function SellerPosView() {
   const availableFor = (productId: string) =>
     state.balances.find((b) => b.siteId === siteId && b.productId === productId)?.availableQty ?? 0;
 
+  const productById = (productId: string) => state.products.find((p) => p.id === productId);
+
+  /** Quantité déjà au ticket selon l'unité de ligne demandée. */
+  const cartQtyFor = (productId: string, unit: StockUnit) =>
+    cart
+      .filter((c) => c.productId === productId && (c.unit ?? 'PIECE') === unit)
+      .reduce((s, c) => s + c.qty, 0);
+
+  /** Stock physique converti dans l'unité de ligne demandée. */
+  const maxForUnit = (prod: Product, unit: StockUnit) =>
+    maxSaleQtyFromStock({
+      availableStockQty: availableFor(prod.id),
+      stockUnit: prod.stockUnit,
+      saleUnit: unit,
+      referenceWeightGramsPerPiece: prod.referenceWeightGramsPerPiece,
+    });
+
   const addPiece = (productId: string) => {
-    const bal = availableFor(productId);
-    const current = cart.find((c) => c.productId === productId)?.qty ?? 0;
-    if (current + 1 > bal) {
+    const prod = productById(productId);
+    if (!prod) return;
+    if (prod.stockUnit === 'KG' && prod.referenceWeightGramsPerPiece <= 0) {
+      notifyToast('error', 'Poids de référence non configuré : vente à la pièce impossible sur un stock pesé.');
+      return;
+    }
+    if (cartQtyFor(productId, 'PIECE') + 1 > maxForUnit(prod, 'PIECE')) {
       notifyToast('error', 'Stock boutique insuffisant pour ajouter une pièce.');
       return;
     }
     setCart((prev) => {
-      const exists = prev.find((i) => i.productId === productId);
-      if (exists) return prev.map((i) => (i.productId === productId ? { ...i, qty: i.qty + 1 } : i));
-      return [...prev, { productId, qty: 1 }];
+      const exists = prev.find((i) => i.productId === productId && (i.unit ?? 'PIECE') === 'PIECE');
+      if (exists) return prev.map((i) => (i.productId === productId && (i.unit ?? 'PIECE') === 'PIECE' ? { ...i, qty: i.qty + 1 } : i));
+      return [...prev, { productId, qty: 1, unit: 'PIECE' as StockUnit }];
     });
   };
 
   const decrementPiece = (productId: string) => {
     setCart((prev) =>
       prev.flatMap((i) => {
-        if (i.productId !== productId) return [i];
+        if (!(i.productId === productId && (i.unit ?? 'PIECE') === 'PIECE')) return [i];
         return i.qty <= 1 ? [] : [{ ...i, qty: i.qty - 1 }];
       })
     );
@@ -864,16 +947,20 @@ export function SellerPosView() {
       return;
     }
     const grams = Math.round(kg * 1000);
-    const bal = availableFor(productId);
-    const current = cart.find((c) => c.productId === productId)?.qty ?? 0;
-    if (current + grams > bal) {
+    const prod = productById(productId);
+    if (!prod) return;
+    if (prod.stockUnit === 'PIECE' && prod.referenceWeightGramsPerPiece <= 0) {
+      notifyToast('error', 'Poids de référence non configuré : vente au kilo impossible sur un stock compté en pièces.');
+      return;
+    }
+    if (cartQtyFor(productId, 'KG') + grams > maxForUnit(prod, 'KG')) {
       notifyToast('error', 'Stock boutique insuffisant pour ce poids.');
       return;
     }
     setCart((prev) => {
-      const exists = prev.find((i) => i.productId === productId);
-      if (exists) return prev.map((i) => (i.productId === productId ? { ...i, qty: i.qty + grams } : i));
-      return [...prev, { productId, qty: grams }];
+      const exists = prev.find((i) => i.productId === productId && (i.unit ?? 'PIECE') === 'KG');
+      if (exists) return prev.map((i) => (i.productId === productId && (i.unit ?? 'PIECE') === 'KG' ? { ...i, qty: i.qty + grams } : i));
+      return [...prev, { productId, qty: grams, unit: 'KG' as StockUnit }];
     });
   };
 
@@ -882,19 +969,20 @@ export function SellerPosView() {
       cart.flatMap((item) => {
         const prod = state.products.find((p) => p.id === item.productId);
         if (!prod) return [];
-        const normalPrice = getActivePrice(prod.id);
-        const promo = findApplicablePromotion(state, siteId, prod.id, normalPrice);
-        const unitMult = prod.stockUnit === 'KG' ? item.qty / 1000 : item.qty;
+        const saleUnit = item.unit ?? prod.stockUnit;
+        const normalPrice = getActivePrices(prod.id)[saleUnit];
+        const promo = findApplicablePromotion(state, siteId, prod.id, normalPrice, saleUnit);
+        const unitMult = saleUnit === 'KG' ? item.qty / 1000 : item.qty;
         const normalTotal = Math.round(unitMult * normalPrice);
         let discountTotal = 0;
         if (promo) {
           const eligible = Math.min(item.qty, promo.remainingQuota);
-          const promoMult = prod.stockUnit === 'KG' ? eligible / 1000 : eligible;
+          const promoMult = saleUnit === 'KG' ? eligible / 1000 : eligible;
           discountTotal = Math.round(promoMult * promo.discountPerUnitFcfa);
         }
         return [{ item, prod, normalPrice, promo, normalTotal, discountTotal, netTotal: normalTotal - discountTotal }];
       }),
-    [cart, state, siteId, getActivePrice]
+    [cart, state, siteId, getActivePrices]
   );
 
   const totals = useMemo(
@@ -925,11 +1013,13 @@ export function SellerPosView() {
     return state.products.filter((p) => {
       if (!p.isActive) return false;
       if (categoryId !== 'ALL' && p.categoryId !== categoryId) return false;
-      if (promoOnly && !findApplicablePromotion(state, siteId, p.id, getActivePrice(p.id))) return false;
+      const prices = getActivePrices(p.id);
+      if (!prices.PIECE && !prices.KG) return false;
+      if (promoOnly && !findApplicablePromotion(state, siteId, p.id, prices.PIECE, 'PIECE') && !findApplicablePromotion(state, siteId, p.id, prices.KG, 'KG')) return false;
       if (q && !`${p.name} ${p.sku} ${p.description}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [state.products, state, siteId, categoryId, promoOnly, query, getActivePrice]);
+  }, [state.products, state, siteId, categoryId, promoOnly, query, getActivePrices]);
 
   const categoryName = (id: string) => state.categories.find((c) => c.id === id)?.name;
 
@@ -1035,16 +1125,22 @@ export function SellerPosView() {
             <motion.div layout className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <AnimatePresence mode="popLayout">
                 {visibleProducts.map((prod) => {
-                  const normalPrice = getActivePrice(prod.id);
+                  const prices = getActivePrices(prod.id);
+                  const modeUnit = saleModes[prod.id] ?? prod.stockUnit;
+                  const normalPrice = prices[modeUnit];
                   return (
                     <PosProductTile
                       key={prod.id}
                       prod={prod}
                       available={availableFor(prod.id)}
                       threshold={state.thresholds.find((t) => t.siteId === siteId && t.productId === prod.id)?.minQty ?? 0}
+                      prices={prices}
+                      modeUnit={modeUnit}
+                      onModeUnitChange={(u) => setSaleModes((prev) => ({ ...prev, [prod.id]: u }))}
                       normalPrice={normalPrice}
-                      promo={findApplicablePromotion(state, siteId, prod.id, normalPrice)}
-                      inCartQty={cart.find((c) => c.productId === prod.id)?.qty ?? 0}
+                      promo={normalPrice > 0 ? findApplicablePromotion(state, siteId, prod.id, normalPrice, modeUnit) : null}
+                      inCartQty={cartQtyFor(prod.id, modeUnit)}
+                      inCartQtyOtherUnit={cartQtyFor(prod.id, modeUnit === 'KG' ? 'PIECE' : 'KG')}
                       categoryName={categoryName(prod.categoryId)}
                       weightInput={weightInputs[prod.id] ?? '1'}
                       onWeightChange={(value) => setWeightInputs((prev) => ({ ...prev, [prod.id]: value }))}
@@ -1070,8 +1166,10 @@ export function SellerPosView() {
             paymentMethod={paymentMethod}
             onPaymentChange={setPaymentMethod}
             onClear={() => setCart([])}
-            onRemove={(productId) => setCart((prev) => prev.filter((x) => x.productId !== productId))}
-            onDecrementPiece={decrementPiece}
+            onRemove={(productId, unit) =>
+              setCart((prev) => prev.filter((x) => !(x.productId === productId && (x.unit ?? 'PIECE') === unit)))
+            }
+            onDecrementPiece={(productId) => decrementPiece(productId)}
             onCheckout={() => void handleCheckout()}
             canCheckout={Boolean(openSession)}
             cashClosed={!openSession}

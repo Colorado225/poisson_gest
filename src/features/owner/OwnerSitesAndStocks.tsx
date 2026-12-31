@@ -7,7 +7,7 @@ import { downloadCsv } from '../../lib/erp/csv';
 import { Modal, MotionCard, MotionGrid, PageHeader, ProductThumb, StatusText, Field } from '../../components/ui/Primitives';
 
 export function OwnerSitesView() {
-  const { state, getActivePrice } = useErp();
+  const { state, getActivePrices } = useErp();
 
   return (
     <div className="space-y-6">
@@ -83,7 +83,7 @@ export function OwnerSitesView() {
               </div>
 
               <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] text-xs text-slate-500 dark:text-slate-400">
-                Équipe : {sellers.map((u) => u.name).join(', ') || 'Direction'} · Réf. tarif commun ({state.products[0]?.name ?? 'Catalogue'} : {formatFcfa(getActivePrice(state.products[0]?.id ?? ''))})
+                Équipe : {sellers.map((u) => u.name).join(', ') || 'Direction'} · Tarifs ({state.products[0]?.name ?? 'Catalogue'} : pièce {formatFcfa(getActivePrices(state.products[0]?.id ?? '').PIECE)} · kg {formatFcfa(getActivePrices(state.products[0]?.id ?? '').KG)})
               </div>
             </MotionCard>
           );
