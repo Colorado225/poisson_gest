@@ -11,6 +11,7 @@ import {
   organizations,
   portReceiptLines,
   portReceipts,
+  supplierDocuments,
   supplierReceiptLines,
   supplierReceipts,
   productCategories,
@@ -236,6 +237,17 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
   const supplierReceiptLineRows = supplierReceiptIds.length
     ? await db.select().from(supplierReceiptLines).where(inArray(supplierReceiptLines.receiptId, supplierReceiptIds))
     : [];
+
+  // Documents numérisés des réceptions : mêmes règles que les réceptions
+  // (propriétaire + central uniquement), métadonnées sans clé de stockage.
+  const supplierDocumentRows = isSeller
+    ? []
+    : await db
+        .select()
+        .from(supplierDocuments)
+        .where(eq(supplierDocuments.organizationId, actor.organizationId))
+        .orderBy(desc(supplierDocuments.createdAt))
+        .limit(500);
 
   // ─── Points journaliers et anomalies ───────────────────────────────────────
   const countRows = isSeller
@@ -875,6 +887,22 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
           expiryDate: line.expiryDate ? line.expiryDate.toISOString() : null,
           lotId: line.lotId,
         })),
+    })),
+    supplierDocuments: supplierDocumentRows.map((doc) => ({
+      id: doc.id,
+      supplierId: doc.supplierId,
+      supplierReceiptId: doc.supplierReceiptId,
+      documentType: doc.documentType,
+      fileName: doc.fileName,
+      mimeType: doc.mimeType,
+      sizeBytes: doc.sizeBytes,
+      sha256: doc.sha256,
+      version: doc.version,
+      notes: doc.notes,
+      uploadedByName: doc.uploadedByName,
+      voidedAt: doc.voidedAt ? doc.voidedAt.toISOString() : null,
+      voidReason: doc.voidReason,
+      createdAt: doc.createdAt.toISOString(),
     })),
     portReceipts: mappedReceipts,
     lots: mappedLots,

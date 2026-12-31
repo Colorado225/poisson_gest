@@ -19,6 +19,7 @@ import {
   formatTransferStatus,
 } from '../../lib/erp/format';
 import { EmptyState, Field, KpiCard, Modal, MotionCard, MotionGrid, PageHeader, ProductThumb, StatusText } from '../../components/ui/Primitives';
+import { ReceiptDocuments } from '../../components/SupplierDocumentControls';
 import type { NavKey } from '../../components/layout/AppShell';
 import type { StockTransfer } from '../../lib/erp/types';
 
@@ -244,6 +245,12 @@ export function CentralReceiptsView() {
                   </div>
                 ))}
               </div>
+              <div className="flex flex-wrap gap-2">
+                <a href={`/api/supplier-receipts/${receipt.id}/pdf`} target="_blank" rel="noopener" className="erp-btn-secondary">
+                  Bon de réception (PDF)
+                </a>
+              </div>
+              <ReceiptDocuments receiptId={receipt.id} documents={state.supplierDocuments} canUpload canVoid={false} />
             </div>
           ))
         )}

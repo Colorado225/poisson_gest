@@ -97,6 +97,18 @@ export const supplierReceiptStatusEnum = pgEnum('supplier_receipt_status', [
   'REJECTED',
 ]);
 
+/**
+ * Types de documents fournisseurs numérisés (Phase 5). Le rattachement
+ * facture/paiement est réservé à la Phase 6 : les types existent déjà pour
+ * que l'historique soit homogène.
+ */
+export const supplierDocumentTypeEnum = pgEnum('supplier_document_type', [
+  'DELIVERY_NOTE',
+  'INVOICE',
+  'PAYMENT_PROOF',
+  'OTHER',
+]);
+
 export const discountTypeEnum = pgEnum('discount_type', ['PERCENTAGE', 'FIXED_AMOUNT']);
 
 export const promotionStatusEnum = pgEnum('promotion_status', [
