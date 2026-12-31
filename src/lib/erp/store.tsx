@@ -11,6 +11,7 @@ import type {
   PaymentMethod,
   Role,
   Sale,
+  SiteType,
   StockUnit,
   User,
 } from './types';
@@ -193,7 +194,11 @@ type ErpContextValue = {
   markAllNotificationsRead: () => Promise<void>;
   markMessageRead: (messageId: string) => Promise<void>;
   toggleUserActive: (userId: string) => Promise<boolean>;
-  createUser: (input: { name: string; email: string; role: Role; assignedSiteId: string | null }) => Promise<boolean>;
+  createUser: (
+    input: { name: string; email: string; role: Role; assignedSiteId: string | null },
+    options?: { announcePassword?: boolean }
+  ) => Promise<{ ok: boolean; temporaryPassword?: string }>;
+  createSite: (input: { name: string; code: string; type: SiteType; location: string }) => Promise<boolean>;
   updateOrganizationSettings: (input: {
     legalName: string;
     taxId: string;
@@ -475,18 +480,21 @@ export function ErpProvider({
       mutate('TOGGLE_USER_ACTIVE', { userId }, 'Statut utilisateur mis à jour.'),
     updateOrganizationSettings: (input) =>
       mutate('UPDATE_ORGANIZATION_SETTINGS', input, 'Mentions fiscales enregistrées.'),
-    createUser: async (input) => {
+    createUser: async (input, options) => {
       const response = await dispatch('CREATE_USER', input);
-      if (!response.ok) return false;
+      if (!response.ok) return { ok: false };
       const password = (response.data as { temporaryPassword?: string } | null)?.temporaryPassword;
-      notifyToast(
-        'info',
-        password
-          ? `Compte créé. Mot de passe temporaire à transmettre : ${password}`
-          : 'Compte créé.'
-      );
-      return true;
+      if (options?.announcePassword !== false) {
+        notifyToast(
+          'info',
+          password
+            ? `Compte créé. Mot de passe temporaire à transmettre : ${password}`
+            : 'Compte créé.'
+        );
+      }
+      return { ok: true, temporaryPassword: password };
     },
+    createSite: (input) => mutate('CREATE_SITE', input, 'Établissement créé.'),
   };
 
   return <ErpContext.Provider value={value}>{children}</ErpContext.Provider>;

@@ -42,6 +42,7 @@ vercel --prod        # ou: npm ci && npm run build && npm start
 
 ## 4. Après déploiement
 
+0. Première connexion propriétaire → écran **Établissements** : créer les établissements manquants (un seul entrepôt central, code fonctionnel unique par organisation), puis le compte du responsable de chacun via « Créer le responsable » (responsable central pour l'entrepôt, vendeur rattaché pour une boutique). Le mot de passe temporaire, affiché une seule fois, est à transmettre en sécurité ; la personne le change à sa première connexion.
 1. `GET /connexion` → 200, aucun compte de démonstration affiché.
 2. Connexion propriétaire → tableau de bord, indicateurs non nuls.
 3. Connexion entrepôt → arrivages, point journalier.
