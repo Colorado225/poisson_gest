@@ -84,6 +84,26 @@ type ErpContextValue = {
     unit?: StockUnit;
   }) => Promise<boolean>;
   updatePackaging: (input: { productId: string; piecesPerCarton: number }) => Promise<boolean>;
+  createPackagingVariant: (input: {
+    productId: string;
+    sku: string;
+    label: string;
+    netWeightGrams: number;
+    piecesCount?: number | null;
+    description?: string;
+  }) => Promise<boolean>;
+  updatePackagingVariant: (input: {
+    variantId: string;
+    label?: string;
+    description?: string;
+    piecesCount?: number | null;
+  }) => Promise<boolean>;
+  togglePackagingVariant: (variantId: string) => Promise<boolean>;
+  updateCartonPrice: (input: {
+    packagingVariantId: string;
+    priceAmount: number;
+    reason?: string;
+  }) => Promise<boolean>;
   updateThreshold: (input: { siteId: string; productId: string; minQty: number }) => Promise<boolean>;
   recordPortReceipt: (input: {
     supplierName: string;
@@ -432,6 +452,12 @@ export function ErpProvider({
       mutate('TOGGLE_PRODUCT_ACTIVE', { productId }, 'Statut du produit mis à jour.'),
     updatePrice: (input) => mutate('UPDATE_PRICE', input, 'Nouveau tarif appliqué et historisé.'),
     updatePackaging: (input) => mutate('UPDATE_PACKAGING', input, 'Conditionnement carton mis à jour.'),
+    createPackagingVariant: (input) => mutate('CREATE_PACKAGING_VARIANT', input, 'Format de carton créé.'),
+    updatePackagingVariant: (input) => mutate('UPDATE_PACKAGING_VARIANT', input, 'Format de carton ajusté.'),
+    togglePackagingVariant: (variantId) =>
+      mutate('TOGGLE_PACKAGING_VARIANT', { variantId }, 'Statut du format mis à jour.'),
+    updateCartonPrice: (input) =>
+      mutate('UPDATE_CARTON_PRICE', input, 'Nouveau tarif carton publié et historisé.'),
     updateThreshold: (input) => mutate('UPDATE_THRESHOLD', input, 'Seuil d’alerte enregistré.'),
     recordPortReceipt: (input) =>
       mutate('RECORD_PORT_RECEIPT', input, 'Arrivage enregistré et lot créé au central.'),

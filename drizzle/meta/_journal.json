@@ -29,6 +29,27 @@
       "when": 1798700721099,
       "tag": "0003_dual_pricing",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798716189866,
+      "tag": "0004_add_carton_unit",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798716196230,
+      "tag": "0005_carton_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798716324205,
+      "tag": "0006_price_updated_notification",
+      "breakpoints": true
     }
   ]
 }

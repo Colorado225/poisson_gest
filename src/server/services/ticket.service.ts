@@ -3,6 +3,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { organizations, saleLines, sales, sites, users } from '../db/schema';
 import type { Actor } from '../policies/permissions';
+import type { StockUnit } from '@/lib/erp/types';
 import { assertPermission } from '../policies/permissions';
 import { fail, ok, toUserMessage, type Result } from './result';
 
@@ -17,7 +18,7 @@ import { fail, ok, toUserMessage, type Result } from './result';
 export type TicketLine = {
   id: string;
   productName: string;
-  unit: 'PIECE' | 'KG';
+  unit: StockUnit;
   qty: number;
   normalUnitPriceFcfa: number;
   finalUnitPriceFcfa: number;

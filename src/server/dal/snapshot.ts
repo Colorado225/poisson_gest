@@ -12,6 +12,8 @@ import {
   portReceiptLines,
   portReceipts,
   productCategories,
+  productPackagingPriceVersions,
+  productPackagingVariants,
   productPackagingVersions,
   productPriceVersions,
   productStockThresholds,
@@ -137,6 +139,28 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         .from(productPriceVersions)
         .where(inArray(productPriceVersions.productId, productIds))
         .orderBy(asc(productPriceVersions.effectiveFrom))
+    : [];
+
+  // Formats de cartons (Phase 1) : le vendeur ne voit que les formats actifs
+  // (ceux qu'il pourra vendre) ; le propriétaire et le central voient tout.
+  const variantRows = await db
+    .select()
+    .from(productPackagingVariants)
+    .where(
+      and(
+        eq(productPackagingVariants.organizationId, actor.organizationId),
+        isSeller ? eq(productPackagingVariants.isActive, true) : sql`true`
+      )
+    )
+    .orderBy(asc(productPackagingVariants.productId), asc(productPackagingVariants.label));
+  const variantIds = variantRows.map((variant) => variant.id);
+
+  const cartonPriceRows = variantIds.length
+    ? await db
+        .select()
+        .from(productPackagingPriceVersions)
+        .where(inArray(productPackagingPriceVersions.packagingVariantId, variantIds))
+        .orderBy(asc(productPackagingPriceVersions.effectiveFrom))
     : [];
 
   const thresholdRows = await db
@@ -386,7 +410,8 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     unit: lot.unit,
     receivedQty: lot.receivedQty,
     availableQty: lot.availableQty,
-    unitCostFcfa: lot.unitCost,
+    // Le coût d'achat ne transite jamais dans le DTO d'un vendeur.
+    unitCostFcfa: isSeller ? 0 : lot.unitCost,
     status: lot.status,
   }));
 
@@ -507,7 +532,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         lotId: line.lotId,
         lotCode: line.lotCode,
         qty: line.dispatchedQty,
-        unitCostFcfa: line.unitCost,
+        unitCostFcfa: isSeller ? 0 : line.unitCost,
       })),
     dispatchedBy: transfer.dispatchedBy,
     dispatchedAt: transfer.dispatchedAt ? transfer.dispatchedAt.toISOString() : null,
@@ -596,7 +621,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
             lotId: allocation.lotId,
             lotCode: allocation.lotCode,
             qty: allocation.qty,
-            unitCostFcfa: allocation.unitCost,
+            unitCostFcfa: isSeller ? 0 : allocation.unitCost,
           })),
       })),
     };
@@ -687,6 +712,9 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       address: organization.address,
       vatRatePercent: organization.vatRatePercent,
       receiptFooter: organization.receiptFooter,
+      cartonSalesActivatedAt: organization.cartonSalesActivatedAt
+        ? organization.cartonSalesActivatedAt.toISOString()
+        : null,
     },
     sites: siteRows
       .filter((site) => !isSeller || site.id === sellerSiteId || site.type === 'CENTRAL_WAREHOUSE')
@@ -717,7 +745,8 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       sku: product.sku,
       name: product.name,
       description: product.description,
-      stockUnit: product.stockUnit,
+      // Unité canonique historique du produit (les cartons sont des variantes).
+      stockUnit: product.stockUnit === 'KG' ? 'KG' : 'PIECE',
       referenceWeightGramsPerPiece: product.referenceWeightGramsPerPiece,
       imageUrl: product.imageUrl ?? undefined,
       isActive: product.isActive,
@@ -738,6 +767,30 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       productId: version.productId,
       unit: version.unit,
       priceAmountFcfa: version.priceAmount,
+      reason: version.reason,
+      effectiveFrom: version.effectiveFrom.toISOString(),
+      effectiveTo: version.effectiveTo ? version.effectiveTo.toISOString() : null,
+      createdBy: version.createdBy ?? '',
+      createdAt: version.createdAt.toISOString(),
+    })),
+    packagingVariants: variantRows.map((variant) => ({
+      id: variant.id,
+      productId: variant.productId,
+      sku: variant.sku,
+      label: variant.label,
+      netWeightGrams: variant.netWeightGrams,
+      piecesCount: variant.piecesCount,
+      description: variant.description,
+      isActive: variant.isActive,
+      createdBy: variant.createdBy ?? '',
+      createdAt: variant.createdAt.toISOString(),
+      updatedAt: variant.updatedAt.toISOString(),
+    })),
+    cartonPriceVersions: cartonPriceRows.map((version) => ({
+      id: version.id,
+      packagingVariantId: version.packagingVariantId,
+      priceAmountFcfa: version.priceAmount,
+      currency: version.currency,
       reason: version.reason,
       effectiveFrom: version.effectiveFrom.toISOString(),
       effectiveTo: version.effectiveTo ? version.effectiveTo.toISOString() : null,

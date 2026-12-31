@@ -3,15 +3,17 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 /**
  * PostgreSQL enum types.
  *
- * Absolute rule (MAJ.md §4.1): the only stock units are `PIECE` and `KG`.
- * No `CUT` value exists anywhere in the database, so a cut-fish stock can never
- * be persisted: the constraint is enforced by PostgreSQL itself.
+ * Stock units: `PIECE` and `KG` (historique, ventes antérieures à la bascule
+ * carton) et `CARTON` (nouveau modèle commercial : cartons entiers uniquement,
+ * Phase 1 de la migration cartons/fournisseurs). No `CUT` value exists
+ * anywhere in the database, so a cut-fish stock can never be persisted: the
+ * constraint is enforced by PostgreSQL itself.
  */
 export const roleEnum = pgEnum('role', ['OWNER', 'CENTRAL_MANAGER', 'SELLER']);
 
 export const siteTypeEnum = pgEnum('site_type', ['CENTRAL_WAREHOUSE', 'SHOP']);
 
-export const stockUnitEnum = pgEnum('stock_unit', ['PIECE', 'KG']);
+export const stockUnitEnum = pgEnum('stock_unit', ['PIECE', 'KG', 'CARTON']);
 
 export const stockMovementTypeEnum = pgEnum('stock_movement_type', [
   'PORT_RECEIPT',
@@ -154,6 +156,7 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'CASH_CLOSED',
   'CASH_DISCREPANCY',
   'EXPENSE_DUE',
+  'PRICE_UPDATED',
 ]);
 
 export const conversationScopeEnum = pgEnum('conversation_scope', [

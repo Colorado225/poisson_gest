@@ -77,7 +77,8 @@ export async function bootstrap(): Promise<TestContext> {
   const pick = (sku: string) => {
     const product = productBySku.get(sku);
     if (!product) throw new Error(`Produit de démonstration introuvable : ${sku}`);
-    return { id: product.id, unit: product.unit };
+    // Les produits du seed sont créés en PIECE/KG (unité canonique historique).
+    return { id: product.id, unit: (product.unit === 'KG' ? 'KG' : 'PIECE') as 'PIECE' | 'KG' };
   };
 
   return {

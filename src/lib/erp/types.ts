@@ -1,5 +1,6 @@
 // Domain types for PoissonneriePro CI ERP
-// Absolute rule (MAJ.md 4.1): ONLY "PIECE" | "KG" units exist. Never "CUT".
+// Stock units: "PIECE" | "KG" (historique pré-bascule) et "CARTON" (nouveau
+// modèle commercial : cartons entiers uniquement). Never "CUT".
 // Weights for KG products are ALWAYS stored in integer grams.
 // Currency values are ALWAYS integer FCFA (XOF).
 
@@ -7,7 +8,7 @@ export type Role = 'OWNER' | 'CENTRAL_MANAGER' | 'SELLER';
 
 export type SiteType = 'CENTRAL_WAREHOUSE' | 'SHOP';
 
-export type StockUnit = 'PIECE' | 'KG';
+export type StockUnit = 'PIECE' | 'KG' | 'CARTON';
 
 export type PaymentMethod = 'CASH' | 'MOBILE_MONEY';
 
@@ -28,6 +29,8 @@ export type Organization = {
   /** Taux de TVA ivoirien appliqué aux prix TTC (0 = aucune mention de TVA). */
   vatRatePercent: number;
   receiptFooter: string;
+  /** Bascule carton : null = modèle carton non activé (Phase 8). */
+  cartonSalesActivatedAt: string | null;
 };
 
 export type Site = {
@@ -72,7 +75,12 @@ export type Product = {
   sku: string;
   name: string;
   description: string;
-  stockUnit: StockUnit;
+  /**
+   * Unité de stock canonique historique du produit (création limitée à
+   * PIECE/KG côté serveur). Les formats de cartons sont des variantes
+   * (PackagingVariant), pas une unité de produit.
+   */
+  stockUnit: 'PIECE' | 'KG';
   /**
    * Poids physique moyen mesuré d'un poisson (grammes/pièce), configuré par
    * le propriétaire à partir des pesées réelles. Clé du rapprochement entre
@@ -101,6 +109,38 @@ export type ProductPriceVersion = {
   productId: string;
   unit: StockUnit;
   priceAmountFcfa: number; // Price per PIECE or per KG (1000g)
+  reason: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  createdBy: string;
+  createdAt: string;
+};
+
+/**
+ * Format de carton d'un produit (variante commerciale et logistique).
+ * Le poids net nominal est propre à chaque format ; le prix de vente est
+ * attaché à la variante via CartonPriceVersion.
+ */
+export type PackagingVariant = {
+  id: string;
+  productId: string;
+  sku: string;
+  label: string;
+  netWeightGrams: number;
+  piecesCount: number | null;
+  description: string;
+  isActive: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** Version tarifaire d'un format de carton (prix FCFA strictement positif). */
+export type CartonPriceVersion = {
+  id: string;
+  packagingVariantId: string;
+  priceAmountFcfa: number;
+  currency: string;
   reason: string;
   effectiveFrom: string;
   effectiveTo: string | null;
@@ -533,7 +573,8 @@ export type AppNotification = {
     | 'PROMO_EXHAUSTED'
     | 'CASH_CLOSED'
     | 'CASH_DISCREPANCY'
-    | 'EXPENSE_DUE';
+    | 'EXPENSE_DUE'
+    | 'PRICE_UPDATED';
   title: string;
   description: string;
   targetRoles: Role[];
@@ -565,6 +606,8 @@ export type ErpDatabaseState = {
   products: Product[];
   packagingVersions: ProductPackagingVersion[];
   priceVersions: ProductPriceVersion[];
+  packagingVariants: PackagingVariant[];
+  cartonPriceVersions: CartonPriceVersion[];
   thresholds: ProductStockThreshold[];
   suppliers: Supplier[];
   portReceipts: PortReceipt[];

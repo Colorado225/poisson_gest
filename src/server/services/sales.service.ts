@@ -164,7 +164,7 @@ export async function createSale(actor: Actor, input: unknown): Promise<Result<C
         // Unité de vente de CETTE ligne : choix explicite du vendeur, sinon
         // l'unité de stock canonique du produit. Qty validée selon l'unité
         // (pièces entières obligatoires en PIECE, grammes en KG).
-        const saleUnit = item.unit ?? product.stockUnit;
+        const saleUnit = item.unit ?? (product.stockUnit === 'KG' ? 'KG' : 'PIECE');
         validateSaleQty(item.qty, saleUnit);
 
         const normalUnitPrice = await getApplicablePrice(txDb, product.id, saleUnit);
