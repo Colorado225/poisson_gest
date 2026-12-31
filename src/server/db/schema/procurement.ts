@@ -9,7 +9,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
-import { lotStatusEnum, stockUnitEnum } from './enums';
+import { lotStatusEnum, stockUnitEnum, supplierReceiptStatusEnum } from './enums';
 import { organizations, sites, users } from './organization';
 import { productPackagingVariants, productPackagingVersions, products, suppliers } from './catalog';
 
@@ -78,6 +78,50 @@ export const portReceiptLines = pgTable(
   ]
 );
 
+/**
+ * Réceptions fournisseurs (Phase 4) — circuit de création actuel, distinct
+ * des arrivages port historiques (`port_receipts`, lecture seule après
+ * bascule d'interface). Une réception est d'abord enregistrée (quantités et
+ * coûts d'achat déclarés par le responsable central ou le propriétaire),
+ * puis VALIDÉE par le propriétaire seul : c'est la validation qui crée
+ * atomiquement les lots, crédite les soldes et écrit les mouvements. Aucun
+ * stock n'existe avant validation ; un refus ne crée rien.
+ *
+ * Les références `REC-…` proviennent d'une séquence PostgreSQL dédiée
+ * (`supplier_receipt_seq`, migration 0011) — jamais d'un COUNT(*)+1.
+ */
+export const supplierReceipts = pgTable(
+  'supplier_receipts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    reference: text('reference').notNull(),
+    supplierId: uuid('supplier_id')
+      .notNull()
+      .references(() => suppliers.id, { onDelete: 'restrict' }),
+    supplierNameSnapshot: text('supplier_name_snapshot').notNull(),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'restrict' }),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+    notes: text('notes').notNull().default(''),
+    status: supplierReceiptStatusEnum('status').notNull().default('PENDING_OWNER_VALIDATION'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    validatedBy: uuid('validated_by').references(() => users.id, { onDelete: 'set null' }),
+    validatedAt: timestamp('validated_at', { withTimezone: true }),
+    validationNote: text('validation_note').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('supplier_receipts_org_ref_uq').on(table.organizationId, table.reference),
+    index('supplier_receipts_status_idx').on(table.organizationId, table.status, table.receivedAt),
+    index('supplier_receipts_supplier_idx').on(table.supplierId, table.receivedAt),
+  ]
+);
+
 /** Lots traçables : conservent leur origine, leur coût et leur quantité source. */
 export const inventoryLots = pgTable(
   'inventory_lots',
@@ -100,6 +144,13 @@ export const inventoryLots = pgTable(
       onDelete: 'restrict',
     }),
     receiptId: uuid('receipt_id').references(() => portReceipts.id, { onDelete: 'set null' }),
+    // Phase 4 : origine fournisseur du lot (réception validée par le OWNER).
+    supplierReceiptId: uuid('supplier_receipt_id').references(() => supplierReceipts.id, {
+      onDelete: 'set null',
+    }),
+    // Lien logique vers la ligne (le FK inverse ligne→lot porte l'intégrité ;
+    // une FK lot→ligne créerait un cycle d'inférence dans ce module).
+    supplierReceiptLineId: uuid('supplier_receipt_line_id'),
     receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
     expiryDate: timestamp('expiry_date', { withTimezone: true }),
     unit: stockUnitEnum('unit').notNull(),
@@ -132,4 +183,51 @@ export const lotCostComponents = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [check('lot_cost_component_non_negative', sql`${table.amount} >= 0`)]
+);
+
+/** Lignes multilignes : quantités en cartons entiers par format, coût d'achat par carton déclaré. */
+export const supplierReceiptLines = pgTable(
+  'supplier_receipt_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    receiptId: uuid('receipt_id')
+      .notNull()
+      .references(() => supplierReceipts.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    packagingVariantId: uuid('packaging_variant_id')
+      .notNull()
+      .references(() => productPackagingVariants.id, { onDelete: 'restrict' }),
+    qtyCartons: integer('qty_cartons').notNull(),
+    unitCostFcfa: integer('unit_cost_fcfa').notNull(),
+    expiryDate: timestamp('expiry_date', { withTimezone: true }),
+    lotId: uuid('lot_id').references(() => inventoryLots.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('supplier_receipt_line_qty_positive', sql`${table.qtyCartons} > 0`),
+    check('supplier_receipt_line_cost_non_negative', sql`${table.unitCostFcfa} >= 0`),
+    index('supplier_receipt_lines_receipt_idx').on(table.receiptId),
+    index('supplier_receipt_lines_variant_idx').on(table.packagingVariantId),
+  ]
+);
+
+/** Journal des transitions d'une réception fournisseur. */
+export const supplierReceiptEvents = pgTable(
+  'supplier_receipt_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    receiptId: uuid('receipt_id')
+      .notNull()
+      .references(() => supplierReceipts.id, { onDelete: 'cascade' }),
+    actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
+    actorName: text('actor_name').notNull().default(''),
+    action: text('action').notNull(),
+    note: text('note').notNull().default(''),
+    fromStatus: supplierReceiptStatusEnum('from_status'),
+    toStatus: supplierReceiptStatusEnum('to_status').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('supplier_receipt_events_receipt_idx').on(table.receiptId, table.createdAt)]
 );

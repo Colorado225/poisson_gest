@@ -161,8 +161,45 @@ export type ProductStockThreshold = {
 export type Supplier = {
   id: string;
   name: string;
+  code: string | null;
   origin: string;
   contact: string;
+  phone: string;
+  email: string;
+  address: string;
+  taxId: string;
+  tradeRegister: string;
+  paymentTerms: string;
+  notes: string;
+  isActive: boolean;
+};
+
+export type SupplierReceiptStatus = 'PENDING_OWNER_VALIDATION' | 'VALIDATED' | 'REJECTED';
+
+export type SupplierReceiptLine = {
+  id: string;
+  productId: string;
+  packagingVariantId: string;
+  qtyCartons: number;
+  unitCostFcfa: number;
+  expiryDate: string | null;
+  lotId: string | null;
+};
+
+export type SupplierReceipt = {
+  id: string;
+  reference: string;
+  supplierId: string;
+  supplierNameSnapshot: string;
+  siteId: string;
+  receivedAt: string;
+  notes: string;
+  status: SupplierReceiptStatus;
+  createdBy: string;
+  validatedBy: string | null;
+  validatedAt: string | null;
+  validationNote: string;
+  lines: SupplierReceiptLine[];
 };
 
 export type PortReceipt = {
@@ -200,6 +237,8 @@ export type InventoryLot = {
   productId: string;
   siteId: string;
   packagingVariantId: string | null; // null = lot legacy PIECE/KG
+  supplierReceiptId: string | null;
+  supplierReceiptLineId: string | null;
   receiptId: string;
   receivedAt: string;
   expiryDate: string | null;
@@ -229,7 +268,8 @@ export type StockMovementType =
   | 'SALE'
   | 'RETURN_ACCEPTED'
   | 'INVENTORY_ADJUSTMENT_APPROVED'
-  | 'OPENING_STOCK';
+  | 'OPENING_STOCK'
+  | 'SUPPLIER_RECEIPT';
 
 export type StockMovement = {
   id: string;
@@ -591,7 +631,9 @@ export type AppNotification = {
     | 'CASH_CLOSED'
     | 'CASH_DISCREPANCY'
     | 'EXPENSE_DUE'
-    | 'PRICE_UPDATED';
+    | 'PRICE_UPDATED'
+    | 'SUPPLIER_RECEIPT_PENDING'
+    | 'SUPPLIER_RECEIPT_VALIDATED';
   title: string;
   description: string;
   targetRoles: Role[];
@@ -628,6 +670,7 @@ export type ErpDatabaseState = {
   thresholds: ProductStockThreshold[];
   suppliers: Supplier[];
   portReceipts: PortReceipt[];
+  supplierReceipts: SupplierReceipt[];
   lots: InventoryLot[];
   balances: StockBalance[];
   movements: StockMovement[];

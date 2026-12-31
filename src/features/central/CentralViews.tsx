@@ -12,6 +12,7 @@ import {
 import { useErp } from '../../lib/erp/store';
 import {
   formatDateShort,
+  formatFcfa,
   formatDateTime,
   formatQty,
   formatReplenishmentStatus,
@@ -149,193 +150,186 @@ export function CentralDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => 
 }
 
 export function CentralReceiptsView() {
-  const { state, getProductName, getActivePackaging, recordPortReceipt } = useErp();
+  const { state, getProductName, recordSupplierReceipt } = useErp();
   const [open, setOpen] = useState(false);
+  const centralSiteId = state.sites.find((site) => site.type === 'CENTRAL_WAREHOUSE')?.id ?? '';
+  const activeVariants = state.packagingVariants.filter((v) => v.isActive);
 
-  const [form, setForm] = useState({
-    supplierName: state.suppliers[0]?.name ?? 'Pêcherie du Golfe CI',
-    origin: state.suppliers[0]?.origin ?? 'Port Autonome d’Abidjan',
-    productId: state.products[0]?.id ?? '',
-    cartonsReceived: '10',
-    actualQtyDisplay: '80',
-    unitCostFcfa: '3000',
-    expiryDate: '',
-    notes: '',
-  });
+  const [supplierId, setSupplierId] = useState('');
+  const [notes, setNotes] = useState('');
+  const [lines, setLines] = useState([{ variantId: '', qtyCartons: '10', unitCostFcfa: '20000', expiryDate: '' }]);
 
-  const selectedProduct = state.products.find((p) => p.id === form.productId);
-  const activePkg = selectedProduct ? getActivePackaging(selectedProduct.id) : 1;
-  const cartonsNum = Number(form.cartonsReceived) || 0;
-  const theoreticalPiece = cartonsNum * activePkg;
+  const variantLabel = (variantId: string) => {
+    const variant = state.packagingVariants.find((v) => v.id === variantId);
+    if (!variant) return 'Format';
+    const product = state.products.find((prod) => prod.id === variant.productId);
+    return `${product?.name ?? 'Produit'} — ${variant.label} (${variant.sku})`;
+  };
+
+  const updateLine = (index: number, patch: Partial<(typeof lines)[number]>) =>
+    setLines((prev) => prev.map((line, i) => (i === index ? { ...line, ...patch } : line)));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedProduct) return;
-    const rawActual = Number(form.actualQtyDisplay.replace(',', '.'));
-    const actualQty =
-      selectedProduct.stockUnit === 'KG'
-        ? Math.round(rawActual * 1000)
-        : Math.round(rawActual);
-
+    const payload = lines
+      .filter((line) => line.variantId && Number(line.qtyCartons) > 0)
+      .map((line) => ({
+        packagingVariantId: line.variantId,
+        qtyCartons: Math.round(Number(line.qtyCartons)),
+        unitCostFcfa: Math.round(Number(line.unitCostFcfa) || 0),
+        ...(line.expiryDate ? { expiryDate: new Date(line.expiryDate).toISOString() } : {}),
+      }));
+    if (!supplierId || payload.length === 0) return;
     if (
-      await recordPortReceipt({
-        supplierName: form.supplierName,
-        origin: form.origin,
-        productId: selectedProduct.id,
-        cartonsReceived: cartonsNum,
-        actualQty,
-        unitCostFcfa: Number(form.unitCostFcfa),
-        expiryDate: form.expiryDate ? new Date(form.expiryDate).toISOString() : null,
-        notes: form.notes,
+      await recordSupplierReceipt({
+        supplierId,
+        siteId: centralSiteId,
+        notes,
+        idempotencyKey: `rec-ui-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+        lines: payload,
       })
     ) {
       setOpen(false);
+      setLines([{ variantId: '', qtyCartons: '10', unitCostFcfa: '20000', expiryDate: '' }]);
+      setNotes('');
     }
   };
+
+  const statusLabel = (status: string) =>
+    status === 'VALIDATED' ? 'Validée — stock créé' : status === 'REJECTED' ? 'Refusée par le propriétaire' : 'En attente de validation';
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Arrivages du port"
-        description="Enregistrez uniquement les quantités physiquement constatées. Tout écart entre théorique et reçu crée automatiquement une anomalie sans inventer de stock manquant."
+        title="Réceptions fournisseurs"
+        description="Enregistrez les livraisons en cartons entiers par format. Aucun stock n’est créé tant que le propriétaire n’a pas validé la réception."
         actions={
           <button onClick={() => setOpen(true)} className="erp-btn-primary w-full sm:w-auto">
             <PackagePlus className="w-4 h-4" />
-            Enregistrer un arrivage
+            Nouvelle réception
           </button>
         }
       />
 
       <div className="space-y-4">
-        {state.portReceipts.map((rcpt) => (
-          <div key={rcpt.id} className="erp-card p-5 space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="text-xs text-slate-500 flex flex-wrap gap-2">
-                  <span className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">{rcpt.reference}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{formatDateTime(rcpt.receivedAt)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{rcpt.origin}</span>
+        {state.supplierReceipts.length === 0 ? (
+          <EmptyState title="Aucune réception fournisseur" description="Les réceptions enregistrées par l’entrepôt apparaîtront ici avec leur statut de validation." />
+        ) : (
+          state.supplierReceipts.map((receipt) => (
+            <div key={receipt.id} className="erp-card space-y-3 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap gap-2 text-xs text-slate-500">
+                    <span className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">{receipt.reference}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{formatDateTime(receipt.receivedAt)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{statusLabel(receipt.status)}</span>
+                  </div>
+                  <h3 className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">{receipt.supplierNameSnapshot}</h3>
+                  {receipt.validationNote && <p className="mt-1 text-xs text-slate-500">{receipt.validationNote}</p>}
                 </div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-0.5">{rcpt.supplierName}</h3>
-                {rcpt.notes && <p className="text-xs text-slate-500 mt-1">{rcpt.notes}</p>}
+                <span className="font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {formatFcfa(receipt.lines.reduce((sum, l) => sum + l.qtyCartons * l.unitCostFcfa, 0))}
+                </span>
+              </div>
+              <div className="divide-y divide-[var(--border-subtle)]">
+                {receipt.lines.map((line) => (
+                  <div key={line.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">{variantLabel(line.packagingVariantId)}</span>
+                    <span className="font-mono-num text-slate-600 dark:text-slate-300">
+                      {line.qtyCartons} carton(s) × {formatFcfa(line.unitCostFcfa)}
+                      {line.lotId ? ' · lot créé' : ''}
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
-            {/* Mobile line cards */}
-            <div className="md:hidden divide-y divide-[var(--border-subtle)]">
-              {rcpt.lines.map((line) => {
-                const prod = state.products.find((p) => p.id === line.productId);
-                const unit = prod?.stockUnit ?? 'PIECE';
-                return (
-                  <div key={line.id} className="py-3 first:pt-1 last:pb-0 space-y-2 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-bold text-slate-900 dark:text-slate-100">{getProductName(line.productId)}</div>
-                        <div className="text-[11px] text-slate-500">{line.piecesPerCartonSnapshot} pcs/carton</div>
-                      </div>
-                      <span className={`font-mono-num font-bold ${line.discrepancyQty !== 0 ? 'text-rose-700 dark:text-rose-400' : 'text-teal-700 dark:text-teal-300'}`}>
-                        {line.discrepancyQty === 0 ? 'Conforme' : formatQty(line.discrepancyQty, unit)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-[var(--border-subtle)] p-2.5 text-center font-mono-num">
-                      <div>
-                        <div className="text-[10px] font-sans text-slate-500">Cartons</div>
-                        <div className="font-bold text-slate-800 dark:text-slate-200">{line.cartonsReceived}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-sans text-slate-500">Théorique</div>
-                        <div className="font-semibold text-slate-700 dark:text-slate-300">{formatQty(line.theoreticalQty, unit)}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-sans text-slate-500">Reçu réel</div>
-                        <div className="font-bold text-slate-900 dark:text-slate-100">{formatQty(line.actualQty, unit)}</div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {/* Desktop table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] text-slate-500">
-                    <th className="py-2 pr-4 font-semibold">Produit</th>
-                    <th className="py-2 px-3 font-semibold text-right">Cartons</th>
-                    <th className="py-2 px-3 font-semibold text-right">Théorique</th>
-                    <th className="py-2 px-3 font-semibold text-right">Reçu réel</th>
-                    <th className="py-2 pl-3 font-semibold text-right">Écart</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {rcpt.lines.map((line) => {
-                    const prod = state.products.find((p) => p.id === line.productId);
-                    const unit = prod?.stockUnit ?? 'PIECE';
-                    return (
-                      <tr key={line.id}>
-                        <td className="py-2.5 pr-4 font-semibold text-slate-900 dark:text-slate-100">
-                          {getProductName(line.productId)}
-                          <span className="font-normal text-slate-500 ml-2">({line.piecesPerCartonSnapshot} pcs/carton)</span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono-num">{line.cartonsReceived}</td>
-                        <td className="py-2.5 px-3 text-right font-mono-num">{formatQty(line.theoreticalQty, unit)}</td>
-                        <td className="py-2.5 px-3 text-right font-mono-num font-bold text-slate-900 dark:text-slate-100">{formatQty(line.actualQty, unit)}</td>
-                        <td className={`py-2.5 pl-3 text-right font-mono-num font-semibold ${line.discrepancyQty !== 0 ? 'text-rose-700 dark:text-rose-400' : 'text-teal-700 dark:text-teal-300'}`}>
-                          {line.discrepancyQty === 0 ? 'Conforme' : formatQty(line.discrepancyQty, unit)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ))}
+          ))
+        )}
       </div>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Nouvelle réception portuaire" description="Le conditionnement applicable est récupéré automatiquement depuis le catalogue.">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="Fournisseur">
-              <input required value={form.supplierName} onChange={(e) => setForm({ ...form, supplierName: e.target.value })} className="erp-input" />
-            </Field>
-            <Field label="Provenance">
-              <input required value={form.origin} onChange={(e) => setForm({ ...form, origin: e.target.value })} className="erp-input" />
-            </Field>
+      {state.portReceipts.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Arrivages du port (historique)</h3>
+          <p className="text-xs text-slate-500">Circuit historique en lecture seule — les nouvelles réceptions utilisent le formulaire ci-dessus.</p>
+          <div className="space-y-4">
+            {state.portReceipts.map((rcpt) => (
+              <div key={rcpt.id} className="erp-card p-4 text-xs text-slate-600 dark:text-slate-300">
+                <span className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">{rcpt.reference}</span>
+                {' · '}
+                {formatDateTime(rcpt.receivedAt)}
+                {' · '}
+                {rcpt.supplierName}
+                {' · '}
+                {rcpt.lines.map((line) => `${getProductName(line.productId)} : ${line.cartonsReceived} cartons`).join(', ')}
+              </div>
+            ))}
           </div>
-          <Field label="Produit reçu">
-            <select value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} className="erp-input">
-              {state.products.map((p) => (
-                <option key={p.id} value={p.id}>{p.name} ({p.stockUnit === 'KG' ? 'Au kg' : 'À la pièce'})</option>
-              ))}
+        </div>
+      )}
+
+      <Modal open={open} onClose={() => setOpen(false)} title="Nouvelle réception fournisseur" description="Quantités en cartons entiers par format. Le stock n’entrera qu’après validation du propriétaire.">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <Field label="Fournisseur">
+            <select required value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="erp-input">
+              <option value="">Sélectionnez un fournisseur…</option>
+              {state.suppliers
+                .filter((supplier) => supplier.isActive)
+                .map((supplier) => (
+                  <option key={supplier.id} value={supplier.id}>
+                    {supplier.name}
+                    {supplier.code ? ` (${supplier.code})` : ''}
+                  </option>
+                ))}
             </select>
           </Field>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="Nombre de cartons" hint={`Conditionnement actif : ${activePkg} pcs/carton`}>
-              <input type="number" min="1" required value={form.cartonsReceived} onChange={(e) => setForm({ ...form, cartonsReceived: e.target.value })} className="erp-input font-mono-num" />
-            </Field>
-            <Field
-              label={selectedProduct?.stockUnit === 'KG' ? 'Poids réel pesé (kg)' : 'Pièces réellement constatées'}
-              hint={selectedProduct?.stockUnit === 'PIECE' ? `Théorique attendu : ${theoreticalPiece} pcs` : 'Stocké en grammes entiers'}
-            >
-              <input type="number" step={selectedProduct?.stockUnit === 'KG' ? '0.1' : '1'} min="0.1" required value={form.actualQtyDisplay} onChange={(e) => setForm({ ...form, actualQtyDisplay: e.target.value })} className="erp-input font-mono-num" />
-            </Field>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label={`Coût d'achat connu (FCFA / ${selectedProduct?.stockUnit === 'KG' ? 'kg' : 'pcs'})`}>
-              <input type="number" min="50" required value={form.unitCostFcfa} onChange={(e) => setForm({ ...form, unitCostFcfa: e.target.value })} className="erp-input font-mono-num" />
-            </Field>
-            <Field label="Date de conservation (FEFO)">
-              <input type="date" value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} className="erp-input" />
-            </Field>
-          </div>
-          <Field label="Observations / constat d’écart">
-            <textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="erp-input" />
+
+          {lines.map((line, index) => (
+            <div key={index} className="space-y-3 rounded-2xl border border-[var(--border-subtle)] p-3">
+              <Field label={`Format — ligne ${index + 1}`}>
+                <select required value={line.variantId} onChange={(e) => updateLine(index, { variantId: e.target.value })} className="erp-input">
+                  <option value="">Sélectionnez un format…</option>
+                  {activeVariants.map((variant) => (
+                    <option key={variant.id} value={variant.id}>
+                      {variantLabel(variant.id)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Field label="Cartons reçus">
+                  <input type="number" min="1" required value={line.qtyCartons} onChange={(e) => updateLine(index, { qtyCartons: e.target.value })} className="erp-input font-mono-num" />
+                </Field>
+                <Field label="Coût d’achat / carton (FCFA)">
+                  <input type="number" min="0" required value={line.unitCostFcfa} onChange={(e) => updateLine(index, { unitCostFcfa: e.target.value })} className="erp-input font-mono-num" />
+                </Field>
+                <Field label="Conservation (FEFO)">
+                  <input type="date" value={line.expiryDate} onChange={(e) => updateLine(index, { expiryDate: e.target.value })} className="erp-input" />
+                </Field>
+              </div>
+              {lines.length > 1 && (
+                <button type="button" onClick={() => setLines((prev) => prev.filter((_, i) => i !== index))} className="erp-btn-secondary">
+                  Retirer cette ligne
+                </button>
+              )}
+            </div>
+          ))}
+
+          <button
+            type="button"
+            onClick={() => setLines((prev) => [...prev, { variantId: '', qtyCartons: '10', unitCostFcfa: '20000', expiryDate: '' }])}
+            className="erp-btn-secondary"
+          >
+            + Ajouter une ligne
+          </button>
+
+          <Field label="Observations">
+            <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className="erp-input" />
           </Field>
-          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+          <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
             <button type="button" onClick={() => setOpen(false)} className="erp-btn-secondary">Annuler</button>
-            <button type="submit" className="erp-btn-primary">Valider la réception</button>
+            <button type="submit" className="erp-btn-primary">Enregistrer (validation requise)</button>
           </div>
         </form>
       </Modal>

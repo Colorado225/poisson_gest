@@ -194,6 +194,28 @@ type ErpContextValue = {
     items: { packagingVariantId: string; qty: number }[];
   }) => Promise<Sale | null>;
   refundSale: (input: { saleId: string; reason: string }) => Promise<boolean>;
+  createSupplier: (input: {
+    name: string;
+    code?: string;
+    origin?: string;
+    contact?: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    taxId?: string;
+    tradeRegister?: string;
+    paymentTerms?: string;
+    notes?: string;
+  }) => Promise<boolean>;
+  recordSupplierReceipt: (input: {
+    supplierId: string;
+    siteId: string;
+    receivedAt?: string;
+    notes?: string;
+    idempotencyKey: string;
+    lines: { packagingVariantId: string; qtyCartons: number; unitCostFcfa: number; expiryDate?: string }[];
+  }) => Promise<boolean>;
+  validateSupplierReceipt: (input: { receiptId: string; decision: 'VALIDATE' | 'REJECT'; note?: string }) => Promise<boolean>;
   createExpense: (input: {
     title: string;
     categoryId: string;
@@ -505,6 +527,10 @@ export function ErpProvider({
       return results[0] ?? null;
     },
     refundSale: (input) => mutate('REFUND_SALE', input, 'Vente remboursée et stock restauré.'),
+    createSupplier: (input) => mutate('CREATE_SUPPLIER', input, 'Fournisseur créé.'),
+    recordSupplierReceipt: (input) => mutate('RECORD_SUPPLIER_RECEIPT', input, 'Réception enregistrée — validation propriétaire requise.'),
+    validateSupplierReceipt: (input) =>
+      mutate('VALIDATE_SUPPLIER_RECEIPT', input, input.decision === 'VALIDATE' ? 'Réception validée : lots créés en stock.' : 'Réception refusée.'),
     createExpense: (input) => mutate('CREATE_EXPENSE', input, 'Dépense validée et imputée.'),
     createExpenseCategory: (input) =>
       mutate('CREATE_EXPENSE_CATEGORY', input, 'Catégorie de charge ajoutée.'),
