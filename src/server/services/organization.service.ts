@@ -143,6 +143,20 @@ export async function listSites(organizationId: string): Promise<Site[]> {
   }));
 }
 
+/**
+ * Établissements actifs affichés publiquement (page de connexion).
+ * Lecture seule : contrairement à `ensureOrganization`, cette fonction ne
+ * crée jamais les établissements par défaut — la liste reflète exactement
+ * ceux que le propriétaire a créés.
+ */
+export async function listPublicSites(): Promise<Site[]> {
+  const db = await getDb();
+  const [organization] = await db.select({ id: organizations.id }).from(organizations).limit(1);
+  if (!organization) return [];
+  const all = await listSites(organization.id);
+  return all.filter((site) => site.isActive);
+}
+
 export async function requireSiteByCode(organizationId: string, code: string): Promise<Site> {
   const all = await listSites(organizationId);
   const site = all.find((item) => item.code === code);

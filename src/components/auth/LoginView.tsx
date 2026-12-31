@@ -3,7 +3,7 @@
 import React, { useActionState, useState } from 'react';
 import { motion } from 'motion/react';
 import { Anchor, ArrowRight, Loader2, ShieldCheck, Store, Warehouse } from 'lucide-react';
-import type { Role } from '../../lib/erp/types';
+import type { Role, SiteType } from '../../lib/erp/types';
 import { IMG_HERO_PORT } from '../../lib/assets';
 import { EASE_PREMIUM, STAGGER_CONTAINER, STAGGER_ITEM } from '../../lib/erp/format';
 import { signInAction, signInDemoAction, type AuthActionState } from '@/server/actions/auth.actions';
@@ -36,7 +36,20 @@ const roleLabel = (role: Role) =>
  * comptes de démonstration sont proposés en un clic pour explorer les trois
  * espaces. Aucun mot de passe de démonstration n'est écrit dans le dépôt.
  */
-export function LoginView({ demoAccounts }: { demoAccounts: DemoAccount[] }) {
+/** Établissement réel affiché publiquement (aucun libellé codé en dur). */
+export type PublicSite = {
+  code: string;
+  name: string;
+  type: SiteType;
+};
+
+export function LoginView({
+  demoAccounts,
+  sites,
+}: {
+  demoAccounts: DemoAccount[];
+  sites: PublicSite[];
+}) {
   const [state, formAction, pending] = useActionState(signInAction, initialState);
   const [email, setEmail] = useState('');
 
@@ -74,13 +87,16 @@ export function LoginView({ demoAccounts }: { demoAccounts: DemoAccount[] }) {
             Arrivages du port, lots FEFO/FIFO, réapprovisionnements approuvés par le propriétaire,
             promotions à quota, caisse et marge en FCFA — une seule source de vérité.
           </p>
-          <div className="pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-200/85">
-            <span>Entrepôt Central Vridi</span>
-            <span aria-hidden="true">·</span>
-            <span>Boutique A Cocody</span>
-            <span aria-hidden="true">·</span>
-            <span>Boutique B Yopougon</span>
-          </div>
+          {sites.length > 0 && (
+            <div className="pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-200/85">
+              {sites.map((site, index) => (
+                <React.Fragment key={site.code}>
+                  {index > 0 && <span aria-hidden="true">·</span>}
+                  <span>{site.name}</span>
+                </React.Fragment>
+              ))}
+            </div>
+          )}
         </motion.div>
       </div>
 
@@ -96,7 +112,11 @@ export function LoginView({ demoAccounts }: { demoAccounts: DemoAccount[] }) {
             </div>
             <div>
               <div className="font-display font-bold text-[var(--text-primary)]">PoissonneriePro CI</div>
-              <div className="text-[11px] text-[var(--text-muted)]">Entrepôt · Boutique A · Boutique B</div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                {sites.length > 0
+                  ? sites.map((s) => (s.type === 'CENTRAL_WAREHOUSE' ? 'Entrepôt central' : s.name)).join(' · ')
+                  : 'Côte d’Ivoire'}
+              </div>
             </div>
           </div>
 
