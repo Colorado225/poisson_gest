@@ -64,6 +64,13 @@
       "when": 1798717052551,
       "tag": "0008_carton_stock_variant",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798717700447,
+      "tag": "0009_carton_sale_lines",
+      "breakpoints": true
     }
   ]
 }

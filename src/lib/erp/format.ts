@@ -29,15 +29,18 @@ export function formatQty(qty: number, unit: StockUnit): string {
     const kg = qty / 1000;
     return `${formatNumberFr(kg, 2)} kg`;
   }
+  if (unit === 'CARTON') {
+    return `${formatNumberFr(Math.round(qty), 0)} carton(s)`;
+  }
   return `${formatNumberFr(Math.round(qty), 0)} pcs`;
 }
 
 export function formatUnitLabel(unit: StockUnit): string {
-  return unit === 'KG' ? 'kg' : 'pièce';
+  return unit === 'KG' ? 'kg' : unit === 'CARTON' ? 'carton' : 'pièce';
 }
 
 export function formatPricePerUnit(priceFcfa: number, unit: StockUnit): string {
-  return `${formatFcfa(priceFcfa)} / ${unit === 'KG' ? 'kg' : 'pcs'}`;
+  return `${formatFcfa(priceFcfa)} / ${unit === 'KG' ? 'kg' : unit === 'CARTON' ? 'carton' : 'pcs'}`;
 }
 
 export function formatDateTime(iso: string | null | undefined): string {

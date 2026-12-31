@@ -6,6 +6,7 @@ import {
   Banknote,
   CheckCircle2,
   Minus,
+  Package,
   Plus,
   Printer,
   ShoppingCart,
@@ -766,7 +767,10 @@ function ReceiptDialog({
             {sale.lines.map((l) => (
               <div key={l.id} className="flex justify-between gap-2">
                 <div>
-                  <div className="font-semibold text-[var(--shop-ink)]">{l.productNameSnapshot}</div>
+                  <div className="font-semibold text-[var(--shop-ink)]">
+                    {l.productNameSnapshot}
+                    {l.packagingLabelSnapshot ? ` — ${l.packagingLabelSnapshot}` : ''}
+                  </div>
                   <div className="font-mono-num text-[var(--shop-muted)]">
                     {formatQty(l.qty, l.unit)} × {formatFcfa(l.finalUnitPriceFcfa)}
                     {l.lineDiscountTotalFcfa > 0 ? ` (promo -${formatFcfa(l.lineDiscountTotalFcfa)})` : ''}
@@ -866,6 +870,210 @@ function RecentSalesList({
 }
 
 /* ─── Vue principale : point de vente ─────────────────────────────────────── */
+
+/* ─── POS cartons (Phase 3) ─────────────────────────────────────────────────
+   Affiché dès que les ventes cartons sont activées pour l'organisation
+   (`cartonSalesActivatedAt`). Cartons ENTIERS uniquement : steppers +/-1,
+   prix par format lus dans le snapshot (version ouverte), aucun prix saisi
+   par le vendeur. Le serveur recalcule tout à l'encaissement. */
+
+function CartonPosView() {
+  const { state, currentUser, getSiteName, createCartonSale, notifyToast } = useErp();
+  const siteId = currentUser?.assignedSiteId ?? '';
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
+  const [receiptSale, setReceiptSale] = useState<Sale | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const openSession = state.cashSessions.find((cs) => cs.siteId === siteId && cs.status === 'OPEN');
+
+  const priceByVariant = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const version of state.cartonPriceVersions) {
+      if (version.effectiveTo === null) map.set(version.packagingVariantId, version.priceAmountFcfa);
+    }
+    return map;
+  }, [state.cartonPriceVersions]);
+
+  const balanceFor = (variantId: string) =>
+    state.balances.find((b) => b.siteId === siteId && b.packagingVariantId === variantId)?.availableQty ?? 0;
+
+  const productNameFor = (productId: string) => state.products.find((p) => p.id === productId)?.name ?? 'Produit';
+
+  const lines = state.packagingVariants
+    .filter((v) => v.isActive)
+    .map((variant) => ({
+      variant,
+      productName: productNameFor(variant.productId),
+      price: priceByVariant.get(variant.id) ?? 0,
+      available: balanceFor(variant.id),
+      qty: cart[variant.id] ?? 0,
+    }));
+
+  const totalCartons = lines.reduce((sum, l) => sum + l.qty, 0);
+  const totalFcfa = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
+
+  const adjust = (variantId: string, delta: number, available: number) => {
+    setCart((prev) => {
+      const next = Math.max(0, Math.min(available, (prev[variantId] ?? 0) + delta));
+      return { ...prev, [variantId]: next };
+    });
+  };
+
+  const submit = async () => {
+    if (!openSession) {
+      notifyToast('error', 'Ouvrez votre caisse avant d’enregistrer une vente.');
+      return;
+    }
+    const items = lines
+      .filter((l) => l.qty > 0)
+      .map((l) => ({ packagingVariantId: l.variant.id, qty: l.qty }));
+    if (items.length === 0) return;
+    setSubmitting(true);
+    const sale = await createCartonSale({
+      siteId,
+      paymentMethod,
+      idempotencyKey: uid('carton-sale-'),
+      items,
+    });
+    setSubmitting(false);
+    if (sale) {
+      setReceiptSale(sale);
+      setCart({});
+    }
+  };
+
+  return (
+    <ShopScope>
+      <ShopHeader
+        eyebrow="Boutique · Point de vente cartons"
+        title={`Point de vente — ${getSiteName(siteId)}`}
+        description="Cartons entiers uniquement, au tarif du format publié par le propriétaire. Aucun demi-carton, aucune pesée."
+        icon={<Package className="h-5 w-5" />}
+      />
+
+      {!openSession && (
+        <ShopNotice tone="gold" icon={<Wallet className="mt-0.5 h-4 w-4 shrink-0" />}>
+          Votre session de caisse est fermée. Ouvrez « Caisse » pour démarrer votre fond de caisse avant de valider
+          une vente.
+        </ShopNotice>
+      )}
+
+      {lines.length === 0 ? (
+        <ShopEmpty
+          title="Aucun format de carton disponible"
+          description="Le propriétaire n’a encore publié aucun format actif. Contactez-le pour paramétrer les cartons."
+        />
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:col-span-8">
+            {lines.map(({ variant, productName, price, available, qty }) => (
+              <div
+                key={variant.id}
+                className="space-y-3 rounded-3xl border border-[var(--shop-line)] bg-[var(--shop-card)] p-4 shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-display truncate text-base font-bold text-[var(--shop-ink)]">{productName}</p>
+                    <p className="text-sm font-semibold text-teal-700 dark:text-teal-300">
+                      {variant.label} · {formatFcfa(price)} / carton
+                    </p>
+                    <p className="font-mono-num text-xs text-[var(--shop-muted)]">
+                      {variant.sku} · {available} carton(s) en boutique
+                    </p>
+                  </div>
+                  <Package className="h-6 w-6 shrink-0 text-teal-700 dark:text-teal-300" />
+                </div>
+                {price <= 0 ? (
+                  <p className="text-xs font-semibold text-amber-600">Tarif non publié : vente impossible pour ce format.</p>
+                ) : (
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="Retirer un carton"
+                        onClick={() => adjust(variant.id, -1, available)}
+                        disabled={qty <= 0}
+                        className="shop-btn-ghost !px-2.5 disabled:opacity-40"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <span className="font-mono-num w-14 text-center text-lg font-extrabold text-[var(--shop-ink)]">
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Ajouter un carton"
+                        onClick={() => adjust(variant.id, 1, available)}
+                        disabled={qty >= available}
+                        className="shop-btn-primary !px-2.5 disabled:opacity-40"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <span className="font-mono-num text-sm font-bold text-[var(--shop-ink)]">
+                      {qty > 0 ? formatFcfa(qty * price) : ''}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <aside className="space-y-4 rounded-3xl border border-[var(--shop-line)] bg-[var(--shop-surface-2)] p-4 xl:col-span-4">
+            <p className="font-display text-base font-bold text-[var(--shop-ink)]">Ticket</p>
+            {totalCartons === 0 ? (
+              <p className="text-sm text-[var(--shop-muted)]">Aucun carton sélectionné.</p>
+            ) : (
+              <div className="space-y-2 text-sm">
+                {lines
+                  .filter((l) => l.qty > 0)
+                  .map((l) => (
+                    <div key={l.variant.id} className="flex justify-between gap-2">
+                      <span>
+                        {l.productName} — {l.variant.label} × {l.qty}
+                      </span>
+                      <span className="font-mono-num font-bold">{formatFcfa(l.qty * l.price)}</span>
+                    </div>
+                  ))}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('CASH')}
+                className={paymentMethod === 'CASH' ? 'shop-btn-primary' : 'shop-btn-ghost'}
+              >
+                <Banknote className="h-4 w-4" /> Espèces
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('MOBILE_MONEY')}
+                className={paymentMethod === 'MOBILE_MONEY' ? 'shop-btn-primary' : 'shop-btn-ghost'}
+              >
+                <Smartphone className="h-4 w-4" /> Mobile Money
+              </button>
+            </div>
+            <div className="flex items-center justify-between border-t border-[var(--shop-line)] pt-3">
+              <span className="font-bold text-[var(--shop-ink)]">Total net</span>
+              <span className="font-mono-num text-xl font-extrabold text-[var(--shop-ink)]">{formatFcfa(totalFcfa)}</span>
+            </div>
+            <button
+              type="button"
+              onClick={submit}
+              disabled={totalCartons === 0 || submitting || !openSession}
+              className="shop-btn-primary w-full disabled:opacity-40"
+            >
+              <ShoppingCart className="h-4 w-4" /> Encaisser {totalCartons} carton(s)
+            </button>
+          </aside>
+        </div>
+      )}
+
+      <ReceiptDialog sale={receiptSale} siteName={getSiteName(siteId)} onClose={() => setReceiptSale(null)} />
+    </ShopScope>
+  );
+}
 
 export function SellerPosView() {
   const { state, currentUser, getSiteName, getActivePrices, createSale, notifyToast } = useErp();
@@ -1023,6 +1231,13 @@ export function SellerPosView() {
   }, [state.products, state, siteId, categoryId, promoOnly, query, getActivePrices]);
 
   const categoryName = (id: string) => state.categories.find((c) => c.id === id)?.name;
+
+  // Bascule Phase 3 : dès l'activation, seul le POS carton est présenté.
+  // Le panneau de pesée et les ventes PIECE/KG ci-dessous ne servent plus
+  // qu'avant la bascule (historique de transition).
+  if (state.organization.cartonSalesActivatedAt) {
+    return <CartonPosView />;
+  }
 
   return (
     <ShopScope>

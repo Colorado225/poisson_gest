@@ -58,6 +58,7 @@ const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('RECORD_CASH_OUT'), input: z.unknown() }),
   z.object({ type: z.literal('CLOSE_CASH_SESSION'), input: z.unknown() }),
   z.object({ type: z.literal('CREATE_SALE'), input: z.unknown() }),
+  z.object({ type: z.literal('CREATE_CARTON_SALE'), input: z.unknown() }),
   z.object({ type: z.literal('REFUND_SALE'), input: z.unknown() }),
   z.object({ type: z.literal('CREATE_EXPENSE'), input: z.unknown() }),
   z.object({ type: z.literal('CREATE_EXPENSE_CATEGORY'), input: z.unknown() }),
@@ -143,6 +144,8 @@ export async function runCommand(actor: Actor, raw: unknown): Promise<Result<Com
         return cash.closeCashSession(actor, command.input);
       case 'CREATE_SALE':
         return salesService.createSale(actor, command.input);
+      case 'CREATE_CARTON_SALE':
+        return salesService.createCartonSale(actor, command.input);
       case 'REFUND_SALE':
         return salesService.refundSale(actor, command.input);
       case 'CREATE_EXPENSE':
