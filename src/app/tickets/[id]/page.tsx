@@ -125,6 +125,12 @@ export default async function TicketPage({ params, searchParams }: PageProps) {
             <div key={line.id} className="flex justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-semibold leading-tight">{line.productName}</div>
+                {line.packagingLabel && (
+                  <div className="text-[10px] text-slate-600">
+                    {line.packagingLabel}
+                    {line.packagingSku ? ` (${line.packagingSku})` : ''}
+                  </div>
+                )}
                 <div className="text-[10px] text-slate-600 font-mono">
                   {formatQty(line.qty, line.unit)} × {formatFcfa(line.finalUnitPriceFcfa)}
                 </div>

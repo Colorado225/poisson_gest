@@ -36,11 +36,18 @@ export function SellerSignalsView() {
   const { state, currentUser, getProductName, createSellerSignal } = useErp();
   const siteId = currentUser?.assignedSiteId ?? '';
   const [productId, setProductId] = useState(state.products[0]?.id ?? '');
+  const [packagingVariantId, setPackagingVariantId] = useState('');
   const [urgency, setUrgency] = useState<'NORMAL' | 'URGENT'>('URGENT');
   const [indicatedDisplay, setIndicatedDisplay] = useState('');
   const [note, setNote] = useState('');
 
   const prod = state.products.find((p) => p.id === productId);
+  const site = state.sites.find((s) => s.id === siteId);
+  const cartonMode = Boolean(site?.cartonSalesActivatedAt);
+  const productVariants = state.packagingVariants.filter((v) => v.productId === productId && v.isActive);
+  const selectedVariant = cartonMode
+    ? (productVariants.find((v) => v.id === packagingVariantId) ?? productVariants[0] ?? null)
+    : null;
   const mySignals = useMemo(
     () =>
       state.alerts
@@ -51,10 +58,20 @@ export function SellerSignalsView() {
   );
 
   const liveStock = prod
-    ? (state.balances.find((b) => b.siteId === siteId && b.productId === prod.id)?.availableQty ?? 0)
+    ? (state.balances.find(
+        (b) =>
+          b.siteId === siteId &&
+          b.productId === prod.id &&
+          (b.packagingVariantId ?? null) === (selectedVariant?.id ?? null)
+      )?.availableQty ?? 0)
     : 0;
   const liveThreshold = prod
-    ? (state.thresholds.find((t) => t.siteId === siteId && t.productId === prod.id)?.minQty ?? 0)
+    ? (state.thresholds.find(
+        (t) =>
+          t.siteId === siteId &&
+          t.productId === prod.id &&
+          (t.packagingVariantId ?? null) === (selectedVariant?.id ?? null)
+      )?.minQty ?? 0)
     : 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -63,11 +80,20 @@ export function SellerSignalsView() {
     const raw = indicatedDisplay ? Number(indicatedDisplay.replace(',', '.')) : null;
     const stored =
       raw !== null && Number.isFinite(raw)
-        ? prod.stockUnit === 'KG'
+        ? !selectedVariant && prod.stockUnit === 'KG'
           ? Math.round(raw * 1000)
           : Math.round(raw)
         : null;
-    if (await createSellerSignal({ productId: prod.id, siteId, urgency, indicatedQty: stored, note })) {
+    if (
+      await createSellerSignal({
+        productId: prod.id,
+        packagingVariantId: selectedVariant?.id ?? null,
+        siteId,
+        urgency,
+        indicatedQty: stored,
+        note,
+      })
+    ) {
       setNote('');
       setIndicatedDisplay('');
     }
@@ -117,7 +143,7 @@ export function SellerSignalsView() {
                       <span className="min-w-0">
                         <span className="block truncate text-xs font-extrabold text-[var(--shop-ink)]">{p.name}</span>
                         <span className="font-mono-num block text-[10px] text-[var(--shop-muted)]">
-                          {p.stockUnit === 'KG' ? 'au kg' : 'à la pièce'}
+                          {cartonMode ? 'par format carton' : p.stockUnit === 'KG' ? 'au kg' : 'à la pièce'}
                         </span>
                       </span>
                     </button>
@@ -133,7 +159,7 @@ export function SellerSignalsView() {
                 </span>
                 <span className="flex items-center gap-2">
                   <span className="font-mono-num font-extrabold text-[var(--shop-ink)]">
-                    {formatQty(liveStock, prod.stockUnit)}
+                    {formatQty(liveStock, selectedVariant ? 'CARTON' : prod.stockUnit)}
                   </span>
                   {liveStock <= 0 ? (
                     <ShopPill tone="coral">Rupture</ShopPill>
@@ -144,6 +170,20 @@ export function SellerSignalsView() {
                   )}
                 </span>
               </div>
+            )}
+
+            {selectedVariant && (
+              <ShopField label="Format carton concerné">
+                <select
+                  value={selectedVariant.id}
+                  onChange={(e) => setPackagingVariantId(e.target.value)}
+                  className="shop-input"
+                >
+                  {productVariants.map((v) => (
+                    <option key={v.id} value={v.id}>{v.label} ({v.sku})</option>
+                  ))}
+                </select>
+              </ShopField>
             )}
 
             <ShopField label="Urgence">
@@ -175,7 +215,11 @@ export function SellerSignalsView() {
             </ShopField>
 
             <ShopField
-              label={`Quantité constatée ou souhaitée (${prod?.stockUnit === 'KG' ? 'kg' : 'pcs'})`}
+              label={
+                selectedVariant
+                  ? `Cartons constatés ou souhaités — ${selectedVariant.label}`
+                  : `Quantité constatée ou souhaitée (${prod?.stockUnit === 'KG' ? 'kg' : 'pcs'})`
+              }
               hint="Indicatif : aidez le central à dimensionner la proposition."
             >
               <input
@@ -227,6 +271,9 @@ export function SellerSignalsView() {
               <span className="absolute top-3 bottom-3 left-[27px] w-px bg-[var(--shop-line)] sm:left-[31px]" aria-hidden />
               {mySignals.map((a) => {
                 const product = state.products.find((p) => p.id === a.productId);
+                const variant = a.packagingVariantId
+                  ? state.packagingVariants.find((v) => v.id === a.packagingVariantId)
+                  : null;
                 return (
                   <motion.li
                     key={a.id}
@@ -245,7 +292,7 @@ export function SellerSignalsView() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-extrabold text-[var(--shop-ink)]">{getProductName(a.productId)}</span>
+                        <span className="text-xs font-extrabold text-[var(--shop-ink)]">{getProductName(a.productId)}{variant ? ` — ${variant.label}` : ''}</span>
                         <ShopPill tone={a.urgency === 'URGENT' ? 'coral' : 'neutral'}>
                           {a.urgency === 'URGENT' ? 'Urgente' : 'Normale'}
                         </ShopPill>
@@ -261,7 +308,7 @@ export function SellerSignalsView() {
                       <p className="font-mono-num mt-1 text-[11px] text-[var(--shop-muted)]">
                         {formatDateTime(a.createdAt)}
                         {a.indicatedQty !== null && product
-                          ? ` · Quantité indiquée : ${formatQty(a.indicatedQty, product.stockUnit)}`
+                          ? ` · Quantité indiquée : ${formatQty(a.indicatedQty, a.packagingVariantId ? 'CARTON' : product.stockUnit)}`
                           : ''}
                       </p>
                     </div>

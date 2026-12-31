@@ -25,6 +25,9 @@ export type TicketLine = {
   lineDiscountTotalFcfa: number;
   lineTotalFcfa: number;
   promotionName: string | null;
+  /** Format carton acheté (instantanés figés de la ligne) ; vides pour les lignes legacy PIECE/KG. */
+  packagingLabel: string;
+  packagingSku: string;
 };
 
 export type SaleTicket = {
@@ -139,6 +142,8 @@ async function loadTicket(saleId: string): Promise<Result<SaleTicket>> {
         lineDiscountTotalFcfa: line.lineDiscountTotal,
         lineTotalFcfa: line.lineTotal,
         promotionName: line.promotionNameSnapshot,
+        packagingLabel: line.packagingLabelSnapshot,
+        packagingSku: line.packagingSkuSnapshot,
       })),
       fiscal: {
         legalName: row.organizationLegalName,

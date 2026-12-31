@@ -3,6 +3,8 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { createPackagingVariant, togglePackagingVariant } from '@/server/services/carton-catalog.service';
 import { updateCartonPrice } from '@/server/services/carton-pricing.service';
 import { createPromotion } from '@/server/services/promotion.service';
+import { getSaleTicket } from '@/server/services/ticket.service';
+import { toEscPosInput } from '@/lib/escpos-ticket';
 import { recordOpeningStock } from '@/server/services/opening-stock.service';
 import { createCartonSale, createSale, refundSale } from '@/server/services/sales.service';
 import { variantCondition } from '@/server/services/stock.service';
@@ -390,5 +392,14 @@ describe('T. Vente de cartons au POS (Phase 3)', () => {
     expect(usages[0]?.unit).toBe('CARTON');
     expect(usages[0]?.qty).toBe(2);
     expect(usages[0]?.discountAmount).toBe(4_000);
+
+    // Le ticket expose le format acheté (instantanés) et le reproduit en ESC/POS.
+    const ticket = await getSaleTicket(ctx.owner, sale.data.saleId);
+    expect(ticket.ok).toBe(true);
+    if (!ticket.ok) return;
+    expect(ticket.data.lines).toHaveLength(1);
+    expect(ticket.data.lines[0]?.packagingLabel).toBe('Carton 10 kg');
+    expect(ticket.data.lines[0]?.packagingSku).toBe('MAQ-10KG-T');
+    expect(toEscPosInput(ticket.data).lines[0]?.name).toContain('Carton 10 kg');
   });
 });

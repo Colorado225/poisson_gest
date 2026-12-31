@@ -43,7 +43,6 @@ type ErpContextValue = {
   getProductName: (productId: string) => string;
   getActivePrice: (productId: string, unit?: StockUnit) => number;
   getActivePrices: (productId: string) => { PIECE: number; KG: number };
-  getActivePackaging: (productId: string) => number;
   unreadNotificationsCount: number;
   unreadMessagesCount: number;
 
@@ -83,7 +82,6 @@ type ErpContextValue = {
     priceAmountFcfa?: number;
     unit?: StockUnit;
   }) => Promise<boolean>;
-  updatePackaging: (input: { productId: string; piecesPerCarton: number }) => Promise<boolean>;
   createPackagingVariant: (input: {
     productId: string;
     sku: string;
@@ -115,9 +113,18 @@ type ErpContextValue = {
     expiryDate?: string | null;
     notes?: string;
   }) => Promise<boolean>;
+  recordOpeningStock: (input: {
+    siteId: string;
+    packagingVariantId: string;
+    qty: number;
+    unitCostFcfa: number;
+    expiryDate?: string;
+    note?: string;
+  }) => Promise<boolean>;
   recordDailyCount: (input: {
     siteId: string;
     productId: string;
+    packagingVariantId?: string | null;
     physicalQty: number;
     comment: string;
   }) => Promise<boolean>;
@@ -128,6 +135,7 @@ type ErpContextValue = {
   }) => Promise<boolean>;
   createSellerSignal: (input: {
     productId: string;
+    packagingVariantId?: string | null;
     siteId: string;
     urgency: 'NORMAL' | 'URGENT';
     indicatedQty?: number | null;
@@ -462,16 +470,6 @@ export function ErpProvider({
     [getActivePrice]
   );
 
-  const getActivePackaging = useCallback(
-    (productId: string) => {
-      const packaging = state.packagingVersions.find(
-        (version) => version.productId === productId && version.effectiveTo === null
-      );
-      return packaging?.piecesPerCarton ?? 0;
-    },
-    [state.packagingVersions]
-  );
-
   const unreadNotificationsCount = useMemo(() => {
     if (!currentUser) return 0;
     return state.notifications.filter((notification) => {
@@ -518,7 +516,6 @@ export function ErpProvider({
     getProductName,
     getActivePrice,
     getActivePrices,
-    getActivePackaging,
     unreadNotificationsCount,
     unreadMessagesCount,
 
@@ -531,7 +528,6 @@ export function ErpProvider({
     toggleProductActive: (productId) =>
       mutate('TOGGLE_PRODUCT_ACTIVE', { productId }, 'Statut du produit mis à jour.'),
     updatePrice: (input) => mutate('UPDATE_PRICE', input, 'Nouveau tarif appliqué et historisé.'),
-    updatePackaging: (input) => mutate('UPDATE_PACKAGING', input, 'Conditionnement carton mis à jour.'),
     createPackagingVariant: (input) => mutate('CREATE_PACKAGING_VARIANT', input, 'Format de carton créé.'),
     updatePackagingVariant: (input) => mutate('UPDATE_PACKAGING_VARIANT', input, 'Format de carton ajusté.'),
     togglePackagingVariant: (variantId) =>
@@ -541,6 +537,12 @@ export function ErpProvider({
     updateThreshold: (input) => mutate('UPDATE_THRESHOLD', input, 'Seuil d’alerte enregistré.'),
     recordPortReceipt: (input) =>
       mutate('RECORD_PORT_RECEIPT', input, 'Arrivage enregistré et lot créé au central.'),
+    recordOpeningStock: (input) =>
+      mutate(
+        'RECORD_OPENING_STOCK',
+        { ...input, idempotencyKey: globalThis.crypto?.randomUUID() ?? `opening-${Date.now()}` },
+        'Stock d’ouverture enregistré (lot carton tracé).'
+      ),
     recordDailyCount: (input) => mutate('RECORD_DAILY_COUNT', input, 'Point journalier enregistré.'),
     resolveAnomaly: (input) => mutate('RESOLVE_ANOMALY', input, 'Décision sur anomalie enregistrée.'),
     createSellerSignal: (input) =>

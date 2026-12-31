@@ -5,6 +5,7 @@ import {
   auditLogs,
   expenseCategories,
   expenses,
+  productPackagingVariants,
   products,
   saleLines,
   sales,
@@ -175,6 +176,9 @@ export async function exportPage(actor: Actor, input: unknown): Promise<Result<E
           siteName: sites.name,
           productName: products.name,
           unit: products.stockUnit,
+          packagingVariantId: stockBalances.packagingVariantId,
+          variantLabel: productPackagingVariants.label,
+          variantSku: productPackagingVariants.sku,
           available: stockBalances.availableQty,
           reserved: stockBalances.reservedQty,
           inTransit: stockBalances.inTransitQty,
@@ -182,6 +186,7 @@ export async function exportPage(actor: Actor, input: unknown): Promise<Result<E
         .from(stockBalances)
         .innerJoin(sites, eq(sites.id, stockBalances.siteId))
         .innerJoin(products, eq(products.id, stockBalances.productId))
+        .leftJoin(productPackagingVariants, eq(productPackagingVariants.id, stockBalances.packagingVariantId))
         .where(eq(stockBalances.organizationId, organizationId))
         .orderBy(asc(sites.name), asc(products.name))
         .limit(pageSize)
@@ -189,8 +194,16 @@ export async function exportPage(actor: Actor, input: unknown): Promise<Result<E
 
       return ok({
         dataset,
-        columns: ['Établissement', 'Produit', 'Unité', 'Disponible', 'Réservé', 'En transit'],
-        rows: rows.map((row) => [row.siteName, row.productName, row.unit, row.available, row.reserved, row.inTransit]),
+        columns: ['Établissement', 'Produit', 'Format', 'Unité', 'Disponible', 'Réservé', 'En transit'],
+        rows: rows.map((row) => [
+          row.siteName,
+          row.productName,
+          row.packagingVariantId ? `${row.variantLabel ?? ''} (${row.variantSku ?? ''})` : '—',
+          row.packagingVariantId ? 'CARTON' : row.unit,
+          row.available,
+          row.reserved,
+          row.inTransit,
+        ]),
         page,
         pageSize,
         total,
