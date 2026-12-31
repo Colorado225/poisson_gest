@@ -48,13 +48,22 @@ async function main(): Promise<void> {
       detail: `${tables.rows.length} tables publiques`,
     });
 
-    const migrations = await db.execute<{ name: string }>(
-      sql`select name from drizzle.__drizzle_migrations order by created_at`
+    // La table de suivi Drizzle ne contient que (id, hash, created_at) : compter
+    // les lignes suffit. `to_regclass` évite une erreur SQL si le schéma est absent
+    // (base neuve), afin de rapporter un diagnostic explicite plutôt qu'un échec
+    // de connexion trompeur.
+    const migrations = await db.execute<{ applied: string | null }>(
+      sql`select case
+            when to_regclass('drizzle.__drizzle_migrations') is null then null
+            else (select count(*)::text from drizzle.__drizzle_migrations)
+          end as applied`
     );
+    const appliedRaw = migrations.rows[0]?.applied ?? null;
+    const applied = appliedRaw === null ? 0 : Number(appliedRaw);
     checks.push({
       label: 'Migrations Drizzle',
-      ok: migrations.rows.length >= 3,
-      detail: `${migrations.rows.length} migration(s) appliquée(s)`,
+      ok: appliedRaw !== null && applied >= 3,
+      detail: appliedRaw === null ? 'table de suivi absente — lancer db:migrate' : `${applied} migration(s) appliquée(s)`,
     });
 
     const sales = await db.execute<{ count: string }>(sql`select count(*)::text as count from sales`);
@@ -62,6 +71,22 @@ async function main(): Promise<void> {
       label: 'Données métier',
       ok: true,
       detail: `${sales.rows[0]?.count ?? '0'} vente(s) en base`,
+    });
+
+    const cartons = await db.execute<{ count: string | null }>(
+      sql`select case
+            when to_regclass('public.inventory_cartons') is null then null
+            else (select count(*)::text from public.inventory_cartons)
+          end as count`
+    );
+    const cartonCount = cartons.rows[0]?.count ?? null;
+    checks.push({
+      label: 'Cartons physiques (prix au kg)',
+      ok: cartonCount !== null,
+      detail:
+        cartonCount === null
+          ? 'tables de la refonte cartons absentes — migration 0022_carton_physical_kg requise'
+          : `${cartonCount} carton(s) tracé(s)`,
     });
 
     checks.push({

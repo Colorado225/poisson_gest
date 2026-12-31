@@ -115,3 +115,27 @@ un no-op — le moteur embarqué PGlite reste utilisé en développement.
 Câbler l'auth Supabase reviendrait à remplacer le modèle d'authentification et de
 permissions existant (tests B et RBAC) : décision produit à prendre, hors
 périmètre d'un simple déploiement.
+
+## 8. Journal des déploiements de production
+
+| Date (UTC) | Commit | Projet Vercel | Déploiement | Migration | État |
+|---|---|---|---|---|---|
+| 2026-12-31 20:08 | `d3f38b7` (merge PR #26 — refonte cartons/kilogrammes) | `poissonneriepro-ci` (`prj_HrEpmJg8L8WpEiovTGt30SKbyPF1`) | `dpl_DU26YYyMB5BQSRQofebANyzZbW8o` | `0022_carton_physical_kg` appliquée (23 migrations au total) | `READY` / `PROMOTED` — alias `poissonneriepro-ci.vercel.app` |
+
+Constats de la mise en production du 2026-12-31 :
+
+- La commande de build Vercel est `npm run db:migrate && npm run build` : la migration
+  `0022_carton_physical_kg` a donc été appliquée automatiquement par le build, sur la
+  connexion directe (`DATABASE_URL_UNPOOLED`), avant la promotion de l'alias.
+- Base cible : projet Supabase « Gestion_stock » (`vewknxdnlsmosbkzymtu`, `eu-central-2`).
+  Vérifications post-déploiement : 23 migrations enregistrées dans `drizzle.__drizzle_migrations`,
+  les tables de la refonte (`inventory_cartons`, `product_kg_price_versions`,
+  `supplier_receipt_cartons`, `stock_transfer_carton_items`, `sale_carton_allocations`) existent,
+  et les colonnes poids/prix au kg (`stock_balances.*_weight_grams`, `inventory_lots.total_weight_grams`,
+  `sale_lines.price_per_kg_fcfa_snapshot`, `sale_lines.total_weight_grams_snapshot`,
+  `sale_lines.kg_price_version_id`) sont présentes.
+- Comptes existants au moment du déploiement : un propriétaire (`admingest@poisson.com`) et un
+  responsable central (`entrepot@poisson.com`) — aucune donnée de démonstration (`SEED_DEMO_DATA=false`).
+- `GET /connexion` répond 200 et n'affiche aucun compte de démonstration.
+- Le préflight `npm run db:preflight` lit désormais la table de suivi Drizzle par `count(*)`
+  (elle ne possède que `id`, `hash`, `created_at`) et contrôle la présence des tables cartons.
