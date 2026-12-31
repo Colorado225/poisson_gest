@@ -85,6 +85,20 @@
       "when": 1798718749012,
       "tag": "0011_supplier_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798718750012,
+      "tag": "0012_add_supplier_document_type",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798718751012,
+      "tag": "0013_supplier_documents",
+      "breakpoints": true
     }
   ]
 }

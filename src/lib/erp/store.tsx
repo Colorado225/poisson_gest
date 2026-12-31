@@ -216,6 +216,17 @@ type ErpContextValue = {
     lines: { packagingVariantId: string; qtyCartons: number; unitCostFcfa: number; expiryDate?: string }[];
   }) => Promise<boolean>;
   validateSupplierReceipt: (input: { receiptId: string; decision: 'VALIDATE' | 'REJECT'; note?: string }) => Promise<boolean>;
+  confirmSupplierDocument: (input: {
+    receiptId: string;
+    documentType: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    sha256: string;
+    storageKey: string;
+    notes?: string;
+  }) => Promise<boolean>;
+  voidSupplierDocument: (input: { documentId: string; reason: string }) => Promise<boolean>;
   createExpense: (input: {
     title: string;
     categoryId: string;
@@ -531,6 +542,8 @@ export function ErpProvider({
     recordSupplierReceipt: (input) => mutate('RECORD_SUPPLIER_RECEIPT', input, 'Réception enregistrée — validation propriétaire requise.'),
     validateSupplierReceipt: (input) =>
       mutate('VALIDATE_SUPPLIER_RECEIPT', input, input.decision === 'VALIDATE' ? 'Réception validée : lots créés en stock.' : 'Réception refusée.'),
+    confirmSupplierDocument: (input) => mutate('CONFIRM_SUPPLIER_DOCUMENT', input, 'Document enregistré.'),
+    voidSupplierDocument: (input) => mutate('VOID_SUPPLIER_DOCUMENT', input, 'Document annulé.'),
     createExpense: (input) => mutate('CREATE_EXPENSE', input, 'Dépense validée et imputée.'),
     createExpenseCategory: (input) =>
       mutate('CREATE_EXPENSE_CATEGORY', input, 'Catégorie de charge ajoutée.'),

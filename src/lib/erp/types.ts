@@ -186,6 +186,26 @@ export type SupplierReceiptLine = {
   lotId: string | null;
 };
 
+export type SupplierDocumentType = 'DELIVERY_NOTE' | 'INVOICE' | 'PAYMENT_PROOF' | 'OTHER';
+
+/** Métadonnées d'un document numérisé (Phase 5) — jamais la clé de stockage ni le binaire. */
+export type SupplierDocument = {
+  id: string;
+  supplierId: string;
+  supplierReceiptId: string | null;
+  documentType: SupplierDocumentType;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  version: number;
+  notes: string;
+  uploadedByName: string;
+  voidedAt: string | null;
+  voidReason: string;
+  createdAt: string;
+};
+
 export type SupplierReceipt = {
   id: string;
   reference: string;
@@ -671,6 +691,7 @@ export type ErpDatabaseState = {
   suppliers: Supplier[];
   portReceipts: PortReceipt[];
   supplierReceipts: SupplierReceipt[];
+  supplierDocuments: SupplierDocument[];
   lots: InventoryLot[];
   balances: StockBalance[];
   movements: StockMovement[];

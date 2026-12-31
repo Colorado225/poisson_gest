@@ -5,6 +5,7 @@ import { useErp } from '../../lib/erp/store';
 import { formatDateTime, formatFcfa, formatMovementType, formatQty, SPRING_SNAPPY } from '../../lib/erp/format';
 import { downloadCsv } from '../../lib/erp/csv';
 import { Modal, MotionCard, MotionGrid, PageHeader, ProductThumb, StatusText, Field } from '../../components/ui/Primitives';
+import { ReceiptDocuments } from '../../components/SupplierDocumentControls';
 import type { Site } from '../../lib/erp/types';
 
 type SiteFormState = {
@@ -949,6 +950,12 @@ export function OwnerStocksAndAnomaliesView() {
                       </div>
                     ))}
                   </div>
+                  <div className="flex flex-wrap gap-2">
+                    <a href={`/api/supplier-receipts/${receipt.id}/pdf`} target="_blank" rel="noopener" className="erp-btn-secondary">
+                      Bon de réception (PDF)
+                    </a>
+                  </div>
+                  <ReceiptDocuments receiptId={receipt.id} documents={state.supplierDocuments} canUpload canVoid />
                   {receipt.status === 'PENDING_OWNER_VALIDATION' && (
                     <div className="space-y-3 pt-1">
                       <input

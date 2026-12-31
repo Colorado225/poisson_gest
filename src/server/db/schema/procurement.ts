@@ -9,7 +9,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
-import { lotStatusEnum, stockUnitEnum, supplierReceiptStatusEnum } from './enums';
+import { lotStatusEnum, stockUnitEnum, supplierDocumentTypeEnum, supplierReceiptStatusEnum } from './enums';
 import { organizations, sites, users } from './organization';
 import { productPackagingVariants, productPackagingVersions, products, suppliers } from './catalog';
 
@@ -230,4 +230,62 @@ export const supplierReceiptEvents = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('supplier_receipt_events_receipt_idx').on(table.receiptId, table.createdAt)]
+);
+
+/**
+ * Documents fournisseurs numérisés (Phase 5) : bordereaux et pièces
+ * rattachées EXCLUSIVEMENT à une réception (ou, à terme, à une facture ou
+ * un paiement de la Phase 6 — colonnes réservées, FK ajoutées alors).
+ * Le binaire vit dans le bucket privé `supplier-documents` ; la base ne
+ * conserve que les métadonnées et l'empreinte SHA-256 vérifiée côté
+ * serveur. `version` forme une chaîne par (rattachement, type) : un
+ * remplacement numérise une nouvelle version, jamais un écrasement.
+ * `supplier_id` est dénormalisé (cohérence contrôlée par le service) pour
+ * les requêtes par fournisseur. Un document annulé (`voided_at`) reste
+ * consultable par le propriétaire comme preuve, barré dans l'interface.
+ */
+export const supplierDocuments = pgTable(
+  'supplier_documents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    supplierId: uuid('supplier_id')
+      .notNull()
+      .references(() => suppliers.id, { onDelete: 'restrict' }),
+    supplierReceiptId: uuid('supplier_receipt_id').references(() => supplierReceipts.id, { onDelete: 'restrict' }),
+    invoiceId: uuid('invoice_id'),
+    paymentId: uuid('payment_id'),
+    documentType: supplierDocumentTypeEnum('document_type').notNull(),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    storageBucket: text('storage_bucket').notNull().default('supplier-documents'),
+    storageKey: text('storage_key').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    sha256: text('sha256').notNull(),
+    version: integer('version').notNull().default(1),
+    notes: text('notes').notNull().default(''),
+    uploadedBy: uuid('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
+    uploadedByName: text('uploaded_by_name').notNull().default(''),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: uuid('voided_by').references(() => users.id, { onDelete: 'set null' }),
+    voidReason: text('void_reason').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'supplier_document_single_link',
+      sql`(((${table.supplierReceiptId} IS NOT NULL)::integer + (${table.invoiceId} IS NOT NULL)::integer + (${table.paymentId} IS NOT NULL)::integer) = 1)`
+    ),
+    check('supplier_document_size_positive', sql`${table.sizeBytes} > 0 AND ${table.sizeBytes} <= 15000000`),
+    check('supplier_document_sha256_format', sql`${table.sha256} ~ '^[0-9a-f]{64}$'`),
+    check('supplier_document_version_positive', sql`${table.version} >= 1`),
+    index('supplier_documents_receipt_idx').on(table.organizationId, table.supplierReceiptId, table.createdAt),
+    index('supplier_documents_supplier_idx').on(table.organizationId, table.supplierId, table.createdAt),
+    index('supplier_documents_sha256_idx').on(table.organizationId, table.sha256),
+    uniqueIndex('supplier_documents_receipt_version_uq')
+      .on(table.organizationId, table.supplierReceiptId, table.documentType, table.version)
+      .where(sql`${table.supplierReceiptId} IS NOT NULL`),
+  ]
 );
