@@ -12,7 +12,7 @@ import { OwnerReplenishmentsView } from '../../features/owner/OwnerReplenishment
 import {
   OwnerPurchasesAnalyticsView,
   OwnerSupplierAccountsView,
-  OwnerSupplierInvoicesView,
+  OwnerSupplierInvoicesView, OwnerSuppliersView,
   OwnerSupplierPaymentsView,
 } from '../../features/owner/OwnerSupplierFinance';
 import {
@@ -48,6 +48,7 @@ export type ViewKey =
   | 'owner-replenishments'
   | 'owner-stocks'
   | 'owner-expenses'
+  | 'owner-suppliers'
   | 'owner-supplier-invoices'
   | 'owner-supplier-payments'
   | 'owner-supplier-accounts'
@@ -96,6 +97,8 @@ export function ViewHost({ view }: { view: ViewKey }) {
       return <OwnerStocksAndAnomaliesView />;
     case 'owner-expenses':
       return <OwnerExpensesView />;
+    case 'owner-suppliers':
+      return <OwnerSuppliersView />;
     case 'owner-supplier-invoices':
       return <OwnerSupplierInvoicesView />;
     case 'owner-supplier-payments':

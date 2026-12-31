@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Banknote, Check, FileText, Plus, Scale, X } from 'lucide-react';
+import { Banknote, Check, FileText, Plus, Scale, Truck, X } from 'lucide-react';
 import { useErp } from '../../lib/erp/store';
 import { formatDateShort, formatDateTime, formatFcfa } from '../../lib/erp/format';
 import { EmptyState, Field, Modal, PageHeader } from '../../components/ui/Primitives';
@@ -822,6 +822,254 @@ export function OwnerPurchasesAnalyticsView() {
           <p className="mt-2 text-[11px] text-slate-500">Depuis l'origine, ventes cartons terminées ; COGS au coût figé des lots consommés (FEFO/FIFO).</p>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ───────────────────────────── Annuaire fournisseurs ───────────────────────────── */
+
+/**
+ * Annuaire fournisseurs (propriétaire uniquement) : coordonnées légales,
+ * conditions de paiement, soldes de compte et volume de réceptions.
+ * La création réutilise la même commande que l'écran Stocks (Phase 4) ;
+ * les factures/paiements se saisissent dans leurs onglets dédiés.
+ */
+export function OwnerSuppliersView() {
+  const { state, createSupplier } = useErp();
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({
+    name: '',
+    code: '',
+    origin: '',
+    contact: '',
+    phone: '',
+    email: '',
+    address: '',
+    taxId: '',
+    tradeRegister: '',
+    paymentTerms: '',
+    notes: '',
+  });
+
+  const set =
+    (key: keyof typeof form) =>
+    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setForm({ ...form, [key]: e.target.value });
+
+  const balanceOf = (id: string) =>
+    state.supplierBalances.find((b) => b.supplierId === id)?.balanceFcfa ?? 0;
+  const receiptsCountOf = (id: string) =>
+    state.supplierReceipts.filter((r) => r.supplierId === id).length;
+  const suppliers = [...state.suppliers].sort((a, b) => a.name.localeCompare(b.name));
+  const totalBalance = state.supplierBalances.reduce((sum, b) => sum + b.balanceFcfa, 0);
+  const activeCount = suppliers.filter((s) => s.isActive).length;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = form.code.trim();
+    const created = await createSupplier({
+      name: form.name,
+      code: trimmed ? trimmed : undefined,
+      origin: form.origin,
+      contact: form.contact,
+      phone: form.phone,
+      email: form.email,
+      address: form.address,
+      taxId: form.taxId,
+      tradeRegister: form.tradeRegister,
+      paymentTerms: form.paymentTerms,
+      notes: form.notes,
+    });
+    if (created) {
+      setOpen(false);
+      setForm({
+        name: '',
+        code: '',
+        origin: '',
+        contact: '',
+        phone: '',
+        email: '',
+        address: '',
+        taxId: '',
+        tradeRegister: '',
+        paymentTerms: '',
+        notes: '',
+      });
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Fournisseurs"
+        description="Annuaire des fournisseurs : coordonnées légales, conditions de paiement, soldes de compte et réceptions. Factures et paiements se saisissent dans leurs onglets dédiés."
+        actions={
+          <button onClick={() => setOpen(true)} className="erp-btn-primary w-full sm:w-auto">
+            <Plus className="h-4 w-4" /> Nouveau fournisseur
+          </button>
+        }
+      />
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="erp-card p-5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <Truck className="h-4 w-4 text-sky-600" />
+            Fournisseurs
+          </div>
+          <div className="mt-2 font-mono-num text-xl font-bold text-slate-900 dark:text-slate-100">
+            {activeCount}
+            {suppliers.length !== activeCount ? <span className="text-sm text-slate-400"> / {suppliers.length}</span> : null}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">actifs sur {suppliers.length} référencés</p>
+        </div>
+        <div className="erp-card p-5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <Scale className="h-4 w-4 text-sky-600" />
+            Solde net total
+          </div>
+          <div
+            className={`mt-2 font-mono-num text-xl font-bold ${
+              totalBalance > 0
+                ? 'text-rose-600 dark:text-rose-400'
+                : totalBalance < 0
+                  ? 'text-teal-600 dark:text-teal-400'
+                  : 'text-slate-500'
+            }`}
+          >
+            {formatFcfa(totalBalance)}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            {totalBalance > 0 ? 'Reste à payer aux fournisseurs' : totalBalance < 0 ? 'Avance en notre faveur' : 'Tous les comptes sont soldés'}
+          </p>
+        </div>
+        <div className="erp-card p-5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <FileText className="h-4 w-4 text-sky-600" />
+            Réceptions fournisseurs
+          </div>
+          <div className="mt-2 font-mono-num text-xl font-bold text-slate-900 dark:text-slate-100">
+            {state.supplierReceipts.length}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">bordereaux enregistrés, validés ou en attente</p>
+        </div>
+      </div>
+
+      {suppliers.length === 0 ? (
+        <EmptyState
+          title="Aucun fournisseur référencé"
+          description="Créez votre premier fournisseur pour enregistrer des réceptions, des factures et des paiements."
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {suppliers.map((supplier) => {
+            const balance = balanceOf(supplier.id);
+            return (
+              <div key={supplier.id} className="erp-card space-y-3 p-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+                    <Truck className="h-4 w-4 text-sky-600" />
+                    {supplier.name}
+                  </span>
+                  {supplier.code && (
+                    <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                      {supplier.code}
+                    </span>
+                  )}
+                  {!supplier.isActive && (
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-red-500">Inactif</span>
+                  )}
+                </div>
+                <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                  {supplier.origin && <p>Origine : {supplier.origin}</p>}
+                  {supplier.contact && <p>Contact : {supplier.contact}</p>}
+                  {supplier.phone && <p>Téléphone : {supplier.phone}</p>}
+                  {supplier.email && <p>E-mail : {supplier.email}</p>}
+                  {supplier.address && <p>Adresse : {supplier.address}</p>}
+                  {supplier.taxId && <p>NCC : {supplier.taxId}</p>}
+                  {supplier.tradeRegister && <p>RCCM : {supplier.tradeRegister}</p>}
+                  {supplier.paymentTerms && <p>Conditions : {supplier.paymentTerms}</p>}
+                  {supplier.notes && <p className="text-slate-400">{supplier.notes}</p>}
+                </div>
+                <div className="border-t border-[var(--border-subtle)] pt-3">
+                  <div
+                    className={`font-mono-num text-lg font-bold ${
+                      balance > 0
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : balance < 0
+                          ? 'text-teal-600 dark:text-teal-400'
+                          : 'text-slate-500'
+                    }`}
+                  >
+                    {formatFcfa(balance)}
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    {balance > 0
+                      ? 'Reste à payer à ce fournisseur'
+                      : balance < 0
+                        ? 'Avance en notre faveur'
+                        : 'Compte soldé'}
+                    {' · '}
+                    {receiptsCountOf(supplier.id)} réception{receiptsCountOf(supplier.id) > 1 ? 's' : ''}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Nouveau fournisseur"
+        description="Coordonnées légales et conditions de paiement — modifiables plus tard via les réglages fournisseurs."
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Nom du fournisseur *">
+              <input required value={form.name} onChange={set('name')} className="erp-input" />
+            </Field>
+            <Field label="Code (optionnel)">
+              <input value={form.code} onChange={set('code')} className="erp-input font-mono-num" placeholder="Ex. FOURN-A" />
+            </Field>
+            <Field label="Origine">
+              <input value={form.origin} onChange={set('origin')} className="erp-input" />
+            </Field>
+            <Field label="Contact">
+              <input value={form.contact} onChange={set('contact')} className="erp-input" />
+            </Field>
+            <Field label="Téléphone">
+              <input value={form.phone} onChange={set('phone')} className="erp-input font-mono-num" />
+            </Field>
+            <Field label="E-mail">
+              <input type="email" value={form.email} onChange={set('email')} className="erp-input" />
+            </Field>
+            <Field label="Adresse">
+              <input value={form.address} onChange={set('address')} className="erp-input" />
+            </Field>
+            <Field label="NCC (taxe)">
+              <input value={form.taxId} onChange={set('taxId')} className="erp-input font-mono-num" />
+            </Field>
+            <Field label="RCCM">
+              <input value={form.tradeRegister} onChange={set('tradeRegister')} className="erp-input font-mono-num" />
+            </Field>
+            <Field label="Conditions de paiement">
+              <input value={form.paymentTerms} onChange={set('paymentTerms')} className="erp-input" placeholder="Ex. 30 jours fin de mois" />
+            </Field>
+          </div>
+          <Field label="Notes">
+            <textarea rows={2} value={form.notes} onChange={set('notes')} className="erp-input" />
+          </Field>
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setOpen(false)} className="erp-btn-secondary">
+              <X className="h-4 w-4" /> Annuler
+            </button>
+            <button type="submit" className="erp-btn-primary">
+              <Check className="h-4 w-4" /> Créer le fournisseur
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
