@@ -37,6 +37,28 @@ Les gates serveur lisent la ligne `sites` de la vente — jamais
 l'organisation — donc le déploiement progressif est sûr : activer la
 boutique A ne change rien pour la boutique B.
 
+## État production vérifié le 2026-12-31
+
+Audit lecture seule de la base de production (projet Supabase
+`Gestion_stock`) et des variables Vercel :
+
+- **1 organisation, 1 compte utilisateur** (le propriétaire) ;
+- **0 établissement** (ni central ni boutique), 0 produit,
+  0 variante carton, 0 prix ouvert, 0 fournisseur, 0 vente ;
+- l'application en ligne répond normalement (`/connexion`) ;
+- variables Vercel inchangées (8) : `SUPABASE_SERVICE_ROLE_KEY`
+  **toujours absente**, `NODE_TLS_REJECT_UNAUTHORIZED=0` toujours
+  présent, `AUTH_SECRET` toujours signalé `readable-secret`.
+
+La production est donc une coquille prête à paramétrer : la bascule
+carton suppose d'abord, dans l'UI propriétaire, la création de
+l'entrepôt central et de la ou les boutiques (Établissements), puis
+produits, formats cartons et prix, puis la dotation de stock — la
+checklist ci-dessous s'applique ensuite, boutique par boutique.
+Aucune donnée ne doit être insérée directement en base : tout passe
+par les écrans et services existants (stock créé à la validation
+propriétaire uniquement).
+
 ## Checklist de bascule d'une boutique
 
 À faire **avant** d'activer, dans l'UI propriétaire :

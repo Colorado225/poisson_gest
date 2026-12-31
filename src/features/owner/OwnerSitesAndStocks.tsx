@@ -88,12 +88,12 @@ export function OwnerSitesView() {
   const { state, getActivePrices, createSite, createUser, setSiteCartonSalesActivation, pending } = useErp();
   const [confirmDeactivationSiteId, setConfirmDeactivationSiteId] = useState<string | null>(null);
   const [siteModalOpen, setSiteModalOpen] = useState(false);
-  const [siteForm, setSiteForm] = useState<SiteFormState>({
+  const [siteForm, setSiteForm] = useState<SiteFormState>(() => ({
     type: 'SHOP',
     name: '',
-    code: 'SHOP_A',
+    code: suggestSiteCode('SHOP', state.sites),
     location: '',
-  });
+  }));
   const [codeEdited, setCodeEdited] = useState(false);
   const [withManager, setWithManager] = useState(true);
   const [siteManagerName, setSiteManagerName] = useState('');
