@@ -2,7 +2,7 @@
  * Application des migrations Drizzle sur la base cible.
  *
  * Utilise DATABASE_URL_UNPOOLED (connexion directe) lorsqu'elle est disponible :
- * les opérations DDL sont plus fiables hors pooler sur Neon.
+ * les opérations DDL sont plus fiables hors pooler (connexion directe Supabase).
  */
 import 'dotenv/config';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -15,11 +15,8 @@ async function main(): Promise<void> {
     console.error('DATABASE_URL (ou DATABASE_URL_UNPOOLED) est requis pour migrer.');
     process.exit(1);
   }
-  const pool = new Pool({
-    connectionString: url,
-    max: 1,
-    ...(/neon\.tech/.test(url) ? { ssl: { rejectUnauthorized: false } } : {}),
-  });
+  // TLS piloté par `sslmode=require` dans l'URL de connexion.
+  const pool = new Pool({ connectionString: url, max: 1 });
   try {
     const db = drizzle(pool);
     await migrate(db, { migrationsFolder: 'drizzle' });

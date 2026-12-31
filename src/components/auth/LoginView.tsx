@@ -208,8 +208,8 @@ export function LoginView({ demoAccounts }: { demoAccounts: DemoAccount[] }) {
                 ))}
               </div>
               <p className="text-[10px] leading-relaxed text-[var(--text-muted)]">
-                Ces comptes n’existent que sur le moteur de démonstration local. Sur Neon, la connexion
-                se fait uniquement par mot de passe.
+                Ces comptes n’existent que sur le moteur de démonstration local. Sur la base distante
+                (Supabase), la connexion se fait uniquement par mot de passe.
               </p>
             </motion.div>
           )}

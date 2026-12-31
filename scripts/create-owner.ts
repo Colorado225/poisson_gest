@@ -42,7 +42,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const pool = new Pool({ connectionString: url, max: 1, ...(/neon\.tech/.test(url) ? { ssl: { rejectUnauthorized: false } } : {}) });
+  const pool = new Pool({ connectionString: url, max: 1 });
   try {
     const db = drizzle(pool);
     await migrate(db, { migrationsFolder: 'drizzle' });

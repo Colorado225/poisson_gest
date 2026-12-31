@@ -1,6 +1,6 @@
 /**
- * Preflight Neon : vérifie qu'une instance PostgreSQL distante est joignable,
- * migrée et exploitable par l'application — avant tout déploiement.
+ * Preflight base distante : vérifie que l'instance PostgreSQL (Supabase) est
+ * joignable, migrée et exploitable par l'application — avant tout déploiement.
  *
  *   npm run db:preflight            # utilise DATABASE_URL_UNPOOLED, sinon DATABASE_URL
  *
@@ -24,14 +24,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const pooled = /-pooler\./.test(url);
+  const pooled = /\.pooler\.supabase\.com/.test(url) || /-pooler/.test(url);
   const checks: Check[] = [];
-  const pool = new Pool({
-    connectionString: url,
-    max: 1,
-    connectionTimeoutMillis: 10_000,
-    ...(/neon\.tech/.test(url) ? { ssl: { rejectUnauthorized: false } } : {}),
-  });
+  // TLS piloté par `sslmode=require` dans l'URL de connexion.
+  const pool = new Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 10_000 });
   const db = drizzle(pool);
 
   try {
@@ -71,7 +67,7 @@ async function main(): Promise<void> {
     checks.push({
       label: 'Chaîne de connexion',
       ok: true,
-      detail: pooled ? 'poolée (-pooler) — appropriée au runtime applicatif' : 'directe — appropriée aux migrations',
+      detail: pooled ? 'poolée (Supavisor, port 6543) — appropriée au runtime applicatif' : 'directe (port 5432) — appropriée aux migrations',
     });
   } catch (error) {
     checks.push({

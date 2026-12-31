@@ -24,7 +24,7 @@ navigateur.
 |---|---|
 | `localStorage` comme source de vérité | Interdit par MAJ.md : pas de transaction, pas de RBAC, pas d'audit fiable. |
 | `signInAsUser` / `signInByEmail` (changement de rôle par menu) | Remplacé par une authentification email + mot de passe et des sessions serveur. |
-| Sauvegarde/restauration JSON (upload client) | Remplacée par les sauvegardes PostgreSQL (Neon / `pg_dump`) ; un import client est un vecteur d'injection et un moyen de contourner l'audit. |
+| Sauvegarde/restauration JSON (upload client) | Remplacée par les sauvegardes PostgreSQL (Supabase / `pg_dump`) ; un import client est un vecteur d'injection et un moyen de contourner l'audit. |
 | Données de poisson découpé (`CUT`, filets, darnes) | MAJ.md interdit tout SKU de découpe : aucune conversion n'a été tentée, ces enregistrements ne sont pas repris. |
 | `src/index.css` dupliqué | Fusionné dans `src/app/globals.css` (source unique de styles). |
 

@@ -1,7 +1,7 @@
 # MASTER PROMPT — POISSONNERIEPRO CI
 ## Reconstruction intégrale d'un ERP professionnel de gestion de poissonnerie
 
-**Architecture : Next.js + TypeScript + Tailwind CSS + shadcn/ui + Motion + Neon PostgreSQL + Drizzle ORM**
+**Architecture : Next.js + TypeScript + Tailwind CSS + shadcn/ui + Motion + Supabase PostgreSQL + Drizzle ORM**
 
 **Dépôt GitHub :** `https://github.com/Colorado225/Poissonnerie_gestion.git`
 
@@ -38,7 +38,7 @@ Il faut reconstruire le projet avec :
 
 - Une architecture moderne et maintenable.
 - Une nouvelle organisation du code.
-- Une base de données Neon comme source unique de vérité.
+- Une base de données Supabase (PostgreSQL) comme source unique de vérité.
 - Une logique métier claire.
 - Une séparation stricte des rôles.
 - Un système de validation des opérations sensibles.
@@ -220,7 +220,7 @@ Utiliser exclusivement la stack suivante comme fondation :
 | Composants | shadcn/ui |
 | Animations | Motion for React |
 | Package animation | `motion` |
-| Base de données | Neon PostgreSQL |
+| Base de données | Supabase PostgreSQL |
 | ORM | Drizzle ORM |
 | Migrations | Drizzle Kit |
 | Validation | Zod |
@@ -244,7 +244,7 @@ Règles :
 - Server Components par défaut.
 - Client Components uniquement pour les interfaces interactives.
 - Accès aux données uniquement côté serveur.
-- Accès Neon jamais exposé au navigateur.
+- Accès à la base jamais exposé au navigateur.
 - Logique métier dans une couche serveur dédiée.
 - Validation Zod pour toutes les entrées.
 - Autorisation côté serveur pour chaque mutation.
@@ -258,9 +258,9 @@ Utiliser une couche DAL (Data Access Layer) comme point de contrôle des accès 
 
 Ne pas placer la logique métier dans les composants React.
 
-## 3.3 Base de données Neon
+## 3.3 Base de données Supabase
 
-Neon PostgreSQL est la source unique de vérité.
+Supabase PostgreSQL est la source unique de vérité.
 
 Créer des environnements distincts :
 
@@ -289,7 +289,7 @@ Créer des migrations versionnées et reproductibles.
 
 Les opérations qui impliquent plusieurs modifications métier doivent être transactionnelles.
 
-Pour Neon, choisir un driver compatible avec les transactions interactives nécessaires aux opérations de stock, de caisse et de transferts. Ne pas utiliser un mode de connexion ne prenant pas en charge les transactions nécessaires.
+Choisir un driver compatible avec les transactions interactives nécessaires aux opérations de stock, de caisse et de transferts. Ne pas utiliser un mode de connexion ne prenant pas en charge les transactions nécessaires (le pooler Supabase en mode transaction convient à l'application serverless).
 
 ## 3.4 Authentification
 
@@ -1313,7 +1313,7 @@ La seule autorisation valable provient du workflow de réapprovisionnement enreg
 
 ---
 
-# PARTIE 14 — MODÈLE DE DONNÉES NEON / DRIZZLE
+# PARTIE 14 — MODÈLE DE DONNÉES SUPABASE / DRIZZLE
 
 Construire un schéma relationnel PostgreSQL normalisé et documenté.
 
@@ -2041,7 +2041,7 @@ Créer une branche dédiée à la refonte.
 
 Ne pas écraser les données réelles.
 
-## 20.3 Migration vers Neon
+## 20.3 Migration vers Supabase
 
 Préparer un processus d'import :
 
@@ -2120,13 +2120,13 @@ Actions :
 - Configurer Tailwind.
 - Installer shadcn/ui.
 - Installer Motion.
-- Configurer Neon.
+- Configurer Supabase.
 - Configurer Drizzle.
 - Configurer Zod.
 - Configurer les tests.
 - Créer les layouts.
 
-Critère : application compilable, connexion Neon fonctionnelle et première migration exécutée sur l'environnement de développement.
+Critère : application compilable, connexion Supabase fonctionnelle et première migration exécutée sur l'environnement de développement.
 
 ## PHASE 2 — AUTHENTIFICATION ET RÔLES
 
@@ -2527,7 +2527,7 @@ Exiger :
 
 1. Le nouveau projet Next.js fonctionnel.
 2. L'architecture technique documentée.
-3. Le schéma Neon/Drizzle complet.
+3. Le schéma Supabase/Drizzle complet.
 4. Les migrations PostgreSQL.
 5. Le système d'authentification.
 6. Les trois espaces utilisateurs.

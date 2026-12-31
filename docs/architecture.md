@@ -16,7 +16,7 @@ Next.js App Router ──► src/app/(erp)/layout.tsx  ── requirePageActor()
   └── DAL ── src/server/dal/snapshot.ts ── instantané filtré (rôle + établissement)
                     │
                     ▼
-           Drizzle ORM ── PostgreSQL Neon (prod) / PGlite (dev, tests)
+           Drizzle ORM ── PostgreSQL Supabase (prod) / PGlite (dev, tests)
 ```
 
 Trois principes structurent le code :
@@ -47,7 +47,7 @@ Trois principes structurent le code :
 `src/server/db/client.ts` expose un type unique `Database`
 (`NodePgDatabase<typeof schema>`, `casing: 'snake_case'`) :
 
-- `DATABASE_URL` présent → `pg.Pool` (Neon, TLS), pool partagé, singleton.
+- `DATABASE_URL` présent → `pg.Pool` (Supabase, TLS via `sslmode=require`), pool partagé, singleton.
 - Sinon → **PGlite** dans `.data/pglite`, migrations appliquées au démarrage,
   seed automatique sauf si `SEED_DEMO_DATA=false`.
 
@@ -95,7 +95,7 @@ PGlite en mémoire avec le même schéma que la production.
 | Décision | Motif |
 |---|---|
 | Reprise des vues existantes comme couche de présentation | Conserver une UI métier déjà riche tout en remplaçant la source de vérité (localStorage) par PostgreSQL. |
-| PGlite pour le développement et les tests | Aucun serveur PostgreSQL disponible dans l'environnement ; SQL identique à Neon. |
+| PGlite pour le développement et les tests | Aucun serveur PostgreSQL disponible dans l'environnement ; SQL identique à Supabase. |
 | Journal immuable par triggers | Empêche toute réécriture de l'historique, même en cas d'erreur applicative. |
 | Instantané plutôt que cache client | Élimine les états divergents entre deux postes (deux boutiques, un entrepôt). |
 | `MotionConfig reducedMotion="user"` | Respecte les préférences d'accessibilité. |

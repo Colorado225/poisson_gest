@@ -1563,7 +1563,7 @@ export function OwnerSettingsView() {
     <div className="space-y-6">
       <PageHeader
         title="Paramètres & gouvernance des données"
-        description="Configuration de l’organisation, source de vérité PostgreSQL (Neon) et exports d’exploitation contrôlés."
+        description="Configuration de l’organisation, source de vérité PostgreSQL (Supabase) et exports d’exploitation contrôlés."
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -1596,8 +1596,8 @@ export function OwnerSettingsView() {
         <div className="erp-card p-5 space-y-3">
           <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Source de vérité & sauvegardes</h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-            Les données opérationnelles vivent exclusivement dans PostgreSQL (Neon). Les sauvegardes
-            sont gérées par la base : instantanés Neon (restauration à un instant précis) et
+            Les données opérationnelles vivent exclusivement dans PostgreSQL (Supabase). Les sauvegardes
+            sont gérées par la base : instantanés et restauration à un instant précis (PITR) côté Supabase, et
             <span className="font-semibold"> pg_dump</span> planifié. Aucun fichier JSON local n’est une source
             opérationnelle.
           </p>

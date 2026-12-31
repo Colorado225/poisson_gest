@@ -7,7 +7,7 @@ Date de livraison : 30 décembre 2026. Branche : `arena/995b27c1-poisson-gest`.
 ## 1. Résumé
 
 Le prototype Vite/localStorage a été reconstruit **dans le même dépôt** en
-application Next.js 15 (App Router) adossée à PostgreSQL (Neon en production,
+application Next.js 15 (App Router) adossée à PostgreSQL (Supabase en production,
 PGlite en développement et en test). Les trois espaces (propriétaire, entrepôt,
 vendeur) sont opérationnels, protégés par une authentification serveur et un
 RBAC vérifié côté serveur. Toutes les règles impératives de `MAJ.md` sont

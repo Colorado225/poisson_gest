@@ -32,7 +32,7 @@ function requireAuthSecret(): void {
   if (secret.length >= 32) return;
 
   // Développement embarqué : un secret local aléatoire est généré une fois dans
-  // .data (jamais versionné). En production ou avec Neon, aucun repli n'existe.
+  // .data (jamais versionné). En production ou avec une base distante, aucun repli n'existe.
   const embedded = !process.env.DATABASE_URL && process.env.NODE_ENV !== 'production';
   if (embedded) {
     try {

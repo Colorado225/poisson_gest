@@ -3,7 +3,7 @@
 ERP de gestion d'une poissonnerie multi-établissements à Abidjan (Côte d'Ivoire) :
 **un entrepôt central**, **deux boutiques de détail**, un propriétaire décisionnaire.
 
-> Trois espaces, une seule source de vérité : PostgreSQL (Neon en production,
+> Trois espaces, une seule source de vérité : PostgreSQL (Supabase en production,
 > moteur embarqué PGlite en développement). Aucune donnée métier ne vit dans le
 > navigateur.
 
@@ -24,7 +24,7 @@ Un vendeur ne peut jamais lire ni modifier les données de l'autre boutique.
 
 Next.js 15 (App Router, Server Actions) · TypeScript strict · Tailwind CSS v4 ·
 Motion (`motion/react`) · Recharts · Lucide · Zod · Drizzle ORM + Drizzle Kit ·
-PostgreSQL Neon (ou PGlite en local) · bcryptjs · Vitest · Playwright.
+PostgreSQL Supabase (ou PGlite en local) · bcryptjs · Vitest · Playwright.
 
 ## 3. Démarrage local
 
@@ -39,12 +39,12 @@ Sans `DATABASE_URL`, l'application utilise **PGlite** (PostgreSQL WASM) dans
 démonstration. Les comptes de démonstration sont proposés en un clic sur
 `/connexion` — **uniquement** sur ce moteur local.
 
-Avec Neon :
+Avec Supabase :
 
 ```bash
 # .env.local
-DATABASE_URL="postgresql://user:pass@ep-xxx-pooler.eu-central-1.aws.neon.tech/poissonnerie?sslmode=require"
-DATABASE_URL_UNPOOLED="postgresql://user:pass@ep-xxx.eu-central-1.aws.neon.tech/poissonnerie?sslmode=require"
+DATABASE_URL="postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres?sslmode=require"
+DATABASE_URL_UNPOOLED="postgresql://postgres:<password>@db.<ref>.supabase.co:5432/postgres?sslmode=require"
 AUTH_SECRET="<48 caractères aléatoires>"
 APP_ENV=production
 
@@ -103,8 +103,8 @@ docs/                    Documentation complète (voir index ci-dessous)
 | [replenishment-workflow.md](docs/replenishment-workflow.md) | Chaîne alerte → proposition → approbation → réception. |
 | [promotion-engine.md](docs/promotion-engine.md) | Quotas par produit, unité et boutique. |
 | [financial-rules.md](docs/financial-rules.md) | CA, COGS, marge, charges, résultat, KPI, documents de vente et mentions fiscales. |
-| [backup-and-restore.md](docs/backup-and-restore.md) | Sauvegardes Neon, `pg_dump`, restauration testée. |
-| [deployment.md](docs/deployment.md) | Mise en production Vercel + Neon, checklist. |
+| [backup-and-restore.md](docs/backup-and-restore.md) | Sauvegardes Supabase, `pg_dump`, restauration testée. |
+| [deployment.md](docs/deployment.md) | Mise en production Vercel + Supabase, checklist. |
 | [testing.md](docs/testing.md) | Suites A–N, e2e, couverture des exigences. |
 | [monitoring.md](docs/monitoring.md) | Supervision : indicateurs, sources, limites. |
 | [printing-and-sharing.md](docs/printing-and-sharing.md) | Impression ESC/POS, formats 58/80/A4, lien de ticket signé. |
