@@ -2,7 +2,7 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { getDb } from '../db/client';
+import { getDb, type Database } from '../db/client';
 import { siteUserAssignments, sites, userSessions, users } from '../db/schema';
 import type { Actor } from '../policies/permissions';
 import { assertPermission, BusinessRuleError } from '../policies/permissions';
@@ -21,6 +21,72 @@ const createSchema = z.object({
 function temporaryPassword(): string {
   // 16 caractères aléatoires, affichés une seule fois au propriétaire.
   return randomBytes(12).toString('base64url');
+}
+
+type CreatableRole = 'OWNER' | 'CENTRAL_MANAGER' | 'SELLER';
+
+/**
+ * Cœur partagé de la création d'un compte (utilisé par `createUser` et par la
+ * création atomique établissement + responsable de `createSite`) : insertion
+ * du compte, rattachement à l'établissement, notification au propriétaire et
+ * audit — toujours dans la transaction de l'appelant pour garantir
+ * l'atomicité de l'ensemble. Le mot de passe temporaire est généré ici et
+ * renvoyé une seule fois.
+ */
+export async function insertUserWithSideEffects(
+  tx: Database,
+  actor: Actor,
+  data: { name: string; email: string; role: CreatableRole; assignedSiteId: string | null }
+): Promise<{ userId: string; temporaryPassword: string }> {
+  const plainPassword = temporaryPassword();
+  const passwordHash = await hashPassword(plainPassword);
+
+  const [created] = await tx
+    .insert(users)
+    .values({
+      organizationId: actor.organizationId,
+      name: data.name,
+      email: data.email,
+      passwordHash,
+      role: data.role,
+      assignedSiteId: data.assignedSiteId,
+    })
+    .returning({ id: users.id });
+  if (!created) throw new BusinessRuleError('Création du compte impossible.');
+
+  if (data.assignedSiteId) {
+    await tx.insert(siteUserAssignments).values({
+      organizationId: actor.organizationId,
+      userId: created.id,
+      siteId: data.assignedSiteId,
+    });
+  }
+
+  await notify(
+    {
+      organizationId: actor.organizationId,
+      type: 'REPLENISHMENT_APPROVED',
+      title: 'Nouveau compte utilisateur',
+      description: `${data.name} (${data.role}) a été créé. Mot de passe temporaire à transmettre de façon sécurisée.`,
+      targetRoles: ['OWNER'],
+      businessRef: created.id,
+    },
+    tx
+  );
+
+  await recordAudit(
+    {
+      actor,
+      action: 'USER_CREATED',
+      entityType: 'user',
+      entityId: created.id,
+      summary: `Compte ${data.name} (${data.role}) créé.`,
+      siteId: data.assignedSiteId,
+    },
+    tx
+  );
+
+  return { userId: created.id, temporaryPassword: plainPassword };
 }
 
 /**
@@ -79,59 +145,17 @@ export async function createUser(
     siteId = site.id;
   }
 
-  const password = temporaryPassword();
-  const passwordHash = await hashPassword(password);
-
   try {
-    return await db.transaction(async (tx) => {
-      const txDb = tx;
-      const [created] = await txDb
-        .insert(users)
-        .values({
-          organizationId: actor.organizationId,
+    return await db.transaction(async (tx) =>
+      ok(
+        await insertUserWithSideEffects(tx, actor, {
           name: parsed.data.name,
           email: parsed.data.email,
-          passwordHash,
           role: parsed.data.role,
           assignedSiteId: siteId,
         })
-        .returning({ id: users.id });
-      if (!created) throw new BusinessRuleError('Création du compte impossible.');
-
-      if (siteId) {
-        await txDb.insert(siteUserAssignments).values({
-          organizationId: actor.organizationId,
-          userId: created.id,
-          siteId,
-        });
-      }
-
-      await notify(
-        {
-          organizationId: actor.organizationId,
-          type: 'REPLENISHMENT_APPROVED',
-          title: 'Nouveau compte utilisateur',
-          description: `${parsed.data.name} (${parsed.data.role}) a été créé. Mot de passe temporaire à transmettre de façon sécurisée.`,
-          targetRoles: ['OWNER'],
-          businessRef: created.id,
-        },
-        txDb
-      );
-
-      await recordAudit(
-        {
-          actor,
-          action: 'USER_CREATED',
-          entityType: 'user',
-          entityId: created.id,
-          summary: `Compte ${parsed.data.name} (${parsed.data.role}) créé.`,
-          siteId,
-        },
-        txDb
-      );
-
-      return ok({ userId: created.id, temporaryPassword: password });
-    });
+      )
+    );
   } catch (error) {
     return fail((error as Error).message);
   }

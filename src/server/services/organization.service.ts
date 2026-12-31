@@ -1,12 +1,13 @@
 import 'server-only';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, type Database } from '../db/client';
-import { organizations, sites } from '../db/schema';
+import { organizations, sites, users } from '../db/schema';
 import type { Site } from '@/lib/erp/types';
 import type { Actor } from '../policies/permissions';
 import { assertPermission, BusinessRuleError } from '../policies/permissions';
 import { recordAudit } from './audit.service';
+import { insertUserWithSideEffects } from './user.service';
 import { fail, ok, toUserMessage, type Result } from './result';
 
 export const DEFAULT_ORGANIZATION = {
@@ -173,21 +174,33 @@ const createSiteSchema = z.object({
     ),
   type: z.enum(['CENTRAL_WAREHOUSE', 'SHOP']),
   location: z.string().trim().max(180, 'Localisation trop longue (180 caractères maximum).').optional().default(''),
+  // Responsable créé dans la même transaction (recommandé) : seule son
+  // identité est fournie — le rôle est déduit du type d'établissement côté
+  // serveur et le mot de passe temporaire est généré automatiquement.
+  manager: z
+    .object({
+      name: z.string().trim().min(2, 'Nom du responsable requis (2 caractères minimum).').max(80),
+      email: z.string().trim().toLowerCase().email('Adresse email du responsable invalide.'),
+    })
+    .optional(),
 });
 
 /**
- * Création d'un établissement par le propriétaire.
+ * Création d'un établissement par le propriétaire, avec création atomique et
+ * optionnelle du compte de son responsable dans la même transaction.
  *
  * Règles métier (les index uniques en base font office de dernier rempart en
  * cas d'écritures concurrentes) : code unique au sein de l'organisation et un
- * seul entrepôt central par organisation. Le responsable associé (manager
- * central ou vendeur de boutique) est créé ensuite via `createUser`, dont la
- * cohérence rôle ↔ type d'établissement est revérifiée côté serveur.
+ * seul entrepôt central par organisation. La dépendance va de
+ * l'établissement vers le compte (un responsable exige un établissement de
+ * rattachement, revérifié ici) : le responsable peut donc être créé dans la
+ * même opération, sans jamais pouvoir la précéder. En cas d'échec sur le
+ * responsable (email déjà utilisé…), l'établissement n'est pas créé.
  */
 export async function createSite(
   actor: Actor,
   input: unknown
-): Promise<Result<{ siteId: string; code: string }>> {
+): Promise<Result<{ siteId: string; code: string; managerUserId?: string; temporaryPassword?: string }>> {
   try {
     assertPermission(actor, 'ORG_SETTINGS_MANAGE');
   } catch (error) {
@@ -197,7 +210,7 @@ export async function createSite(
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Établissement invalide.');
 
   const db = await getDb();
-  const { code, type } = parsed.data;
+  const { code, type, manager } = parsed.data;
 
   const [duplicate] = await db
     .select({ id: sites.id })
@@ -221,9 +234,18 @@ export async function createSite(
     }
   }
 
+  if (manager) {
+    const [duplicateEmail] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(sql`lower(${users.email}) = ${manager.email}`)
+      .limit(1);
+    if (duplicateEmail) return fail('Cette adresse email est déjà utilisée.');
+  }
+
   try {
     return await db.transaction(async (tx) => {
-      const [created] = await tx
+      const [createdSite] = await tx
         .insert(sites)
         .values({
           organizationId: actor.organizationId,
@@ -234,29 +256,49 @@ export async function createSite(
           isActive: true,
         })
         .returning({ id: sites.id });
-      if (!created) throw new BusinessRuleError('Création de l’établissement impossible.');
+      if (!createdSite) throw new BusinessRuleError('Création de l’établissement impossible.');
 
       await recordAudit(
         {
           actor,
           action: 'SITE_CREATED',
           entityType: 'site',
-          entityId: created.id,
+          entityId: createdSite.id,
           summary: `Établissement ${parsed.data.name} (${code}, ${type === 'CENTRAL_WAREHOUSE' ? 'entrepôt central' : 'boutique'}) créé.`,
         },
         tx
       );
 
-      return ok({ siteId: created.id, code });
+      if (!manager) return ok({ siteId: createdSite.id, code });
+
+      // Rôle déduit du type d'établissement — jamais fourni par l'appelant.
+      const role = type === 'CENTRAL_WAREHOUSE' ? 'CENTRAL_MANAGER' : 'SELLER';
+      const createdManager = await insertUserWithSideEffects(tx, actor, {
+        name: manager.name,
+        email: manager.email,
+        role,
+        assignedSiteId: createdSite.id,
+      });
+
+      return ok({
+        siteId: createdSite.id,
+        code,
+        managerUserId: createdManager.userId,
+        temporaryPassword: createdManager.temporaryPassword,
+      });
     });
   } catch (error) {
     // Course concurrente : les index uniques en base tranchent, on traduit.
+    // La transaction est annulée dans son ensemble (établissement compris).
     const detail = `${(error as Error).message} ${((error as { cause?: { message?: string } }).cause?.message ?? '')}`;
     if (detail.includes('sites_org_code_uq')) {
       return fail(`Le code « ${code} » est déjà utilisé par un établissement de l’organisation.`);
     }
     if (detail.includes('sites_single_central_uq')) {
       return fail('Un entrepôt central existe déjà : un seul entrepôt central est autorisé par organisation.');
+    }
+    if (detail.includes('users_email_uq')) {
+      return fail('Cette adresse email est déjà utilisée.');
     }
     return fail((error as Error).message);
   }
