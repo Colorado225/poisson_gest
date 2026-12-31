@@ -16,7 +16,7 @@ export const siteTypeEnum = pgEnum('site_type', ['CENTRAL_WAREHOUSE', 'SHOP']);
 export const stockUnitEnum = pgEnum('stock_unit', ['PIECE', 'KG', 'CARTON']);
 
 export const stockMovementTypeEnum = pgEnum('stock_movement_type', [
-  'PORT_RECEIPT',
+  'SUPPLIER_ARRIVAL',
   'TRANSFER_DISPATCH',
   'TRANSFER_RECEIPT',
   'SALE',
@@ -52,7 +52,7 @@ export const stockCountStatusEnum = pgEnum('stock_count_status', ['MATCHED', 'HA
 export const anomalySourceEnum = pgEnum('anomaly_source', [
   'DAILY_COUNT',
   'TRANSFER_DISCREPANCY',
-  'PORT_RECEIPT',
+  'SUPPLIER_ARRIVAL',
 ]);
 
 export const anomalyStatusEnum = pgEnum('anomaly_status', [

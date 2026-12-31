@@ -11,8 +11,8 @@ import {
   expenses,
   inventoryLots,
   organizations,
-  portReceiptLines,
-  portReceipts,
+  supplierArrivalLines,
+  supplierArrivals,
   productCategories,
   productPackagingPriceVersions,
   productPackagingVariants,
@@ -85,7 +85,7 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
       taxId: '1959311M',
       tradeRegister: 'CI-ABJ-2021-B-04217',
       phone: '+225 27 21 76 45 90',
-      address: 'Zone portuaire de Vridi, Abidjan',
+      address: 'Zone industrielle de Vridi, Abidjan',
       vatRatePercent: 18,
       receiptFooter: 'Merci de votre visite — conservez ce ticket pour tout échange.',
     })
@@ -182,7 +182,7 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
       category: 'mer',
       sku: 'POI-MAQ-001',
       name: 'Maquereau entier',
-      description: 'Maquereau frais du port d’Abidjan.',
+      description: 'Maquereau frais d’Abidjan.',
       unit: 'PIECE' as const,
       piecesPerCarton: 8,
       price: 2500,
@@ -297,7 +297,7 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
     .values({
       organizationId,
       name: 'Pêcherie du Golfe CI',
-      origin: 'Port Autonome d’Abidjan',
+      origin: 'Fournisseur d’Abidjan',
       contact: '+225 27 21 24 00 10',
     })
     .returning({ id: suppliers.id });
@@ -316,19 +316,19 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
   for (const definition of receipts) {
     const product = productsByKey[definition.product]!;
     const [receipt] = await db
-      .insert(portReceipts)
+      .insert(supplierArrivals)
       .values({
         organizationId,
         reference: definition.ref,
         supplierId: supplier?.id ?? null,
         supplierName: 'Pêcherie du Golfe CI',
-        origin: 'Port Autonome d’Abidjan',
+        origin: 'Fournisseur d’Abidjan',
         siteId: centralId,
         receivedAt,
         notes: 'Arrivage de démonstration contrôlé au quai.',
         createdBy: centralUserId,
       })
-      .returning({ id: portReceipts.id });
+      .returning({ id: supplierArrivals.id });
     if (!receipt) throw new Error('Seed : arrivage non créé.');
 
     const [lot] = await db
@@ -356,7 +356,7 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
       .where(eq(productPackagingVersions.productId, product.id))
       .limit(1);
 
-    await db.insert(portReceiptLines).values({
+    await db.insert(supplierArrivalLines).values({
       receiptId: receipt.id,
       productId: product.id,
       unit: product.unit,
@@ -379,9 +379,9 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
       destinationSiteId: centralId,
       qty: definition.qty,
       unit: product.unit,
-      type: 'PORT_RECEIPT',
+      type: 'SUPPLIER_ARRIVAL',
       businessRef: definition.ref,
-      note: 'Réception port — quantité physique constatée.',
+      note: 'Arrivage fournisseur — quantité physique constatée.',
       createdBy: centralUserId,
     });
 

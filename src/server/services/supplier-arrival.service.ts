@@ -3,8 +3,8 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, type Database } from '../db/client';
 import {
-  portReceiptLines,
-  portReceipts,
+  supplierArrivalLines,
+  supplierArrivals,
   products,
   sites,
   stockAnomalies,
@@ -30,7 +30,7 @@ const receiptSchema = z.object({
 });
 
 /**
- * Enregistrement d'un arrivage au port (modèle carton-first).
+ * Enregistrement d'un arrivage fournisseur (modèle carton-first).
  *
  * L'arrivage désigne un format de carton précis : le lot créé est compté en
  * cartons entiers dans l'unité CARTON, comme les réceptions fournisseurs.
@@ -38,12 +38,12 @@ const receiptSchema = z.object({
  * déclarée (`cartonsReceived`) est conservée à titre de contrôle théorique —
  * un écart crée une anomalie soumise au propriétaire, jamais de marchandise
  * fictive. Le coût est exprimé par carton. Contrairement aux réceptions
- * fournisseurs (validation préalable), l'arrivage au port crée le stock
+ * fournisseurs (validation préalable), l'arrivage fournisseur crée le stock
  * immédiatement, l'écart éventuel étant soumis au propriétaire.
  */
-export async function recordPortReceipt(actor: Actor, input: unknown): Promise<Result<{ receiptId: string }>> {
+export async function recordSupplierArrival(actor: Actor, input: unknown): Promise<Result<{ receiptId: string }>> {
   try {
-    assertPermission(actor, 'PORT_RECEIPT_CREATE');
+    assertPermission(actor, 'SUPPLIER_ARRIVAL_CREATE');
   } catch (error) {
     return fail((error as Error).message);
   }
@@ -115,7 +115,7 @@ export async function recordPortReceipt(actor: Actor, input: unknown): Promise<R
       }
 
       const reference = await nextReference(txDb, {
-        table: 'port_receipts',
+        table: 'supplier_arrivals',
         prefix: 'ARR',
         organizationId: actor.organizationId,
       });
@@ -123,7 +123,7 @@ export async function recordPortReceipt(actor: Actor, input: unknown): Promise<R
       const expiryDate = parsed.data.expiryDate ? new Date(parsed.data.expiryDate) : null;
 
       const [receipt] = await txDb
-        .insert(portReceipts)
+        .insert(supplierArrivals)
         .values({
           organizationId: actor.organizationId,
           reference,
@@ -135,7 +135,7 @@ export async function recordPortReceipt(actor: Actor, input: unknown): Promise<R
           notes: parsed.data.notes,
           createdBy: actor.id,
         })
-        .returning({ id: portReceipts.id });
+        .returning({ id: supplierArrivals.id });
       if (!receipt) throw new BusinessRuleError('Enregistrement de l’arrivage impossible.');
 
       const lot = await createLot(txDb, {
@@ -152,7 +152,7 @@ export async function recordPortReceipt(actor: Actor, input: unknown): Promise<R
         receivedAt,
       });
 
-      await txDb.insert(portReceiptLines).values({
+      await txDb.insert(supplierArrivalLines).values({
         receiptId: receipt.id,
         productId: product.id,
         unit: 'CARTON',
@@ -185,9 +185,9 @@ export async function recordPortReceipt(actor: Actor, input: unknown): Promise<R
         destinationSiteId: central.id,
         qty: parsed.data.cartonsCounted,
         unit: 'CARTON',
-        type: 'PORT_RECEIPT',
+        type: 'SUPPLIER_ARRIVAL',
         businessRef: reference,
-        note: `Arrivage port ${parsed.data.cartonsReceived} carton(s) déclarés — ${parsed.data.cartonsCounted} comptés (écart ${discrepancyQty}).`,
+        note: `Arrivage fournisseur ${parsed.data.cartonsReceived} carton(s) déclarés — ${parsed.data.cartonsCounted} comptés (écart ${discrepancyQty}).`,
         createdBy: actor.id,
       });
 
@@ -198,7 +198,7 @@ export async function recordPortReceipt(actor: Actor, input: unknown): Promise<R
           siteId: central.id,
           productId: product.id,
           packagingVariantId: variant.id,
-          sourceType: 'PORT_RECEIPT',
+          sourceType: 'SUPPLIER_ARRIVAL',
           sourceRef: reference,
           unit: 'CARTON',
           theoreticalQty,
@@ -212,7 +212,7 @@ export async function recordPortReceipt(actor: Actor, input: unknown): Promise<R
           {
             organizationId: actor.organizationId,
             type: 'STOCK_ANOMALY',
-            title: 'Écart de réception au port',
+            title: 'Écart de réception fournisseur',
             description: `${product.name} (${variant.sku}) : ${parsed.data.cartonsCounted} carton(s) comptés pour ${theoreticalQty} déclarés (écart ${discrepancyQty}).`,
             targetRoles: ['OWNER', 'CENTRAL_MANAGER'],
             targetSiteId: central.id,
@@ -225,8 +225,8 @@ export async function recordPortReceipt(actor: Actor, input: unknown): Promise<R
       await recordAudit(
         {
           actor,
-          action: 'PORT_RECEIPT_RECORDED',
-          entityType: 'port_receipt',
+          action: 'SUPPLIER_ARRIVAL_RECORDED',
+          entityType: 'supplier_arrival',
           entityId: receipt.id,
           summary: `Arrivage ${reference} : ${parsed.data.cartonsCounted} carton(s) de ${product.name} (${variant.sku}) réceptionnés.`,
           siteId: central.id,

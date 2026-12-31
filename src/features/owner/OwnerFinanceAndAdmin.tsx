@@ -1809,7 +1809,7 @@ export function OwnerSettingsView() {
               value={fiscal.address}
               onChange={(e) => setFiscal({ ...fiscal, address: e.target.value })}
               className="erp-input"
-              placeholder="Zone portuaire de Vridi, Abidjan"
+              placeholder="Zone industrielle de Yopougon, Abidjan"
             />
           </Field>
           <Field label="TVA incluse dans les prix (%)">

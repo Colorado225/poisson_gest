@@ -409,7 +409,7 @@ export type SupplierReceipt = {
   lines: SupplierReceiptLine[];
 };
 
-export type PortReceipt = {
+export type SupplierArrival = {
   id: string;
   reference: string;
   supplierName: string;
@@ -419,10 +419,10 @@ export type PortReceipt = {
   notes: string;
   createdBy: string;
   createdAt: string;
-  lines: PortReceiptLine[];
+  lines: SupplierArrivalLine[];
 };
 
-export type PortReceiptLine = {
+export type SupplierArrivalLine = {
   id: string;
   receiptId: string;
   productId: string;
@@ -476,7 +476,7 @@ export type StockBalance = {
 };
 
 export type StockMovementType =
-  | 'PORT_RECEIPT'
+  | 'SUPPLIER_ARRIVAL'
   | 'TRANSFER_DISPATCH'
   | 'TRANSFER_RECEIPT'
   | 'SALE'
@@ -525,7 +525,7 @@ export type StockAnomaly = {
   siteId: string;
   productId: string;
   packagingVariantId: string | null;
-  sourceType: 'DAILY_COUNT' | 'TRANSFER_DISCREPANCY' | 'PORT_RECEIPT';
+  sourceType: 'DAILY_COUNT' | 'TRANSFER_DISCREPANCY' | 'SUPPLIER_ARRIVAL';
   sourceRef: string;
   theoreticalQty: number;
   observedQty: number;
@@ -889,7 +889,7 @@ export type ErpDatabaseState = {
   cartonStock: CartonStockSummaryRow[];
   thresholds: ProductStockThreshold[];
   suppliers: Supplier[];
-  portReceipts: PortReceipt[];
+  supplierArrivals: SupplierArrival[];
   supplierReceipts: SupplierReceipt[];
   supplierDocuments: SupplierDocument[];
   supplierInvoices: SupplierInvoice[];

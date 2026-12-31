@@ -10,13 +10,13 @@
   quantité strictement positive, sens porté par `source_site_id` /
   `destination_site_id`.
 
-Types de mouvements : `PORT_RECEIPT`, `TRANSFER_DISPATCH`, `TRANSFER_RECEIPT`,
+Types de mouvements : `SUPPLIER_ARRIVAL`, `TRANSFER_DISPATCH`, `TRANSFER_RECEIPT`,
 `SALE`, `RETURN_ACCEPTED`, `INVENTORY_ADJUSTMENT_APPROVED` (+ mouvements de
 caisse dans `cash_movements`).
 
-## 2. Arrivages au port
+## 2. Arrivages fournisseur
 
-`recordPortReceipt` (propriétaire ou responsable central) :
+`recordSupplierArrival` (propriétaire ou responsable central) :
 
 1. Conditionnement applicable **au moment de la réception** (`getApplicablePackaging`).
 2. Quantité théorique = `cartons × pieces_per_carton` (produits `PIECE`) ; pour

@@ -15,7 +15,7 @@ Chaque règle indique **où** elle est appliquée et **quel test** la protège.
 | 9 | Aucun stock négatif. | `applyBalanceDelta`, contraintes `CHECK >= 0`, verrous `FOR UPDATE`. | C3, E1 |
 | 10 | Aucun réapprovisionnement sans **approbation propriétaire préalable**. | `decideReplenishment` crée seule le transfert ; `dispatchTransfer` exige `APPROVED`/`PREPARING`. | D1, D2 |
 | 11 | Le demandeur ne peut pas approuver sa propre demande. | `decideReplenishment` : `request.proposedBy !== actor.id`. | D1 |
-| 12 | Seule la quantité physique constatée entre en stock (arrivage). | `recordPortReceipt` (modèle format, migration 0021) : `cartonsCounted` → lot `CARTON` + solde du format au central ; écart = anomalie propriétaire. Ancien circuit physique conservé en lecture seule. | C1 |
+| 12 | Seule la quantité physique constatée entre en stock (arrivage). | `recordSupplierArrival` (modèle format, migration 0021) : `cartonsCounted` → lot `CARTON` + solde du format au central ; écart = anomalie propriétaire. Ancien circuit physique conservé en lecture seule. | C1 |
 | 13 | Un écart de point journalier ne modifie **jamais** le stock sans décision. Comptage possible par format (cartons) comme par produit entier. | `recordDailyCount` (champ `packagingVariantId` optionnel) crée une anomalie `PENDING_OWNER` ; `resolveAnomaly` ajuste. | C3, S (comptage par format) |
 | 14 | Réception partielle : seule la quantité confirmée entre en stock ; le manquant devient une anomalie. | `receiveTransfer`. | D4 |
 | 15 | Une quantité supérieure à l'expédition est refusée. | `receiveTransfer` : `receivedQty <= restant expédié`. | D4 |
@@ -32,6 +32,7 @@ Chaque règle indique **où** elle est appliquée et **quel test** la protège.
 | 26 | **Le carton est indivisible** : la quantité vendue est toujours un nombre entier de cartons. Aucune vente au kilogramme, aucun demi-carton, aucune pièce issue d'un carton, aucune conversion automatique carton → poissons. | Schéma `createCartonSale` (entiers, `cartonIds`), garde-fous de `CartonPosView`. | AD5, T |
 | 27 | **Le poids réel ne se recalcule jamais** : il est enregistré à la réception fournisseur, conservé à l'identique pendant les transferts, puis restitué tel quel lors d'un retour client. Aucun poids moyen n'est inventé. | `supplier-receipt.service` (`cartonWeightsGrams`), `transfer.service` (cartons en transit), `refundSale`. | AD1, AD3, AD9 |
 | 28 | **Cartons et kilogrammes ne se confondent jamais** : le stock expose séparément cartons disponibles, poids disponible, cartons réservés, cartons en transit, cartons vendus et poids vendu. | `stock_balances.*_weight_grams`, `cartonStockSummary`, `analytics.cartonWeight`, export `cartons`. | AD10, AD1 |
+| 29 | **Le vocabulaire de réception est « fournisseur »** : l'ERP ne parle plus du port. L'écran entrepôt s'appelle « Arrivages fournisseur » ; les tables sont `supplier_arrivals` / `supplier_arrival_lines` et les types de mouvement `SUPPLIER_ARRIVAL`. | Migration `0023_supplier_arrival_vocabulary` (renommage en place, données conservées) ; commande `RECORD_SUPPLIER_ARRIVAL`, permission `SUPPLIER_ARRIVAL_CREATE`. | C1, AD |
 
 ## Règles d'affichage
 

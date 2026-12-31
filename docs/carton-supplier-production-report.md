@@ -25,7 +25,7 @@ phases cartons/fournisseurs + dette Phase 8 résolue) ; `tsc` et `next build` ve
 
 - Le stock entrant n'est créé **que** par validation propriétaire
   (réception fournisseur) ou ouverture de stock avant bascule.
-- Aucun circuit concurrent : le port legacy (`port_receipts`) est
+- Aucun circuit concurrent : l'arrivage legacy (`supplier_arrivals`, ex-`port_receipts`) est
   lecture seule ; les ventes legacy `PIECE`/`KG` sont fermées sur
   toute boutique activée, rouvertes par désactivation (rollback).
 - COGS figé à la vente (`sale_allocations.unit_cost`) — la

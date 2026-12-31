@@ -1109,7 +1109,7 @@ export function OwnerPricesView() {
             <input type="number" min="0" step="10" value={newRefWeight} onChange={(e) => setNewRefWeight(e.target.value)} className="erp-input font-mono-num" />
           </Field>
           <Field label="Motif du changement">
-            <input required value={reason} onChange={(e) => setReason(e.target.value)} className="erp-input" placeholder="Ex : Hausse du cours au port autonome" />
+            <input required value={reason} onChange={(e) => setReason(e.target.value)} className="erp-input" placeholder="Ex : Hausse du tarif fournisseur" />
           </Field>
           <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
             <button type="button" onClick={() => setEditProdId(null)} className="erp-btn-secondary">Annuler</button>

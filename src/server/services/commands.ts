@@ -8,7 +8,7 @@ import * as pricing from './pricing.service';
 import * as cartonCatalog from './carton-catalog.service';
 import * as cartonPricing from './carton-pricing.service';
 import * as kgPricing from './kg-pricing.service';
-import * as receipts from './port-receipt.service';
+import * as receipts from './supplier-arrival.service';
 import * as stockCounts from './stock-count.service';
 import * as openingStock from './opening-stock.service';
 import * as supplierReceiptsSvc from './supplier-receipt.service';
@@ -50,7 +50,7 @@ const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('TOGGLE_PACKAGING_VARIANT'), input: z.object({ variantId: z.uuid() }) }),
   z.object({ type: z.literal('UPDATE_CARTON_PRICE'), input: z.unknown() }),
   z.object({ type: z.literal('SET_PRODUCT_KG_PRICE'), input: z.unknown() }),
-  z.object({ type: z.literal('RECORD_PORT_RECEIPT'), input: z.unknown() }),
+  z.object({ type: z.literal('RECORD_SUPPLIER_ARRIVAL'), input: z.unknown() }),
   z.object({ type: z.literal('CREATE_SUPPLIER'), input: z.unknown() }),
   z.object({ type: z.literal('RECORD_SUPPLIER_RECEIPT'), input: z.unknown() }),
   z.object({ type: z.literal('VALIDATE_SUPPLIER_RECEIPT'), input: z.unknown() }),
@@ -137,8 +137,8 @@ export async function runCommand(actor: Actor, raw: unknown): Promise<Result<Com
         return cartonPricing.updateCartonPrice(actor, command.input);
       case 'SET_PRODUCT_KG_PRICE':
         return kgPricing.setProductKgPrice(actor, command.input);
-      case 'RECORD_PORT_RECEIPT':
-        return receipts.recordPortReceipt(actor, command.input);
+      case 'RECORD_SUPPLIER_ARRIVAL':
+        return receipts.recordSupplierArrival(actor, command.input);
       case 'CREATE_SUPPLIER':
         return supplierReceiptsSvc.createSupplier(actor, command.input);
       case 'RECORD_SUPPLIER_RECEIPT':

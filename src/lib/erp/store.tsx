@@ -103,7 +103,7 @@ type ErpContextValue = {
     reason?: string;
   }) => Promise<boolean>;
   updateThreshold: (input: { siteId: string; productId: string; packagingVariantId?: string | null; minQty: number }) => Promise<boolean>;
-  recordPortReceipt: (input: {
+  recordSupplierArrival: (input: {
     supplierName: string;
     origin: string;
     packagingVariantId: string;
@@ -548,8 +548,8 @@ export function ErpProvider({
     setProductKgPrice: (input) =>
       mutate('SET_PRODUCT_KG_PRICE', input, 'Nouveau tarif au kilogramme publié et historisé.'),
     updateThreshold: (input) => mutate('UPDATE_THRESHOLD', input, 'Seuil d’alerte enregistré.'),
-    recordPortReceipt: (input) =>
-      mutate('RECORD_PORT_RECEIPT', input, 'Arrivage enregistré et lot créé au central.'),
+    recordSupplierArrival: (input) =>
+      mutate('RECORD_SUPPLIER_ARRIVAL', input, 'Arrivage enregistré et lot créé au central.'),
     recordOpeningStock: (input) =>
       mutate(
         'RECORD_OPENING_STOCK',

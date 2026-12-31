@@ -37,7 +37,7 @@ requête de la plateforme (~4,5 Mo) rendent le relais insuffisant pour
 des bordereaux numérisés jusqu'à 15 Mo.
 
 Accès REST sans nouveau SDK (recommandation audit §9) :
-`src/server/services/document-storage.ts` (port + implémentation REST
+`src/server/services/document-storage.ts` (stockage + implémentation REST
 `fetch` avec clé service **serveur uniquement** + implémentation mémoire
 pour tests/dev). URL du projet dérivée de `DATABASE_URL` si
 `SUPABASE_URL` est absente. En production, l'absence de

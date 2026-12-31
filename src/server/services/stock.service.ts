@@ -192,7 +192,7 @@ export type MovementInput = {
   qty: number;
   unit: StockUnit;
   type:
-    | 'PORT_RECEIPT'
+    | 'SUPPLIER_ARRIVAL'
     | 'TRANSFER_DISPATCH'
     | 'TRANSFER_RECEIPT'
     | 'SALE'
@@ -398,7 +398,7 @@ export async function resolveAlertsIfHealthy(
     );
 }
 
-/** Crée un lot traçable (réception port ou éclatement d'un transfert). */
+/** Crée un lot traçable (arrivage fournisseur ou éclatement d'un transfert). */
 export async function createLot(
   tx: Tx,
   input: {
@@ -449,11 +449,11 @@ export async function createLot(
 /** Référence métier lisible et unique par organisation. */
 export async function nextReference(
   db: Database,
-  input: { table: 'sales' | 'port_receipts' | 'stock_transfers' | 'replenishment_requests'; prefix: string; organizationId: string }
+  input: { table: 'sales' | 'supplier_arrivals' | 'stock_transfers' | 'replenishment_requests'; prefix: string; organizationId: string }
 ): Promise<string> {
   const tableSql = {
     sales: sql`sales`,
-    port_receipts: sql`port_receipts`,
+    supplier_arrivals: sql`supplier_arrivals`,
     stock_transfers: sql`stock_transfers`,
     replenishment_requests: sql`replenishment_requests`,
   }[input.table];

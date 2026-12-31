@@ -22,7 +22,7 @@ SELLER (vendeur)
 |---|:--:|:--:|:--:|
 | `CATALOG_MANAGE`, `PACKAGING_MANAGE`, `PRICE_MANAGE`, `THRESHOLD_MANAGE` | ✅ | — | — |
 | `PROMOTION_MANAGE` | ✅ | — | — |
-| `PORT_RECEIPT_CREATE` | ✅ | ✅ | — |
+| `SUPPLIER_ARRIVAL_CREATE` | ✅ | ✅ | — |
 | `DAILY_COUNT_CREATE` | ✅ | ✅ | — |
 | `STOCK_ADJUSTMENT_APPROVE` | ✅ | — | — |
 | `REPLENISHMENT_PROPOSE` | ✅ | ✅ | — |

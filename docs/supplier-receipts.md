@@ -50,8 +50,8 @@ voit ni fournisseurs ni réceptions (snapshot rédigé à `[]`).
 
 - Vue central « Réceptions fournisseurs » : formulaire multiligne dynamique
   (fournisseur, format, cartons, coût/carton, péremption), liste des
-  réceptions avec statut et total. L'ancien formulaire « Arrivages du port »
-  est retiré : l'historique port reste affiché en lecture seule (R7, aucun
+  réceptions avec statut et total. L'ancien formulaire « Arrivages fournisseur »
+  est retiré : l'historique des arrivages reste affiché en lecture seule (R7, aucun
   écran ne crée les deux circuits).
 - Vue propriétaire « Stocks & anomalies » → onglet **Réceptions** :
   création de fournisseur + file de validation (valider/refuser avec note).
@@ -73,5 +73,5 @@ build vert.
 - Documents numérisés rattachés aux réceptions (bordereaux) : Phase 5.
 - Factures fournisseurs, paiements, journal et ventilation des frais
   annexes : Phases 6/7.
-- Le circuit port historique (`recordPortReceipt`) reste dans le code pour
-  l'historique et ses tests, mais plus aucun écran ne crée d'arrivage port.
+- Le circuit d'arrivage historique (`recordSupplierArrival`) reste dans le code
+  pour l'historique et ses tests, mais plus aucun écran ne crée d'arrivage fournisseur.

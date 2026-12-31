@@ -74,7 +74,7 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
     const created = await createSupplier(ctx.owner, {
       name: 'Pêche Atlantique CI',
       code: 'pac-u',
-      origin: 'Port d’Abidjan',
+      origin: 'Abidjan',
       phone: '+225 07 00 00 00 00',
       taxId: 'NCC-U-001',
       paymentTerms: 'Paiement à 30 jours',

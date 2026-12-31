@@ -4,7 +4,7 @@ import React, { useActionState, useState } from 'react';
 import { motion } from 'motion/react';
 import { Anchor, ArrowRight, Loader2, ShieldCheck, Store, Warehouse } from 'lucide-react';
 import type { Role, SiteType } from '../../lib/erp/types';
-import { IMG_HERO_PORT } from '../../lib/assets';
+import { IMG_HERO_ENTREPOT } from '../../lib/assets';
 import { EASE_PREMIUM, STAGGER_CONTAINER, STAGGER_ITEM } from '../../lib/erp/format';
 import { signInAction, signInDemoAction, type AuthActionState } from '@/server/actions/auth.actions';
 import { Button } from '../ui/shadcn/button';
@@ -61,8 +61,8 @@ export function LoginView({
           initial={{ scale: 1.06, opacity: 0.55 }}
           animate={{ scale: 1, opacity: 0.72 }}
           transition={{ duration: 0.9, ease: EASE_PREMIUM }}
-          src={IMG_HERO_PORT}
-          alt="Port autonome et entrepôt frigorifique d’Abidjan"
+          src={IMG_HERO_ENTREPOT}
+          alt="Entrepôt frigorifique et cartons de poisson livrés par le fournisseur"
           className="absolute inset-0 w-full h-full object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#061524] via-[#061524]/55 to-[#061524]/30" />
@@ -84,7 +84,7 @@ export function LoginView({
             Pilotage intégral, de l’entrepôt central aux boutiques de détail.
           </h1>
           <p className="text-sm text-slate-200/90 leading-relaxed max-w-lg">
-            Arrivages du port, lots FEFO/FIFO, réapprovisionnements approuvés par le propriétaire,
+            Arrivages fournisseur, lots FEFO/FIFO, réapprovisionnements approuvés par le propriétaire,
             promotions à quota, caisse et marge en FCFA — une seule source de vérité.
           </p>
           {sites.length > 0 && (

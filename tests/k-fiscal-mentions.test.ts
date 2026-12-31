@@ -16,7 +16,7 @@ const validSettings = {
   taxId: '1959311M',
   tradeRegister: 'CI-ABJ-2021-B-04217',
   phone: '+225 27 21 76 45 90',
-  address: 'Zone portuaire de Vridi, Abidjan',
+  address: 'Zone industrielle de Vridi, Abidjan',
   vatRatePercent: 18,
   receiptFooter: 'Merci de votre visite — conservez ce ticket.',
 };

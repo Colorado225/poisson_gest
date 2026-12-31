@@ -162,6 +162,13 @@
       "when": 1798735000000,
       "tag": "0022_carton_physical_kg",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798749500000,
+      "tag": "0023_supplier_arrival_vocabulary",
+      "breakpoints": true
     }
   ]
 }

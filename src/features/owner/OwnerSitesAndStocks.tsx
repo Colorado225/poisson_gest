@@ -764,7 +764,7 @@ export function OwnerStocksAndAnomaliesView() {
                   formatMovementType(m.type),
                   m.businessRef,
                   getProductName(m.productId),
-                  m.sourceSiteId ? getSiteName(m.sourceSiteId) : 'Port / Externe',
+                  m.sourceSiteId ? getSiteName(m.sourceSiteId) : 'Fournisseur / Externe',
                   m.destinationSiteId ? getSiteName(m.destinationSiteId) : 'Client final',
                   m.unit === 'KG' ? (m.qty / 1000).toFixed(2) : m.qty,
                   m.unit,
@@ -1148,7 +1148,7 @@ export function OwnerStocksAndAnomaliesView() {
               <input value={supplierForm.code} onChange={(e) => setSupplierForm({ ...supplierForm, code: e.target.value })} placeholder="Ex. PAC-01" className="erp-input" />
             </Field>
             <Field label="Provenance">
-              <input value={supplierForm.origin} onChange={(e) => setSupplierForm({ ...supplierForm, origin: e.target.value })} placeholder="Port, ville…" className="erp-input" />
+              <input value={supplierForm.origin} onChange={(e) => setSupplierForm({ ...supplierForm, origin: e.target.value })} placeholder="Ville, quartier…" className="erp-input" />
             </Field>
             <div className="flex items-end">
               <button type="submit" className="erp-btn-primary w-full">
@@ -1258,7 +1258,7 @@ export function OwnerStocksAndAnomaliesView() {
                 className="erp-input w-full sm:!w-auto !py-2 sm:!py-1.5 !text-xs"
               >
                 <option value="ALL">Tous les types</option>
-                <option value="PORT_RECEIPT">Arrivage port</option>
+                <option value="SUPPLIER_ARRIVAL">Arrivage fournisseur</option>
                 <option value="TRANSFER_DISPATCH">Expédition transfert</option>
                 <option value="TRANSFER_RECEIPT">Réception transfert</option>
                 <option value="SALE">Vente boutique</option>
@@ -1289,7 +1289,7 @@ export function OwnerStocksAndAnomaliesView() {
                     </div>
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                    {m.sourceSiteId ? getSiteName(m.sourceSiteId) : 'Port / Externe'} →{' '}
+                    {m.sourceSiteId ? getSiteName(m.sourceSiteId) : 'Fournisseur / Externe'} →{' '}
                     {m.destinationSiteId ? getSiteName(m.destinationSiteId) : 'Client final'}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-500">
@@ -1332,7 +1332,7 @@ export function OwnerStocksAndAnomaliesView() {
                         <div className="text-[11px] text-slate-500 font-mono-num">{m.businessRef} · {m.note}</div>
                       </td>
                       <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
-                        {m.sourceSiteId ? getSiteName(m.sourceSiteId) : 'Port / Externe'} →{' '}
+                        {m.sourceSiteId ? getSiteName(m.sourceSiteId) : 'Fournisseur / Externe'} →{' '}
                         {m.destinationSiteId ? getSiteName(m.destinationSiteId) : 'Client final'}
                       </td>
                       <td className="py-3 px-4 text-right font-mono-num font-semibold text-slate-900 dark:text-slate-100">

@@ -113,7 +113,7 @@ export function formatTransferStatus(status: TransferStatus): string {
 
 export function formatMovementType(type: string): string {
   const map: Record<string, string> = {
-    PORT_RECEIPT: 'Arrivage port',
+    SUPPLIER_ARRIVAL: 'Arrivage fournisseur',
     TRANSFER_DISPATCH: 'Expédition transfert',
     TRANSFER_RECEIPT: 'Réception transfert',
     SALE: 'Vente boutique',

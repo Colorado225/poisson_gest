@@ -1,5 +1,12 @@
 # Audit Phase 0 — Cartons physiques & prix au kilogramme
 
+> **Note de vocabulaire (migration `0023_supplier_arrival_vocabulary`)** : le circuit
+> historiquement nommé « arrivages du port » s'appelle désormais **arrivage fournisseur**.
+> Les tables `port_receipts` / `port_receipt_lines` ont été renommées en
+> `supplier_arrivals` / `supplier_arrival_lines`, et les valeurs d'énumération
+> `PORT_RECEIPT` en `SUPPLIER_ARRIVAL`. Les noms d'origine cités ci-dessous sont
+> conservés tels quels : ce document est un audit daté, pas une référence à jour.
+
 **Statut :** audit préalable à la refonte définitive de la logique métier
 CARTONS / KILOGRAMMES (demande propriétaire). Aucune modification de code
 n'a été effectuée avant la clôture de cet audit.

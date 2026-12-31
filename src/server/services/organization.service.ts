@@ -89,7 +89,7 @@ export async function updateFiscalSettings(actor: Actor, input: unknown): Promis
 }
 
 export const DEFAULT_SITES = [
-  { code: 'CENTRAL', name: 'Entrepôt central — Vridi', type: 'CENTRAL_WAREHOUSE' as const, location: 'Zone portuaire de Vridi, Abidjan' },
+  { code: 'CENTRAL', name: 'Entrepôt central — Vridi', type: 'CENTRAL_WAREHOUSE' as const, location: 'Vridi, Abidjan' },
   { code: 'SHOP_A', name: 'Boutique A — Cocody', type: 'SHOP' as const, location: 'Cocody Angré, Abidjan' },
   { code: 'SHOP_B', name: 'Boutique B — Yopougon', type: 'SHOP' as const, location: 'Yopougon Niangon, Abidjan' },
 ];
