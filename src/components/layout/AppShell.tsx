@@ -4,10 +4,12 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   Anchor,
   ArrowLeftRight,
+  Banknote,
   BarChart3,
   Bell,
   Building2,
   ClipboardCheck,
+  FileText,
   Fish,
   LayoutDashboard,
   LogOut,
@@ -17,6 +19,7 @@ import {
   Moon,
   PackagePlus,
   Receipt,
+  Scale,
   Search,
   Settings,
   ShoppingCart,
@@ -42,6 +45,9 @@ export type NavKey =
   | 'owner-replenishments'
   | 'owner-stocks'
   | 'owner-expenses'
+  | 'owner-supplier-invoices'
+  | 'owner-supplier-payments'
+  | 'owner-supplier-accounts'
   | 'owner-cash'
   | 'owner-reports'
   | 'owner-users'
@@ -259,6 +265,9 @@ export function AppShell({
     { key: 'owner-promotions', label: 'Promotions', shortLabel: 'Promos', icon: Tag },
     { key: 'owner-cash', label: 'Caisses & ventes', shortLabel: 'Caisses', icon: Wallet },
     { key: 'owner-expenses', label: 'Charges & dépenses', icon: Receipt },
+    { key: 'owner-supplier-invoices', label: 'Factures fournisseurs', shortLabel: 'Factures', icon: FileText },
+    { key: 'owner-supplier-payments', label: 'Paiements fournisseurs', shortLabel: 'Paiements', icon: Banknote },
+    { key: 'owner-supplier-accounts', label: 'Comptes fournisseurs', shortLabel: 'Comptes', icon: Scale },
     { key: 'owner-reports', label: 'Analyses & KPI', icon: BarChart3 },
     { key: 'owner-users', label: 'Utilisateurs', icon: Users },
     { key: 'messages', label: 'Messagerie', icon: MessageSquare, badge: unreadMessagesCount },

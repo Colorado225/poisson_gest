@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, type Database } from '../db/client';
-import { supplierDocuments, supplierReceipts } from '../db/schema';
+import { supplierDocuments, supplierInvoices, supplierPayments, supplierReceipts } from '../db/schema';
 import type { Actor } from '../policies/permissions';
 import { assertPermission, BusinessRuleError } from '../policies/permissions';
 import { recordAudit } from './audit.service';
@@ -30,22 +30,30 @@ export const MAX_SUPPLIER_DOCUMENT_BYTES = 15_000_000;
 
 const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'] as const;
 
-const documentMetaSchema = z.object({
-  receiptId: z.uuid('Réception invalide.'),
-  documentType: z.enum(['DELIVERY_NOTE', 'INVOICE', 'PAYMENT_PROOF', 'OTHER']),
-  fileName: z.string().trim().min(1, 'Nom de fichier requis.').max(200),
-  mimeType: z.enum(ALLOWED_MIME_TYPES, { message: 'Format non accepté : PDF, JPEG ou PNG uniquement.' }),
-  sizeBytes: z
-    .number()
-    .int()
-    .min(1, 'Fichier vide.')
-    .max(MAX_SUPPLIER_DOCUMENT_BYTES, 'Fichier trop volumineux (15 Mo maximum).'),
-  sha256: z
-    .string()
-    .trim()
-    .transform((value) => value.toLowerCase())
-    .refine((value) => /^[0-9a-f]{64}$/.test(value), 'Empreinte SHA-256 invalide.'),
-  notes: z.string().trim().max(500).default(''),
+const documentMetaObject = z.object({
+    // Rattachement EXCLUSIF (Phase 5 : réception ; Phase 6 : + facture / paiement).
+    receiptId: z.uuid('Réception invalide.').optional(),
+    invoiceId: z.uuid('Facture invalide.').optional(),
+    paymentId: z.uuid('Paiement invalide.').optional(),
+    documentType: z.enum(['DELIVERY_NOTE', 'INVOICE', 'PAYMENT_PROOF', 'OTHER']),
+    fileName: z.string().trim().min(1, 'Nom de fichier requis.').max(200),
+    mimeType: z.enum(ALLOWED_MIME_TYPES, { message: 'Format non accepté : PDF, JPEG ou PNG uniquement.' }),
+    sizeBytes: z
+      .number()
+      .int()
+      .min(1, 'Fichier vide.')
+      .max(MAX_SUPPLIER_DOCUMENT_BYTES, 'Fichier trop volumineux (15 Mo maximum).'),
+    sha256: z
+      .string()
+      .trim()
+      .transform((value) => value.toLowerCase())
+      .refine((value) => /^[0-9a-f]{64}$/.test(value), 'Empreinte SHA-256 invalide.'),
+    notes: z.string().trim().max(500).default(''),
+});
+const exactlyOneLink = (value: z.infer<typeof documentMetaObject>) =>
+  [value.receiptId, value.invoiceId, value.paymentId].filter(Boolean).length === 1;
+const documentMetaSchema = documentMetaObject.refine(exactlyOneLink, {
+  message: 'Le document doit être rattaché à exactement une réception, une facture ou un paiement.',
 });
 
 type DocumentMeta = z.infer<typeof documentMetaSchema>;
@@ -77,33 +85,74 @@ function storageErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Stockage documentaire indisponible.';
 }
 
-type ReceiptContext = {
-  receiptId: string;
+type LinkKind = 'receipt' | 'invoice' | 'payment';
+
+type LinkContext = {
+  linkKind: LinkKind;
+  linkId: string;
   supplierId: string;
-  siteId: string;
-  reference: string;
+  /** Établissement de la réception liée (null pour facture/paiement, réservés au propriétaire). */
+  siteId: string | null;
+  referenceLabel: string;
 };
 
-async function resolveReceiptContext(
-  db: Database,
-  actor: Actor,
-  receiptId: string
-): Promise<ReceiptContext> {
-  const [receipt] = await db
-    .select({
-      id: supplierReceipts.id,
-      supplierId: supplierReceipts.supplierId,
-      siteId: supplierReceipts.siteId,
-      reference: supplierReceipts.reference,
-    })
-    .from(supplierReceipts)
-    .where(and(eq(supplierReceipts.id, receiptId), eq(supplierReceipts.organizationId, actor.organizationId)))
-    .limit(1);
-  if (!receipt) throw new BusinessRuleError('Réception introuvable dans votre organisation.');
-  if (actor.role === 'CENTRAL_MANAGER' && receipt.siteId !== actor.siteId) {
-    throw new BusinessRuleError('Cette réception ne concerne pas votre établissement.');
+function metaLink(meta: DocumentMeta): { linkKind: LinkKind; linkId: string } {
+  if (meta.receiptId) return { linkKind: 'receipt', linkId: meta.receiptId };
+  if (meta.invoiceId) return { linkKind: 'invoice', linkId: meta.invoiceId };
+  return { linkKind: 'payment', linkId: meta.paymentId as string };
+}
+
+function linkColumn(linkKind: LinkKind) {
+  if (linkKind === 'receipt') return supplierDocuments.supplierReceiptId;
+  if (linkKind === 'invoice') return supplierDocuments.invoiceId;
+  return supplierDocuments.paymentId;
+}
+
+async function resolveLinkContext(db: Database, actor: Actor, meta: DocumentMeta): Promise<LinkContext> {
+  const { linkKind, linkId } = metaLink(meta);
+  if (linkKind === 'receipt') {
+    const [receipt] = await db
+      .select({
+        id: supplierReceipts.id,
+        supplierId: supplierReceipts.supplierId,
+        siteId: supplierReceipts.siteId,
+        reference: supplierReceipts.reference,
+      })
+      .from(supplierReceipts)
+      .where(and(eq(supplierReceipts.id, linkId), eq(supplierReceipts.organizationId, actor.organizationId)))
+      .limit(1);
+    if (!receipt) throw new BusinessRuleError('Réception introuvable dans votre organisation.');
+    if (actor.role === 'CENTRAL_MANAGER' && receipt.siteId !== actor.siteId) {
+      throw new BusinessRuleError('Cette réception ne concerne pas votre établissement.');
+    }
+    return { linkKind, linkId, supplierId: receipt.supplierId, siteId: receipt.siteId, referenceLabel: receipt.reference };
   }
-  return { receiptId: receipt.id, supplierId: receipt.supplierId, siteId: receipt.siteId, reference: receipt.reference };
+  // Factures et paiements : domaine financier du propriétaire seul.
+  if (actor.role !== 'OWNER') {
+    throw new BusinessRuleError('Seul le propriétaire peut joindre des documents aux factures et paiements.');
+  }
+  if (linkKind === 'invoice') {
+    const [invoice] = await db
+      .select({ id: supplierInvoices.id, supplierId: supplierInvoices.supplierId, reference: supplierInvoices.reference })
+      .from(supplierInvoices)
+      .where(and(eq(supplierInvoices.id, linkId), eq(supplierInvoices.organizationId, actor.organizationId)))
+      .limit(1);
+    if (!invoice) throw new BusinessRuleError('Facture introuvable dans votre organisation.');
+    return { linkKind, linkId, supplierId: invoice.supplierId, siteId: null, referenceLabel: `facture ${invoice.reference}` };
+  }
+  const [payment] = await db
+    .select({ id: supplierPayments.id, supplierId: supplierPayments.supplierId, amountFcfa: supplierPayments.amountFcfa })
+    .from(supplierPayments)
+    .where(and(eq(supplierPayments.id, linkId), eq(supplierPayments.organizationId, actor.organizationId)))
+    .limit(1);
+  if (!payment) throw new BusinessRuleError('Paiement introuvable dans votre organisation.');
+  return {
+    linkKind,
+    linkId,
+    supplierId: payment.supplierId,
+    siteId: null,
+    referenceLabel: `paiement de ${payment.amountFcfa} FCFA`,
+  };
 }
 
 async function findActiveDuplicate(
@@ -111,13 +160,14 @@ async function findActiveDuplicate(
   actor: Actor,
   meta: DocumentMeta
 ): Promise<{ id: string; version: number } | null> {
+  const { linkKind, linkId } = metaLink(meta);
   const [existing] = await db
     .select({ id: supplierDocuments.id, version: supplierDocuments.version })
     .from(supplierDocuments)
     .where(
       and(
         eq(supplierDocuments.organizationId, actor.organizationId),
-        eq(supplierDocuments.supplierReceiptId, meta.receiptId),
+        eq(linkColumn(linkKind), linkId),
         eq(supplierDocuments.sha256, meta.sha256),
         isNull(supplierDocuments.voidedAt)
       )
@@ -126,8 +176,8 @@ async function findActiveDuplicate(
   return existing ?? null;
 }
 
-function buildStorageKey(actor: Actor, meta: DocumentMeta): string {
-  return `${actor.organizationId}/${meta.receiptId}/${randomUUID()}-${sanitizeFileNameForKey(meta.fileName)}`;
+function buildStorageKey(actor: Actor, link: LinkContext, meta: DocumentMeta): string {
+  return `${actor.organizationId}/${link.linkKind}-${link.linkId}/${randomUUID()}-${sanitizeFileNameForKey(meta.fileName)}`;
 }
 
 /**
@@ -138,7 +188,7 @@ function buildStorageKey(actor: Actor, meta: DocumentMeta): string {
  */
 async function persistVerifiedDocument(
   actor: Actor,
-  receipt: ReceiptContext,
+  link: LinkContext,
   meta: DocumentMeta,
   storageKey: string
 ): Promise<string> {
@@ -154,7 +204,7 @@ async function persistVerifiedDocument(
           .where(
             and(
               eq(supplierDocuments.organizationId, actor.organizationId),
-              eq(supplierDocuments.supplierReceiptId, meta.receiptId),
+              eq(linkColumn(link.linkKind), link.linkId),
               eq(supplierDocuments.documentType, meta.documentType)
             )
           )
@@ -165,8 +215,10 @@ async function persistVerifiedDocument(
           .insert(supplierDocuments)
           .values({
             organizationId: actor.organizationId,
-            supplierId: receipt.supplierId,
-            supplierReceiptId: meta.receiptId,
+            supplierId: link.supplierId,
+            supplierReceiptId: link.linkKind === 'receipt' ? link.linkId : null,
+            invoiceId: link.linkKind === 'invoice' ? link.linkId : null,
+            paymentId: link.linkKind === 'payment' ? link.linkId : null,
             documentType: meta.documentType,
             fileName: meta.fileName,
             mimeType: meta.mimeType,
@@ -187,9 +239,9 @@ async function persistVerifiedDocument(
             action: 'SUPPLIER_DOCUMENT_REGISTERED',
             entityType: 'supplier_document',
             entityId: inserted.id,
-            summary: `Document « ${meta.fileName} » (v${version}) rattaché à la réception ${receipt.reference}`,
-            siteId: receipt.siteId,
-            metadata: { receiptId: meta.receiptId, documentType: meta.documentType, sha256: meta.sha256, version },
+            summary: `Document « ${meta.fileName} » (v${version}) rattaché à ${link.referenceLabel}`,
+            siteId: link.siteId,
+            metadata: { linkKind: link.linkKind, linkId: link.linkId, documentType: meta.documentType, sha256: meta.sha256, version },
           },
           txDb
         );
@@ -232,9 +284,9 @@ export async function requestSupplierDocumentUpload(
 
   try {
     const db = await getDb();
-    await resolveReceiptContext(db, actor, meta.receiptId);
+    const link = await resolveLinkContext(db, actor, meta);
     const duplicate = await findActiveDuplicate(db, actor, meta);
-    const storageKey = buildStorageKey(actor, meta);
+    const storageKey = buildStorageKey(actor, link, meta);
     if (duplicate) {
       return ok({ storageKey, bucket: SUPPLIER_DOCUMENTS_BUCKET, signedUploadUrl: null, duplicateDocumentId: duplicate.id });
     }
@@ -251,9 +303,11 @@ export async function requestSupplierDocumentUpload(
   }
 }
 
-const confirmSchema = documentMetaSchema.extend({
-  storageKey: z.string().trim().min(8).max(400),
-});
+const confirmSchema = documentMetaObject
+  .extend({ storageKey: z.string().trim().min(8).max(400) })
+  .refine(exactlyOneLink, {
+    message: 'Le document doit être rattaché à exactement une réception, une facture ou un paiement.',
+  });
 
 /**
  * Confirme un envoi direct : le serveur relit l'objet dans le stockage,
@@ -280,7 +334,7 @@ export async function confirmSupplierDocument(
   try {
     const storage = getDocumentStorage();
     const db = await getDb();
-    const receipt = await resolveReceiptContext(db, actor, meta.receiptId);
+    const link = await resolveLinkContext(db, actor, meta);
     const duplicate = await findActiveDuplicate(db, actor, meta);
     if (duplicate) return ok({ documentId: duplicate.id, duplicate: true });
 
@@ -298,7 +352,7 @@ export async function confirmSupplierDocument(
       await storage.remove(storageKey).catch(() => undefined);
       return fail('L’empreinte du fichier reçu ne correspond pas à l’empreinte déclarée. Envoi rejeté.');
     }
-    const documentId = await persistVerifiedDocument(actor, receipt, meta, storageKey);
+    const documentId = await persistVerifiedDocument(actor, link, meta, storageKey);
     return ok({ documentId, duplicate: false });
   } catch (error) {
     if (error instanceof BusinessRuleError) return fail(error.message);
@@ -334,12 +388,12 @@ export async function uploadSupplierDocumentBytes(
 
   try {
     const db = await getDb();
-    const receipt = await resolveReceiptContext(db, actor, meta.receiptId);
+    const link = await resolveLinkContext(db, actor, meta);
     const duplicate = await findActiveDuplicate(db, actor, meta);
     if (duplicate) return ok({ documentId: duplicate.id, duplicate: true });
-    const storageKey = buildStorageKey(actor, meta);
+    const storageKey = buildStorageKey(actor, link, meta);
     await getDocumentStorage().put(storageKey, bytes, meta.mimeType);
-    const documentId = await persistVerifiedDocument(actor, receipt, meta, storageKey);
+    const documentId = await persistVerifiedDocument(actor, link, meta, storageKey);
     return ok({ documentId, duplicate: false });
   } catch (error) {
     if (error instanceof BusinessRuleError) return fail(error.message);
@@ -425,6 +479,9 @@ export async function getSupplierDocumentDownloadUrl(
     if (!doc) return fail('Document introuvable dans votre organisation.');
     if (doc.voidedAt && actor.role !== 'OWNER') {
       return fail('Ce document a été annulé ; seul le propriétaire peut le consulter.');
+    }
+    if ((doc.invoiceId || doc.paymentId) && actor.role !== 'OWNER') {
+      return fail('Seul le propriétaire peut consulter les documents de factures et paiements.');
     }
     if (actor.role === 'CENTRAL_MANAGER' && doc.supplierReceiptId) {
       const [receipt] = await db

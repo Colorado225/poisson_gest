@@ -63,8 +63,13 @@ export async function uploadDocumentRelayAction(
       return { ok: false, error: 'Fichier trop volumineux (15 Mo maximum).' };
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
+    const receiptId = String(formData.get('receiptId') ?? '');
+    const invoiceId = String(formData.get('invoiceId') ?? '');
+    const paymentId = String(formData.get('paymentId') ?? '');
     const meta = {
-      receiptId: String(formData.get('receiptId') ?? ''),
+      ...(receiptId ? { receiptId } : {}),
+      ...(invoiceId ? { invoiceId } : {}),
+      ...(paymentId ? { paymentId } : {}),
       documentType: String(formData.get('documentType') ?? 'OTHER'),
       fileName: file.name,
       mimeType: file.type,

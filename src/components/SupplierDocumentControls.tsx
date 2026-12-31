@@ -35,11 +35,20 @@ async function sha256HexOf(file: File): Promise<string> {
     .join('');
 }
 
+export type DocumentLinkKind = 'receipt' | 'invoice' | 'payment';
+
 type Props = {
-  receiptId: string;
+  linkKind: DocumentLinkKind;
+  linkId: string;
   documents: SupplierDocument[];
   canUpload: boolean;
   canVoid: boolean;
+};
+
+const LINK_FIELD: Record<DocumentLinkKind, 'receiptId' | 'invoiceId' | 'paymentId'> = {
+  receipt: 'receiptId',
+  invoice: 'invoiceId',
+  payment: 'paymentId',
 };
 
 /**
@@ -49,7 +58,7 @@ type Props = {
  * L'empreinte SHA-256 est calculée dans le navigateur et revérifiée par
  * le serveur sur les octets réellement stockés avant enregistrement.
  */
-export function ReceiptDocuments({ receiptId, documents, canUpload, canVoid }: Props) {
+export function ReceiptDocuments({ linkKind, linkId, documents, canUpload, canVoid }: Props) {
   const { confirmSupplierDocument, voidSupplierDocument, refresh } = useErp();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [documentType, setDocumentType] = useState<SupplierDocumentType>('DELIVERY_NOTE');
@@ -58,8 +67,13 @@ export function ReceiptDocuments({ receiptId, documents, canUpload, canVoid }: P
   const [voidingId, setVoidingId] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState('');
 
+  const linkField = LINK_FIELD[linkKind];
   const receiptDocuments = documents
-    .filter((doc) => doc.supplierReceiptId === receiptId)
+    .filter(
+      (doc) =>
+        (linkKind === 'receipt' ? doc.supplierReceiptId : linkKind === 'invoice' ? doc.invoiceId : doc.paymentId) ===
+        linkId
+    )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
   const handleFile = async (file: File | undefined) => {
@@ -77,7 +91,7 @@ export function ReceiptDocuments({ receiptId, documents, canUpload, canVoid }: P
     try {
       const sha256 = await sha256HexOf(file);
       const meta = {
-        receiptId,
+        [linkField]: linkId,
         documentType,
         fileName: file.name,
         mimeType: file.type,
@@ -90,7 +104,7 @@ export function ReceiptDocuments({ receiptId, documents, canUpload, canVoid }: P
         return;
       }
       if (prepared.data.duplicateDocumentId) {
-        setMessage('Ce fichier est déjà enregistré pour cette réception (même empreinte).');
+        setMessage('Ce fichier est déjà enregistré pour ce document (même empreinte).');
         await refresh();
         return;
       }
@@ -109,7 +123,7 @@ export function ReceiptDocuments({ receiptId, documents, canUpload, canVoid }: P
       } else {
         const formData = new FormData();
         formData.set('file', file);
-        formData.set('receiptId', receiptId);
+        formData.set(linkField, linkId);
         formData.set('documentType', documentType);
         const relayed = await uploadDocumentRelayAction(formData);
         if (!relayed.ok) {
@@ -117,7 +131,7 @@ export function ReceiptDocuments({ receiptId, documents, canUpload, canVoid }: P
           return;
         }
         if (relayed.data.duplicate) {
-          setMessage('Ce fichier est déjà enregistré pour cette réception (même empreinte).');
+          setMessage('Ce fichier est déjà enregistré pour ce document (même empreinte).');
         }
         await refresh();
       }
@@ -157,7 +171,7 @@ export function ReceiptDocuments({ receiptId, documents, canUpload, canVoid }: P
       </div>
 
       {receiptDocuments.length === 0 ? (
-        <p className="text-xs text-slate-500">Aucun bordereau numérisé pour cette réception.</p>
+        <p className="text-xs text-slate-500">Aucun document numérisé rattaché.</p>
       ) : (
         <ul className="divide-y divide-[var(--border-subtle)]">
           {receiptDocuments.map((doc) => (
