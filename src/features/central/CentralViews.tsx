@@ -250,7 +250,7 @@ export function CentralReceiptsView() {
                   Bon de réception (PDF)
                 </a>
               </div>
-              <ReceiptDocuments receiptId={receipt.id} documents={state.supplierDocuments} canUpload canVoid={false} />
+              <ReceiptDocuments linkKind="receipt" linkId={receipt.id} documents={state.supplierDocuments} canUpload canVoid={false} />
             </div>
           ))
         )}

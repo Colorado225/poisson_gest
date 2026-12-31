@@ -217,7 +217,9 @@ type ErpContextValue = {
   }) => Promise<boolean>;
   validateSupplierReceipt: (input: { receiptId: string; decision: 'VALIDATE' | 'REJECT'; note?: string }) => Promise<boolean>;
   confirmSupplierDocument: (input: {
-    receiptId: string;
+    receiptId?: string;
+    invoiceId?: string;
+    paymentId?: string;
     documentType: string;
     fileName: string;
     mimeType: string;
@@ -227,6 +229,29 @@ type ErpContextValue = {
     notes?: string;
   }) => Promise<boolean>;
   voidSupplierDocument: (input: { documentId: string; reason: string }) => Promise<boolean>;
+  createSupplierInvoice: (input: {
+    supplierId: string;
+    reference: string;
+    invoiceDate: string;
+    dueDate?: string;
+    taxFcfa?: number;
+    notes?: string;
+    lines: { description: string; qty: number; unitPriceFcfa: number }[];
+    allocations?: { receiptId: string; amountFcfa: number }[];
+  }) => Promise<{ invoiceId: string } | null>;
+  validateSupplierInvoice: (input: { invoiceId: string }) => Promise<boolean>;
+  cancelSupplierInvoice: (input: { invoiceId: string; reason: string }) => Promise<boolean>;
+  recordSupplierPayment: (input: {
+    supplierId: string;
+    amountFcfa: number;
+    method: string;
+    paidAt?: string;
+    reference?: string;
+    notes?: string;
+    allocations?: { invoiceId: string; amountFcfa: number }[];
+  }) => Promise<{ paymentId: string } | null>;
+  cancelSupplierPayment: (input: { paymentId: string; reason: string }) => Promise<boolean>;
+  recordSupplierAdjustment: (input: { supplierId: string; amountFcfa: number; reason: string }) => Promise<boolean>;
   createExpense: (input: {
     title: string;
     categoryId: string;
@@ -543,6 +568,24 @@ export function ErpProvider({
     validateSupplierReceipt: (input) =>
       mutate('VALIDATE_SUPPLIER_RECEIPT', input, input.decision === 'VALIDATE' ? 'Réception validée : lots créés en stock.' : 'Réception refusée.'),
     confirmSupplierDocument: (input) => mutate('CONFIRM_SUPPLIER_DOCUMENT', input, 'Document enregistré.'),
+    createSupplierInvoice: async (input) => {
+      const response = await dispatch('CREATE_SUPPLIER_INVOICE', input, 'Facture créée en brouillon.');
+      if (!response.ok) return null;
+      return (response.data as { invoiceId?: string } | null)?.invoiceId
+        ? (response.data as { invoiceId: string })
+        : null;
+    },
+    validateSupplierInvoice: (input) => mutate('VALIDATE_SUPPLIER_INVOICE', input, 'Facture validée : dette enregistrée au compte fournisseur.'),
+    cancelSupplierInvoice: (input) => mutate('CANCEL_SUPPLIER_INVOICE', input, 'Facture annulée.'),
+    recordSupplierPayment: async (input) => {
+      const response = await dispatch('RECORD_SUPPLIER_PAYMENT', input, 'Paiement enregistré.');
+      if (!response.ok) return null;
+      return (response.data as { paymentId?: string } | null)?.paymentId
+        ? (response.data as { paymentId: string })
+        : null;
+    },
+    cancelSupplierPayment: (input) => mutate('CANCEL_SUPPLIER_PAYMENT', input, 'Paiement annulé.'),
+    recordSupplierAdjustment: (input) => mutate('RECORD_SUPPLIER_ADJUSTMENT', input, 'Ajustement enregistré au journal.'),
     voidSupplierDocument: (input) => mutate('VOID_SUPPLIER_DOCUMENT', input, 'Document annulé.'),
     createExpense: (input) => mutate('CREATE_EXPENSE', input, 'Dépense validée et imputée.'),
     createExpenseCategory: (input) =>

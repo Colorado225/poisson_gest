@@ -1,0 +1,583 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import { Banknote, Check, FileText, Plus, Scale, X } from 'lucide-react';
+import { useErp } from '../../lib/erp/store';
+import { formatDateShort, formatDateTime, formatFcfa } from '../../lib/erp/format';
+import { EmptyState, Field, Modal, PageHeader } from '../../components/ui/Primitives';
+import { ReceiptDocuments } from '../../components/SupplierDocumentControls';
+import type { SupplierInvoiceStatus, SupplierPaymentMethod } from '../../lib/erp/types';
+
+/**
+ * Comptabilité fournisseurs (Phase 6) — propriétaire uniquement :
+ * factures fournisseurs (brouillon → validation → dette au journal),
+ * paiements ventilés et journal de compte append-only. Le central ne
+ * voit rien de cet écran (ni snapshot, ni permissions) ; le vendeur non
+ * plus. Les montants viennent toujours du serveur figé.
+ */
+
+const INVOICE_STATUS_LABELS: Record<SupplierInvoiceStatus, string> = {
+  DRAFT: 'Brouillon',
+  VALIDATED: 'Validée',
+  PAID: 'Réglée',
+  CANCELLED: 'Annulée',
+};
+
+const METHOD_LABELS: Record<SupplierPaymentMethod, string> = {
+  CASH: 'Espèces',
+  BANK_TRANSFER: 'Virement',
+  MOBILE_MONEY: 'Mobile Money',
+  CHEQUE: 'Chèque',
+  OTHER: 'Autre',
+};
+
+function supplierName(state: ReturnType<typeof useErp>['state'], supplierId: string): string {
+  return state.suppliers.find((s) => s.id === supplierId)?.name ?? 'Fournisseur';
+}
+
+/* ───────────────────────────── Factures ───────────────────────────── */
+
+export function OwnerSupplierInvoicesView() {
+  const { state, createSupplierInvoice, validateSupplierInvoice, cancelSupplierInvoice } = useErp();
+  const [open, setOpen] = useState(false);
+  const [supplierId, setSupplierId] = useState('');
+  const [reference, setReference] = useState('');
+  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState('');
+  const [taxFcfa, setTaxFcfa] = useState('0');
+  const [notes, setNotes] = useState('');
+  const [lines, setLines] = useState([{ description: '', qty: '1', unitPriceFcfa: '' }]);
+  const [allocations, setAllocations] = useState<{ receiptId: string; amountFcfa: string }[]>([]);
+  const [cancelReasons, setCancelReasons] = useState<Record<string, string>>({});
+
+  const validatedReceipts = useMemo(
+    () =>
+      state.supplierReceipts.filter(
+        (receipt) => receipt.status === 'VALIDATED' && (!supplierId || receipt.supplierId === supplierId)
+      ),
+    [state.supplierReceipts, supplierId]
+  );
+
+  const receiptRemaining = (receiptId: string) => {
+    const receipt = state.supplierReceipts.find((r) => r.id === receiptId);
+    if (!receipt) return 0;
+    const receiptTotal = receipt.lines.reduce((sum, l) => sum + l.qtyCartons * l.unitCostFcfa, 0);
+    const already = state.supplierInvoices
+      .filter((invoice) => invoice.status !== 'CANCELLED')
+      .flatMap((invoice) => invoice.allocations)
+      .filter((allocation) => allocation.receiptId === receiptId)
+      .reduce((sum, allocation) => sum + allocation.amountFcfa, 0);
+    return receiptTotal - already;
+  };
+
+  const netTotal = lines.reduce((sum, line) => sum + (Number(line.qty) || 0) * (Number(line.unitPriceFcfa) || 0), 0);
+  const grandTotal = netTotal + (Number(taxFcfa) || 0);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const created = await createSupplierInvoice({
+      supplierId,
+      reference,
+      invoiceDate: new Date(invoiceDate).toISOString(),
+      ...(dueDate ? { dueDate: new Date(dueDate).toISOString() } : {}),
+      taxFcfa: Math.round(Number(taxFcfa) || 0),
+      notes,
+      lines: lines
+        .filter((line) => line.description.trim() !== '')
+        .map((line) => ({
+          description: line.description.trim(),
+          qty: Math.max(1, Math.round(Number(line.qty) || 1)),
+          unitPriceFcfa: Math.round(Number(line.unitPriceFcfa) || 0),
+        })),
+      allocations: allocations
+        .filter((allocation) => allocation.receiptId && Number(allocation.amountFcfa) > 0)
+        .map((allocation) => ({ receiptId: allocation.receiptId, amountFcfa: Math.round(Number(allocation.amountFcfa)) })),
+    });
+    if (created) {
+      setOpen(false);
+      setReference('');
+      setTaxFcfa('0');
+      setNotes('');
+      setLines([{ description: '', qty: '1', unitPriceFcfa: '' }]);
+      setAllocations([]);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Factures fournisseurs"
+        description="Saisissez les factures reçues, ventilez-les sur les réceptions validées, puis validez : la dette entre au compte du fournisseur."
+        actions={
+          <button onClick={() => setOpen(true)} className="erp-btn-primary w-full sm:w-auto">
+            <Plus className="h-4 w-4" /> Nouvelle facture
+          </button>
+        }
+      />
+
+      {state.supplierInvoices.length === 0 ? (
+        <EmptyState title="Aucune facture fournisseur" description="Les factures saisies apparaîtront ici, d'abord en brouillon, puis validées par vous." />
+      ) : (
+        <div className="space-y-4">
+          {state.supplierInvoices.map((invoice) => (
+            <div key={invoice.id} className="erp-card space-y-3 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap gap-2 text-xs text-slate-500">
+                    <span className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">{invoice.reference}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{formatDateShort(invoice.invoiceDate)}</span>
+                    {invoice.dueDate && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>échéance {formatDateShort(invoice.dueDate)}</span>
+                      </>
+                    )}
+                    <span aria-hidden="true">·</span>
+                    <span className="font-bold">{INVOICE_STATUS_LABELS[invoice.status]}</span>
+                  </div>
+                  <h3 className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">{supplierName(state, invoice.supplierId)}</h3>
+                  {invoice.notes && <p className="mt-1 text-xs text-slate-500">{invoice.notes}</p>}
+                  {invoice.cancelReason && <p className="mt-1 text-xs text-rose-600">Annulation : {invoice.cancelReason}</p>}
+                </div>
+                <div className="text-right">
+                  <div className="font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">{formatFcfa(invoice.totalFcfa)}</div>
+                  <div className="font-mono-num text-[11px] text-slate-500">
+                    réglé {formatFcfa(invoice.paidFcfa)} · reste {formatFcfa(invoice.outstandingFcfa)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="divide-y divide-[var(--border-subtle)] text-xs">
+                {invoice.lines.map((line) => (
+                  <div key={line.id} className="flex items-center justify-between gap-2 py-1.5">
+                    <span className="text-slate-700 dark:text-slate-200">
+                      {line.description} <span className="text-slate-400">· {line.qty} × {formatFcfa(line.unitPriceFcfa)}</span>
+                    </span>
+                    <span className="font-mono-num font-semibold text-slate-800 dark:text-slate-100">{formatFcfa(line.lineTotalFcfa)}</span>
+                  </div>
+                ))}
+                {invoice.taxFcfa > 0 && (
+                  <div className="flex items-center justify-between gap-2 py-1.5">
+                    <span className="text-slate-700 dark:text-slate-200">Taxe</span>
+                    <span className="font-mono-num font-semibold text-slate-800 dark:text-slate-100">{formatFcfa(invoice.taxFcfa)}</span>
+                  </div>
+                )}
+                {invoice.allocations.map((allocation) => {
+                  const receipt = state.supplierReceipts.find((r) => r.id === allocation.receiptId);
+                  return (
+                    <div key={allocation.receiptId} className="flex items-center justify-between gap-2 py-1.5">
+                      <span className="text-slate-500">Ventilée sur {receipt?.reference ?? 'réception'}</span>
+                      <span className="font-mono-num text-slate-600 dark:text-slate-300">{formatFcfa(allocation.amountFcfa)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <ReceiptDocuments linkKind="invoice" linkId={invoice.id} documents={state.supplierDocuments} canUpload canVoid />
+
+              {invoice.status === 'DRAFT' && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button onClick={() => validateSupplierInvoice({ invoiceId: invoice.id })} className="erp-btn-primary">
+                    <Check className="h-4 w-4" /> Valider — enregistrer la dette
+                  </button>
+                </div>
+              )}
+              {(invoice.status === 'DRAFT' || invoice.status === 'VALIDATED') && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    value={cancelReasons[invoice.id] ?? ''}
+                    onChange={(e) => setCancelReasons((prev) => ({ ...prev, [invoice.id]: e.target.value }))}
+                    placeholder="Motif d’annulation (requis)"
+                    className="erp-input min-w-[220px] flex-1"
+                  />
+                  <button
+                    onClick={() => cancelSupplierInvoice({ invoiceId: invoice.id, reason: cancelReasons[invoice.id] ?? '' })}
+                    className="erp-btn-secondary"
+                  >
+                    <X className="h-4 w-4" /> Annuler la facture
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Modal open={open} onClose={() => setOpen(false)} title="Nouvelle facture fournisseur" description="Le total est recalculé par le serveur : lignes + taxe.">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Fournisseur">
+              <select required value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="erp-input">
+                <option value="">Sélectionnez…</option>
+                {state.suppliers.map((supplier) => (
+                  <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Référence de la facture">
+              <input required value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Ex. FAC-2026-014" className="erp-input" />
+            </Field>
+            <Field label="Date de la facture">
+              <input required type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} className="erp-input" />
+            </Field>
+            <Field label="Échéance (optionnel)">
+              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="erp-input" />
+            </Field>
+          </div>
+
+          {lines.map((line, index) => (
+            <div key={index} className="grid grid-cols-1 gap-3 rounded-xl border border-[var(--border-subtle)] p-3 sm:grid-cols-[1fr_90px_160px]">
+              <Field label={`Ligne ${index + 1} — désignation`}>
+                <input required value={line.description} onChange={(e) => setLines((prev) => prev.map((l, i) => (i === index ? { ...l, description: e.target.value } : l)))} className="erp-input" />
+              </Field>
+              <Field label="Qté">
+                <input type="number" min="1" required value={line.qty} onChange={(e) => setLines((prev) => prev.map((l, i) => (i === index ? { ...l, qty: e.target.value } : l)))} className="erp-input font-mono-num" />
+              </Field>
+              <Field label="Prix unitaire (FCFA)">
+                <input type="number" min="0" required value={line.unitPriceFcfa} onChange={(e) => setLines((prev) => prev.map((l, i) => (i === index ? { ...l, unitPriceFcfa: e.target.value } : l)))} className="erp-input font-mono-num" />
+              </Field>
+            </div>
+          ))}
+          <button type="button" onClick={() => setLines((prev) => [...prev, { description: '', qty: '1', unitPriceFcfa: '' }])} className="erp-btn-secondary">
+            + Ajouter une ligne
+          </button>
+
+          {supplierId && (
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-slate-600 dark:text-slate-300">Ventilation sur réceptions validées (optionnel)</p>
+              {allocations.map((allocation, index) => (
+                <div key={index} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_170px_auto]">
+                  <select value={allocation.receiptId} onChange={(e) => setAllocations((prev) => prev.map((a, i) => (i === index ? { ...a, receiptId: e.target.value } : a)))} className="erp-input">
+                    <option value="">Sélectionnez une réception…</option>
+                    {validatedReceipts.map((receipt) => (
+                      <option key={receipt.id} value={receipt.id}>
+                        {receipt.reference} — reste {formatFcfa(receiptRemaining(receipt.id))}
+                      </option>
+                    ))}
+                  </select>
+                  <input type="number" min="1" placeholder="Montant (FCFA)" value={allocation.amountFcfa} onChange={(e) => setAllocations((prev) => prev.map((a, i) => (i === index ? { ...a, amountFcfa: e.target.value } : a)))} className="erp-input font-mono-num" />
+                  <button type="button" onClick={() => setAllocations((prev) => prev.filter((_, i) => i !== index))} className="erp-btn-secondary" aria-label="Retirer">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+              <button type="button" onClick={() => setAllocations((prev) => [...prev, { receiptId: '', amountFcfa: '' }])} className="erp-btn-secondary">
+                + Ventiler sur une réception
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Taxe (FCFA)">
+              <input type="number" min="0" value={taxFcfa} onChange={(e) => setTaxFcfa(e.target.value)} className="erp-input font-mono-num" />
+            </Field>
+            <Field label="Observations">
+              <input value={notes} onChange={(e) => setNotes(e.target.value)} className="erp-input" />
+            </Field>
+          </div>
+          <p className="font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">
+            Total calculé : {formatFcfa(grandTotal)}
+          </p>
+          <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
+            <button type="button" onClick={() => setOpen(false)} className="erp-btn-secondary">Annuler</button>
+            <button type="submit" className="erp-btn-primary">Créer le brouillon</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+/* ───────────────────────────── Paiements ───────────────────────────── */
+
+export function OwnerSupplierPaymentsView() {
+  const { state, recordSupplierPayment, cancelSupplierPayment } = useErp();
+  const [open, setOpen] = useState(false);
+  const [supplierId, setSupplierId] = useState('');
+  const [amountFcfa, setAmountFcfa] = useState('100000');
+  const [method, setMethod] = useState<SupplierPaymentMethod>('BANK_TRANSFER');
+  const [paidAt, setPaidAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [reference, setReference] = useState('');
+  const [notes, setNotes] = useState('');
+  const [allocations, setAllocations] = useState<{ invoiceId: string; amountFcfa: string }[]>([]);
+  const [cancelReasons, setCancelReasons] = useState<Record<string, string>>({});
+
+  const openInvoices = useMemo(
+    () =>
+      state.supplierInvoices.filter(
+        (invoice) => invoice.status === 'VALIDATED' && (!supplierId || invoice.supplierId === supplierId)
+      ),
+    [state.supplierInvoices, supplierId]
+  );
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const created = await recordSupplierPayment({
+      supplierId,
+      amountFcfa: Math.round(Number(amountFcfa) || 0),
+      method,
+      paidAt: new Date(paidAt).toISOString(),
+      reference,
+      notes,
+      allocations: allocations
+        .filter((allocation) => allocation.invoiceId && Number(allocation.amountFcfa) > 0)
+        .map((allocation) => ({ invoiceId: allocation.invoiceId, amountFcfa: Math.round(Number(allocation.amountFcfa)) })),
+    });
+    if (created) {
+      setOpen(false);
+      setReference('');
+      setNotes('');
+      setAllocations([]);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Paiements fournisseurs"
+        description="Enregistrez les règlements effectués et ventilez-les sur les factures validées. Une facture entièrement couverte passe « réglée »."
+        actions={
+          <button onClick={() => setOpen(true)} className="erp-btn-primary w-full sm:w-auto">
+            <Banknote className="h-4 w-4" /> Nouveau paiement
+          </button>
+        }
+      />
+
+      {state.supplierPayments.length === 0 ? (
+        <EmptyState title="Aucun paiement fournisseur" description="Les règlements enregistrés apparaîtront ici avec leurs ventilations." />
+      ) : (
+        <div className="space-y-4">
+          {state.supplierPayments.map((payment) => {
+            const supplier = state.suppliers.find((s) => s.id === payment.supplierId);
+            return (
+              <div key={payment.id} className="erp-card space-y-3 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap gap-2 text-xs text-slate-500">
+                      <span>{formatDateShort(payment.paidAt)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{METHOD_LABELS[payment.method]}</span>
+                      {payment.reference && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-num">{payment.reference}</span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span className="font-bold">{payment.status === 'RECORDED' ? 'Enregistré' : 'Annulé'}</span>
+                    </div>
+                    <h3 className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">{supplier?.name ?? 'Fournisseur'}</h3>
+                    {payment.notes && <p className="mt-1 text-xs text-slate-500">{payment.notes}</p>}
+                    {payment.cancelReason && <p className="mt-1 text-xs text-rose-600">Annulation : {payment.cancelReason}</p>}
+                  </div>
+                  <span className="font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">{formatFcfa(payment.amountFcfa)}</span>
+                </div>
+                {payment.allocations.length > 0 && (
+                  <div className="divide-y divide-[var(--border-subtle)] text-xs">
+                    {payment.allocations.map((allocation) => {
+                      const invoice = state.supplierInvoices.find((inv) => inv.id === allocation.invoiceId);
+                      return (
+                        <div key={allocation.invoiceId} className="flex items-center justify-between gap-2 py-1.5">
+                          <span className="text-slate-600 dark:text-slate-300">Facture {invoice?.reference ?? '…'}</span>
+                          <span className="font-mono-num font-semibold text-slate-800 dark:text-slate-100">{formatFcfa(allocation.amountFcfa)}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <ReceiptDocuments linkKind="payment" linkId={payment.id} documents={state.supplierDocuments} canUpload canVoid />
+                {payment.status === 'RECORDED' && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <input
+                      value={cancelReasons[payment.id] ?? ''}
+                      onChange={(e) => setCancelReasons((prev) => ({ ...prev, [payment.id]: e.target.value }))}
+                      placeholder="Motif d’annulation (requis)"
+                      className="erp-input min-w-[220px] flex-1"
+                    />
+                    <button onClick={() => cancelSupplierPayment({ paymentId: payment.id, reason: cancelReasons[payment.id] ?? '' })} className="erp-btn-secondary">
+                      <X className="h-4 w-4" /> Annuler le paiement
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal open={open} onClose={() => setOpen(false)} title="Nouveau paiement fournisseur" description="Le montant non ventilé est compté comme avance au journal.">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Fournisseur">
+              <select required value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="erp-input">
+                <option value="">Sélectionnez…</option>
+                {state.suppliers.map((supplier) => (
+                  <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Montant (FCFA)">
+              <input required type="number" min="1" value={amountFcfa} onChange={(e) => setAmountFcfa(e.target.value)} className="erp-input font-mono-num" />
+            </Field>
+            <Field label="Moyen de paiement">
+              <select value={method} onChange={(e) => setMethod(e.target.value as SupplierPaymentMethod)} className="erp-input">
+                {(Object.keys(METHOD_LABELS) as SupplierPaymentMethod[]).map((key) => (
+                  <option key={key} value={key}>{METHOD_LABELS[key]}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Date du paiement">
+              <input required type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} className="erp-input" />
+            </Field>
+            <Field label="Référence (virement, chèque…)">
+              <input value={reference} onChange={(e) => setReference(e.target.value)} className="erp-input" />
+            </Field>
+            <Field label="Notes">
+              <input value={notes} onChange={(e) => setNotes(e.target.value)} className="erp-input" />
+            </Field>
+          </div>
+
+          {supplierId && (
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-slate-600 dark:text-slate-300">Ventilation sur factures validées (optionnel)</p>
+              {allocations.map((allocation, index) => (
+                <div key={index} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_170px_auto]">
+                  <select value={allocation.invoiceId} onChange={(e) => setAllocations((prev) => prev.map((a, i) => (i === index ? { ...a, invoiceId: e.target.value } : a)))} className="erp-input">
+                    <option value="">Sélectionnez une facture…</option>
+                    {openInvoices.map((invoice) => (
+                      <option key={invoice.id} value={invoice.id}>
+                        {invoice.reference} — reste dû {formatFcfa(invoice.outstandingFcfa)}
+                      </option>
+                    ))}
+                  </select>
+                  <input type="number" min="1" placeholder="Montant (FCFA)" value={allocation.amountFcfa} onChange={(e) => setAllocations((prev) => prev.map((a, i) => (i === index ? { ...a, amountFcfa: e.target.value } : a)))} className="erp-input font-mono-num" />
+                  <button type="button" onClick={() => setAllocations((prev) => prev.filter((_, i) => i !== index))} className="erp-btn-secondary" aria-label="Retirer">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+              <button type="button" onClick={() => setAllocations((prev) => [...prev, { invoiceId: '', amountFcfa: '' }])} className="erp-btn-secondary">
+                + Ventiler sur une facture
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
+            <button type="button" onClick={() => setOpen(false)} className="erp-btn-secondary">Annuler</button>
+            <button type="submit" className="erp-btn-primary">Enregistrer le paiement</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+/* ───────────────────────────── Comptes & journal ───────────────────────────── */
+
+const ENTRY_TYPE_LABELS: Record<string, string> = {
+  INVOICE: 'Facture validée',
+  PAYMENT: 'Paiement',
+  ADJUSTMENT: 'Ajustement',
+};
+
+export function OwnerSupplierAccountsView() {
+  const { state, recordSupplierAdjustment } = useErp();
+  const [supplierId, setSupplierId] = useState('');
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+
+  const balanceOf = (id: string) => state.supplierBalances.find((b) => b.supplierId === id)?.balanceFcfa ?? 0;
+  const totalDue = state.supplierBalances.reduce((sum, b) => sum + b.balanceFcfa, 0);
+
+  const handleAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const value = Math.round(Number(amount.replace(',', '.')) || 0);
+    if (!supplierId || value === 0) return;
+    if (await recordSupplierAdjustment({ supplierId, amountFcfa: value, reason })) {
+      setAmount('');
+      setReason('');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Comptes fournisseurs"
+        description="Solde dû par fournisseur et journal immuable des écritures : factures validées (+), paiements (−), ajustements tracés (±)."
+      />
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {state.suppliers.map((supplier) => {
+          const balance = balanceOf(supplier.id);
+          return (
+            <div key={supplier.id} className="erp-card p-5">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                <Scale className="h-4 w-4 text-sky-600" />
+                {supplier.name}
+              </div>
+              <div className={`mt-2 font-mono-num text-xl font-bold ${balance > 0 ? 'text-rose-600 dark:text-rose-400' : balance < 0 ? 'text-teal-600 dark:text-teal-400' : 'text-slate-500'}`}>
+                {formatFcfa(balance)}
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                {balance > 0 ? 'Reste à payer à ce fournisseur' : balance < 0 ? 'Avance en notre faveur' : 'Compte soldé'}
+              </p>
+            </div>
+          );
+        })}
+        <div className="erp-card p-5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <FileText className="h-4 w-4 text-sky-600" />
+            Total dû aux fournisseurs
+          </div>
+          <div className="mt-2 font-mono-num text-xl font-bold text-slate-900 dark:text-slate-100">{formatFcfa(totalDue)}</div>
+          <p className="mt-1 text-xs text-slate-500">Somme des soldes fournisseurs (journal complet).</p>
+        </div>
+      </div>
+
+      <form onSubmit={handleAdjustment} className="erp-card grid grid-cols-1 gap-3 p-5 sm:grid-cols-4">
+        <Field label="Ajustement manuel — fournisseur">
+          <select required value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="erp-input">
+            <option value="">Sélectionnez…</option>
+            {state.suppliers.map((supplier) => (
+              <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Montant signé (FCFA)" hint="Positif = dette en plus ; négatif = réduction.">
+          <input required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Ex. -50000" className="erp-input font-mono-num" />
+        </Field>
+        <Field label="Motif (requis)">
+          <input required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Régularisation, avoir…" className="erp-input" />
+        </Field>
+        <div className="flex items-end">
+          <button type="submit" className="erp-btn-primary w-full">
+            <Plus className="h-4 w-4" /> Écrire au journal
+          </button>
+        </div>
+      </form>
+
+      <div className="erp-card p-5">
+        <h3 className="mb-3 text-sm font-bold text-slate-900 dark:text-slate-100">Journal des écritures</h3>
+        {state.supplierAccountEntries.length === 0 ? (
+          <p className="text-xs text-slate-500">Aucune écriture pour le moment. Les validations de factures et les paiements s'y inscriront automatiquement.</p>
+        ) : (
+          <div className="divide-y divide-[var(--border-subtle)]">
+            {state.supplierAccountEntries.map((entry) => (
+              <div key={entry.id} className="flex flex-wrap items-center gap-2 py-2 text-xs">
+                <span className="text-slate-500">{formatDateTime(entry.createdAt)}</span>
+                <span className="font-semibold text-slate-700 dark:text-slate-200">{ENTRY_TYPE_LABELS[entry.entryType] ?? entry.entryType}</span>
+                <span className="text-slate-500">{supplierName(state, entry.supplierId)}</span>
+                <span className="min-w-0 flex-1 truncate text-slate-600 dark:text-slate-300">{entry.label}</span>
+                <span className={`font-mono-num font-bold ${entry.amountFcfa > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-teal-600 dark:text-teal-400'}`}>
+                  {entry.amountFcfa > 0 ? '+' : ''}
+                  {formatFcfa(entry.amountFcfa)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -11,7 +11,13 @@ import {
   organizations,
   portReceiptLines,
   portReceipts,
+  supplierAccountEntries,
   supplierDocuments,
+  supplierInvoiceLines,
+  supplierInvoiceReceiptAllocations,
+  supplierInvoices,
+  supplierPaymentAllocations,
+  supplierPayments,
   supplierReceiptLines,
   supplierReceipts,
   productCategories,
@@ -245,9 +251,80 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     : await db
         .select()
         .from(supplierDocuments)
-        .where(eq(supplierDocuments.organizationId, actor.organizationId))
+        .where(
+          isOwner
+            ? eq(supplierDocuments.organizationId, actor.organizationId)
+            : and(
+                eq(supplierDocuments.organizationId, actor.organizationId),
+                sql`${supplierDocuments.supplierReceiptId} IS NOT NULL`
+              )
+        )
         .orderBy(desc(supplierDocuments.createdAt))
         .limit(500);
+
+  // ─── Comptabilité fournisseurs (Phase 6) : propriétaire uniquement ─────
+  const supplierInvoiceRows = isOwner
+    ? await db
+        .select()
+        .from(supplierInvoices)
+        .where(eq(supplierInvoices.organizationId, actor.organizationId))
+        .orderBy(desc(supplierInvoices.invoiceDate))
+        .limit(200)
+    : [];
+  const supplierInvoiceIds = supplierInvoiceRows.map((invoice) => invoice.id);
+  const supplierInvoiceLineRows = supplierInvoiceIds.length
+    ? await db.select().from(supplierInvoiceLines).where(inArray(supplierInvoiceLines.invoiceId, supplierInvoiceIds))
+    : [];
+  const supplierInvoiceAllocationRows = supplierInvoiceIds.length
+    ? await db
+        .select()
+        .from(supplierInvoiceReceiptAllocations)
+        .where(inArray(supplierInvoiceReceiptAllocations.invoiceId, supplierInvoiceIds))
+    : [];
+  const supplierPaymentRows = isOwner
+    ? await db
+        .select()
+        .from(supplierPayments)
+        .where(eq(supplierPayments.organizationId, actor.organizationId))
+        .orderBy(desc(supplierPayments.paidAt))
+        .limit(200)
+    : [];
+  const supplierPaymentIds = supplierPaymentRows.map((payment) => payment.id);
+  const supplierPaymentAllocationRows = supplierPaymentIds.length
+    ? await db.select().from(supplierPaymentAllocations).where(inArray(supplierPaymentAllocations.paymentId, supplierPaymentIds))
+    : [];
+  const paidByInvoice = new Map<string, number>();
+  if (isOwner) {
+    // Agrégat indépendant de la limite d'affichage des paiements.
+    const paidRows = await db
+      .select({
+        invoiceId: supplierPaymentAllocations.invoiceId,
+        total: sql<number>`coalesce(sum(${supplierPaymentAllocations.amountFcfa}), 0)`,
+      })
+      .from(supplierPaymentAllocations)
+      .innerJoin(supplierPayments, eq(supplierPaymentAllocations.paymentId, supplierPayments.id))
+      .where(and(eq(supplierPayments.organizationId, actor.organizationId), eq(supplierPayments.status, 'RECORDED')))
+      .groupBy(supplierPaymentAllocations.invoiceId);
+    for (const row of paidRows) paidByInvoice.set(row.invoiceId, Number(row.total ?? 0));
+  }
+  const supplierAccountEntryRows = isOwner
+    ? await db
+        .select()
+        .from(supplierAccountEntries)
+        .where(eq(supplierAccountEntries.organizationId, actor.organizationId))
+        .orderBy(desc(supplierAccountEntries.createdAt))
+        .limit(500)
+    : [];
+  const supplierBalanceRows = isOwner
+    ? await db
+        .select({
+          supplierId: supplierAccountEntries.supplierId,
+          balance: sql<number>`coalesce(sum(${supplierAccountEntries.amountFcfa}), 0)`,
+        })
+        .from(supplierAccountEntries)
+        .where(eq(supplierAccountEntries.organizationId, actor.organizationId))
+        .groupBy(supplierAccountEntries.supplierId)
+    : [];
 
   // ─── Points journaliers et anomalies ───────────────────────────────────────
   const countRows = isSeller
@@ -892,6 +969,8 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       id: doc.id,
       supplierId: doc.supplierId,
       supplierReceiptId: doc.supplierReceiptId,
+      invoiceId: doc.invoiceId,
+      paymentId: doc.paymentId,
       documentType: doc.documentType,
       fileName: doc.fileName,
       mimeType: doc.mimeType,
@@ -903,6 +982,66 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       voidedAt: doc.voidedAt ? doc.voidedAt.toISOString() : null,
       voidReason: doc.voidReason,
       createdAt: doc.createdAt.toISOString(),
+    })),
+    supplierInvoices: supplierInvoiceRows.map((invoice) => {
+      const paidFcfa = paidByInvoice.get(invoice.id) ?? 0;
+      return {
+        id: invoice.id,
+        supplierId: invoice.supplierId,
+        reference: invoice.reference,
+        invoiceDate: invoice.invoiceDate.toISOString(),
+        dueDate: invoice.dueDate ? invoice.dueDate.toISOString() : null,
+        status: invoice.status,
+        netFcfa: invoice.netFcfa,
+        taxFcfa: invoice.taxFcfa,
+        totalFcfa: invoice.totalFcfa,
+        paidFcfa,
+        outstandingFcfa: invoice.totalFcfa - paidFcfa,
+        notes: invoice.notes,
+        validatedAt: invoice.validatedAt ? invoice.validatedAt.toISOString() : null,
+        cancelledAt: invoice.cancelledAt ? invoice.cancelledAt.toISOString() : null,
+        cancelReason: invoice.cancelReason,
+        lines: supplierInvoiceLineRows
+          .filter((line) => line.invoiceId === invoice.id)
+          .map((line) => ({
+            id: line.id,
+            description: line.description,
+            qty: line.qty,
+            unitPriceFcfa: line.unitPriceFcfa,
+            lineTotalFcfa: line.lineTotalFcfa,
+          })),
+        allocations: supplierInvoiceAllocationRows
+          .filter((allocation) => allocation.invoiceId === invoice.id)
+          .map((allocation) => ({ receiptId: allocation.receiptId, amountFcfa: allocation.amountFcfa })),
+      };
+    }),
+    supplierPayments: supplierPaymentRows.map((payment) => ({
+      id: payment.id,
+      supplierId: payment.supplierId,
+      amountFcfa: payment.amountFcfa,
+      method: payment.method,
+      paidAt: payment.paidAt.toISOString(),
+      reference: payment.reference,
+      notes: payment.notes,
+      status: payment.status,
+      cancelReason: payment.cancelReason,
+      allocations: supplierPaymentAllocationRows
+        .filter((allocation) => allocation.paymentId === payment.id)
+        .map((allocation) => ({ invoiceId: allocation.invoiceId, amountFcfa: allocation.amountFcfa })),
+    })),
+    supplierAccountEntries: supplierAccountEntryRows.map((entry) => ({
+      id: entry.id,
+      supplierId: entry.supplierId,
+      entryType: entry.entryType,
+      amountFcfa: entry.amountFcfa,
+      label: entry.label,
+      invoiceId: entry.invoiceId,
+      paymentId: entry.paymentId,
+      createdAt: entry.createdAt.toISOString(),
+    })),
+    supplierBalances: supplierBalanceRows.map((row) => ({
+      supplierId: row.supplierId,
+      balanceFcfa: Number(row.balance ?? 0),
     })),
     portReceipts: mappedReceipts,
     lots: mappedLots,

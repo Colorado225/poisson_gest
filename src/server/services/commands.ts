@@ -12,6 +12,9 @@ import * as stockCounts from './stock-count.service';
 import * as openingStock from './opening-stock.service';
 import * as supplierReceiptsSvc from './supplier-receipt.service';
 import * as supplierDocumentsSvc from './supplier-document.service';
+import * as supplierInvoicesSvc from './supplier-invoice.service';
+import * as supplierPaymentsSvc from './supplier-payment.service';
+import * as supplierAccountSvc from './supplier-account.service';
 import * as replenishment from './replenishment.service';
 import * as transfers from './transfer.service';
 import * as promotions from './promotion.service';
@@ -50,6 +53,12 @@ const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('VALIDATE_SUPPLIER_RECEIPT'), input: z.unknown() }),
   z.object({ type: z.literal('CONFIRM_SUPPLIER_DOCUMENT'), input: z.unknown() }),
   z.object({ type: z.literal('VOID_SUPPLIER_DOCUMENT'), input: z.unknown() }),
+  z.object({ type: z.literal('CREATE_SUPPLIER_INVOICE'), input: z.unknown() }),
+  z.object({ type: z.literal('VALIDATE_SUPPLIER_INVOICE'), input: z.unknown() }),
+  z.object({ type: z.literal('CANCEL_SUPPLIER_INVOICE'), input: z.unknown() }),
+  z.object({ type: z.literal('RECORD_SUPPLIER_PAYMENT'), input: z.unknown() }),
+  z.object({ type: z.literal('CANCEL_SUPPLIER_PAYMENT'), input: z.unknown() }),
+  z.object({ type: z.literal('RECORD_SUPPLIER_ADJUSTMENT'), input: z.unknown() }),
   z.object({ type: z.literal('RECORD_OPENING_STOCK'), input: z.unknown() }),
   z.object({ type: z.literal('RECORD_DAILY_COUNT'), input: z.unknown() }),
   z.object({ type: z.literal('RESOLVE_ANOMALY'), input: z.unknown() }),
@@ -131,6 +140,18 @@ export async function runCommand(actor: Actor, raw: unknown): Promise<Result<Com
         return supplierDocumentsSvc.confirmSupplierDocument(actor, command.input);
       case 'VOID_SUPPLIER_DOCUMENT':
         return supplierDocumentsSvc.voidSupplierDocument(actor, command.input);
+      case 'CREATE_SUPPLIER_INVOICE':
+        return supplierInvoicesSvc.createSupplierInvoice(actor, command.input);
+      case 'VALIDATE_SUPPLIER_INVOICE':
+        return supplierInvoicesSvc.validateSupplierInvoice(actor, command.input);
+      case 'CANCEL_SUPPLIER_INVOICE':
+        return supplierInvoicesSvc.cancelSupplierInvoice(actor, command.input);
+      case 'RECORD_SUPPLIER_PAYMENT':
+        return supplierPaymentsSvc.recordSupplierPayment(actor, command.input);
+      case 'CANCEL_SUPPLIER_PAYMENT':
+        return supplierPaymentsSvc.cancelSupplierPayment(actor, command.input);
+      case 'RECORD_SUPPLIER_ADJUSTMENT':
+        return supplierAccountSvc.recordSupplierAdjustment(actor, command.input);
       case 'RECORD_OPENING_STOCK':
         return openingStock.recordOpeningStock(actor, command.input);
       case 'RECORD_DAILY_COUNT':

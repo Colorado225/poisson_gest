@@ -955,7 +955,7 @@ export function OwnerStocksAndAnomaliesView() {
                       Bon de réception (PDF)
                     </a>
                   </div>
-                  <ReceiptDocuments receiptId={receipt.id} documents={state.supplierDocuments} canUpload canVoid />
+                  <ReceiptDocuments linkKind="receipt" linkId={receipt.id} documents={state.supplierDocuments} canUpload canVoid />
                   {receipt.status === 'PENDING_OWNER_VALIDATION' && (
                     <div className="space-y-3 pt-1">
                       <input

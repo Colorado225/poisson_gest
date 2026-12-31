@@ -10,6 +10,11 @@ import { OwnerCatalogView, OwnerPricesView } from '../../features/owner/OwnerCat
 import { OwnerPromotionsView } from '../../features/owner/OwnerPromotions';
 import { OwnerReplenishmentsView } from '../../features/owner/OwnerReplenishments';
 import {
+  OwnerSupplierAccountsView,
+  OwnerSupplierInvoicesView,
+  OwnerSupplierPaymentsView,
+} from '../../features/owner/OwnerSupplierFinance';
+import {
   OwnerCashAndSalesView,
   OwnerExpensesView,
   OwnerReportsView,
@@ -42,6 +47,9 @@ export type ViewKey =
   | 'owner-replenishments'
   | 'owner-stocks'
   | 'owner-expenses'
+  | 'owner-supplier-invoices'
+  | 'owner-supplier-payments'
+  | 'owner-supplier-accounts'
   | 'owner-cash'
   | 'owner-reports'
   | 'owner-users'
@@ -86,6 +94,12 @@ export function ViewHost({ view }: { view: ViewKey }) {
       return <OwnerStocksAndAnomaliesView />;
     case 'owner-expenses':
       return <OwnerExpensesView />;
+    case 'owner-supplier-invoices':
+      return <OwnerSupplierInvoicesView />;
+    case 'owner-supplier-payments':
+      return <OwnerSupplierPaymentsView />;
+    case 'owner-supplier-accounts':
+      return <OwnerSupplierAccountsView />;
     case 'owner-cash':
       return <OwnerCashAndSalesView />;
     case 'owner-reports':

@@ -109,6 +109,39 @@ export const supplierDocumentTypeEnum = pgEnum('supplier_document_type', [
   'OTHER',
 ]);
 
+export const supplierInvoiceStatusEnum = pgEnum('supplier_invoice_status', [
+  'DRAFT',
+  'VALIDATED',
+  'PAID',
+  'CANCELLED',
+]);
+
+export const supplierPaymentStatusEnum = pgEnum('supplier_payment_status', [
+  'RECORDED',
+  'CANCELLED',
+]);
+
+export const supplierPaymentMethodEnum = pgEnum('supplier_payment_method', [
+  'CASH',
+  'BANK_TRANSFER',
+  'MOBILE_MONEY',
+  'CHEQUE',
+  'OTHER',
+]);
+
+/**
+ * Journal de compte fournisseur (Phase 6) : montants signés — INVOICE
+ * positif (dette envers le fournisseur), PAYMENT négatif (règlement),
+ * ADJUSTMENT libre (annulations et corrections tracées). Le solde d'un
+ * fournisseur est la somme de ses écritures ; le journal est immuable
+ * (trigger 0001), toute correction est une écriture inverse.
+ */
+export const supplierAccountEntryTypeEnum = pgEnum('supplier_account_entry_type', [
+  'INVOICE',
+  'PAYMENT',
+  'ADJUSTMENT',
+]);
+
 export const discountTypeEnum = pgEnum('discount_type', ['PERCENTAGE', 'FIXED_AMOUNT']);
 
 export const promotionStatusEnum = pgEnum('promotion_status', [

@@ -174,6 +174,80 @@ export type Supplier = {
   isActive: boolean;
 };
 
+export type SupplierInvoiceStatus = 'DRAFT' | 'VALIDATED' | 'PAID' | 'CANCELLED';
+
+export type SupplierInvoiceLine = {
+  id: string;
+  description: string;
+  qty: number;
+  unitPriceFcfa: number;
+  lineTotalFcfa: number;
+};
+
+export type SupplierInvoiceReceiptAllocation = {
+  receiptId: string;
+  amountFcfa: number;
+};
+
+export type SupplierInvoice = {
+  id: string;
+  supplierId: string;
+  reference: string;
+  invoiceDate: string;
+  dueDate: string | null;
+  status: SupplierInvoiceStatus;
+  netFcfa: number;
+  taxFcfa: number;
+  totalFcfa: number;
+  paidFcfa: number;
+  outstandingFcfa: number;
+  notes: string;
+  validatedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string;
+  lines: SupplierInvoiceLine[];
+  allocations: SupplierInvoiceReceiptAllocation[];
+};
+
+export type SupplierPaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'MOBILE_MONEY' | 'CHEQUE' | 'OTHER';
+export type SupplierPaymentStatus = 'RECORDED' | 'CANCELLED';
+
+export type SupplierPaymentAllocation = {
+  invoiceId: string;
+  amountFcfa: number;
+};
+
+export type SupplierPayment = {
+  id: string;
+  supplierId: string;
+  amountFcfa: number;
+  method: SupplierPaymentMethod;
+  paidAt: string;
+  reference: string;
+  notes: string;
+  status: SupplierPaymentStatus;
+  cancelReason: string;
+  allocations: SupplierPaymentAllocation[];
+};
+
+export type SupplierAccountEntryType = 'INVOICE' | 'PAYMENT' | 'ADJUSTMENT';
+
+export type SupplierAccountEntry = {
+  id: string;
+  supplierId: string;
+  entryType: SupplierAccountEntryType;
+  amountFcfa: number;
+  label: string;
+  invoiceId: string | null;
+  paymentId: string | null;
+  createdAt: string;
+};
+
+export type SupplierBalance = {
+  supplierId: string;
+  balanceFcfa: number;
+};
+
 export type SupplierReceiptStatus = 'PENDING_OWNER_VALIDATION' | 'VALIDATED' | 'REJECTED';
 
 export type SupplierReceiptLine = {
@@ -193,6 +267,8 @@ export type SupplierDocument = {
   id: string;
   supplierId: string;
   supplierReceiptId: string | null;
+  invoiceId: string | null;
+  paymentId: string | null;
   documentType: SupplierDocumentType;
   fileName: string;
   mimeType: string;
@@ -692,6 +768,10 @@ export type ErpDatabaseState = {
   portReceipts: PortReceipt[];
   supplierReceipts: SupplierReceipt[];
   supplierDocuments: SupplierDocument[];
+  supplierInvoices: SupplierInvoice[];
+  supplierPayments: SupplierPayment[];
+  supplierAccountEntries: SupplierAccountEntry[];
+  supplierBalances: SupplierBalance[];
   lots: InventoryLot[];
   balances: StockBalance[];
   movements: StockMovement[];
