@@ -245,6 +245,10 @@ export function AppShell({
 
   const activeAlertsCount = state.alerts.filter((a) => a.status === 'ACTIVE').length;
 
+  // Refonte boutique : la coquille adopte une variante « lagune & sable »
+  // uniquement pour le vendeur ; propriétaire et central conservent le navy.
+  const isBoutique = currentUser.role === 'SELLER';
+
   const ownerNav: NavItem[] = [
     { key: 'owner-dashboard', label: 'Vue générale', shortLabel: 'Accueil', icon: LayoutDashboard },
     { key: 'owner-sites', label: 'Établissements', shortLabel: 'Sites', icon: Building2 },
@@ -311,11 +315,23 @@ export function AppShell({
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#061524] text-slate-200 select-none border-r border-sky-400/15 shadow-2xl">
+    <div
+      className={`flex flex-col h-full text-slate-200 select-none shadow-2xl ${
+        isBoutique
+          ? 'bg-gradient-to-b from-[#0a3d37] via-[#0d4f47] to-[#062a26] border-r border-teal-200/20'
+          : 'bg-[#061524] border-r border-sky-400/15'
+      }`}
+    >
       {/* Brand */}
       <div className="flex items-center justify-between px-5 h-16 border-b border-white/10 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400/30 to-teal-400/20 border border-sky-300/35 shadow-lg shadow-sky-950/60 flex items-center justify-center text-sky-200 shrink-0">
+          <div
+            className={`w-9 h-9 rounded-xl shadow-lg flex items-center justify-center shrink-0 border ${
+              isBoutique
+                ? 'bg-gradient-to-br from-amber-400/45 to-teal-300/25 border-amber-200/45 shadow-teal-950/60 text-amber-100'
+                : 'bg-gradient-to-br from-sky-400/30 to-teal-400/20 border-sky-300/35 shadow-sky-950/60 text-sky-200'
+            }`}
+          >
             <Anchor className="w-4 h-4" />
           </div>
           <span className="font-display text-sm font-bold tracking-tight text-white truncate">
@@ -333,7 +349,7 @@ export function AppShell({
 
       {/* Role context */}
       <div className="px-5 py-3.5 border-b border-white/10 bg-white/[0.02]">
-        <div className="text-[11px] font-semibold text-sky-300">
+        <div className={`text-[11px] font-semibold ${isBoutique ? 'text-amber-300' : 'text-sky-300'}`}>
           {formatRoleLabel(currentUser.role)}
         </div>
         <div className="text-xs text-slate-300 truncate mt-0.5">
@@ -363,11 +379,19 @@ export function AppShell({
                 <motion.span
                   layoutId="sidebar-active-pill"
                   transition={SPRING_SNAPPY}
-                  className="absolute inset-0 rounded-xl bg-gradient-to-r from-sky-600/45 to-sky-500/20 border border-sky-300/40 shadow-lg shadow-sky-950/50"
+                  className={`absolute inset-0 rounded-xl border shadow-lg ${
+                    isBoutique
+                      ? 'bg-gradient-to-r from-teal-400/50 to-emerald-400/20 border-teal-200/45 shadow-teal-950/50'
+                      : 'bg-gradient-to-r from-sky-600/45 to-sky-500/20 border-sky-300/40 shadow-sky-950/50'
+                  }`}
                 />
               )}
               <span className="relative z-10 flex items-center gap-2.5 min-w-0">
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-sky-200' : 'text-slate-400'}`} />
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    active ? (isBoutique ? 'text-teal-100' : 'text-sky-200') : 'text-slate-400'
+                  }`}
+                />
                 <span className="truncate">{item.label}</span>
               </span>
               {typeof item.badge === 'number' && item.badge > 0 && (
@@ -538,14 +562,20 @@ export function AppShell({
                   <motion.span
                     layoutId="mobile-bottom-indicator"
                     transition={SPRING_SNAPPY}
-                    className="absolute inset-x-1.5 inset-y-1 rounded-2xl bg-sky-600/12 dark:bg-sky-400/18 border border-sky-500/25 shadow-sm"
+                    className={`absolute inset-x-1.5 inset-y-1 rounded-2xl border shadow-sm ${
+                      isBoutique
+                        ? 'bg-teal-600/15 dark:bg-teal-400/20 border-teal-600/30 dark:border-teal-400/30'
+                        : 'bg-sky-600/12 dark:bg-sky-400/18 border-sky-500/25'
+                    }`}
                   />
                 )}
                 <span className="relative z-10 flex items-center justify-center">
                   <Icon
                     className={`w-5 h-5 transition-colors ${
                       active
-                        ? 'text-sky-700 dark:text-sky-300'
+                        ? isBoutique
+                          ? 'text-teal-700 dark:text-teal-300'
+                          : 'text-sky-700 dark:text-sky-300'
                         : 'text-slate-500 dark:text-slate-400'
                     }`}
                   />
@@ -558,7 +588,9 @@ export function AppShell({
                 <span
                   className={`relative z-10 text-[10px] leading-tight truncate max-w-full ${
                     active
-                      ? 'font-bold text-sky-800 dark:text-sky-200'
+                      ? isBoutique
+                        ? 'font-bold text-teal-800 dark:text-teal-200'
+                        : 'font-bold text-sky-800 dark:text-sky-200'
                       : 'font-medium text-slate-500 dark:text-slate-400'
                   }`}
                 >
