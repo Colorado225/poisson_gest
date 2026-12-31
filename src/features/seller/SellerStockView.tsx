@@ -30,6 +30,8 @@ type StockRow = {
   inTransit: number;
   stateKey: 'OK' | 'LOW' | 'OUT';
   unit: StockUnit;
+  /** Poids réel disponible en grammes (boutiques activées, sinon null). */
+  availableWeightGrams: number | null;
   searchText: string;
 };
 
@@ -95,6 +97,9 @@ export function SellerStockView() {
             state.thresholds.find((t) => t.siteId === siteId && t.packagingVariantId === variant.id)?.minQty ?? 0;
           const available = bal?.availableQty ?? 0;
           const price = priceByVariant.get(variant.id) ?? 0;
+          const kgPrice = state.kgPriceVersions.find(
+            (version) => version.productId === product.id && version.effectiveTo === null
+          );
           const category = state.categories.find((c) => c.id === product.categoryId)?.name;
           return [
             {
@@ -102,12 +107,17 @@ export function SellerStockView() {
               product,
               title: product.name,
               subtitle: [category, variant.label, variant.sku].filter(Boolean).join(' · '),
-              priceLine: price > 0 ? `${formatFcfa(price)} / carton` : 'Tarif non publié',
+              priceLine: kgPrice
+                ? `${formatFcfa(kgPrice.pricePerKgFcfa)} / kg (carton au poids réel)`
+                : price > 0
+                  ? `${formatFcfa(price)} / carton`
+                  : 'Tarif non publié',
               available,
               threshold,
               inTransit: bal?.inTransitQty ?? 0,
               stateKey: stockStateFor(available, threshold),
               unit: 'CARTON' as StockUnit,
+              availableWeightGrams: bal?.availableWeightGrams ?? 0,
               searchText: `${product.name} ${product.sku} ${variant.label} ${variant.sku}`,
             },
           ];
@@ -135,6 +145,7 @@ export function SellerStockView() {
         inTransit: bal?.inTransitQty ?? 0,
         stateKey: stockStateFor(available, threshold),
         unit: p.stockUnit,
+        availableWeightGrams: null,
         searchText: `${p.name} ${p.sku} ${p.description ?? ''}`,
       };
     });
@@ -147,6 +158,7 @@ export function SellerStockView() {
     state.categories,
     siteId,
     priceByVariant,
+    state.kgPriceVersions,
     getActivePrices,
   ]);
 
@@ -271,6 +283,11 @@ export function SellerStockView() {
                     <div className="font-mono-num text-xl leading-tight font-extrabold text-[var(--shop-ink)]">
                       {formatQty(available, row.unit)}
                     </div>
+                    {row.availableWeightGrams !== null && (
+                      <div className="font-mono-num text-[11px] font-semibold text-[var(--shop-muted)]">
+                        soit {row.availableWeightGrams / 1000} kg réels
+                      </div>
+                    )}
                   </div>
                   {inTransit > 0 ? (
                     <ShopPill tone="violet" icon={<ArrowLeftRight className="h-3 w-3" />}>

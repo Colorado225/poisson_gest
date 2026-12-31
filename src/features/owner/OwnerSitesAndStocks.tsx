@@ -904,6 +904,11 @@ export function OwnerStocksAndAnomaliesView() {
                       <div className={`font-mono-num text-sm font-bold ${low ? 'text-amber-700 dark:text-amber-300' : 'text-slate-900 dark:text-slate-100'}`}>
                         {formatQty(b.availableQty, unitOfBalance(b.packagingVariantId, prod.stockUnit))}
                       </div>
+                      {b.packagingVariantId && (
+                        <div className="font-mono-num text-[10px] font-semibold text-slate-500">
+                          {b.availableWeightGrams / 1000} kg réels
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-[var(--border-subtle)] p-2.5 text-center font-mono-num">
@@ -948,6 +953,7 @@ export function OwnerStocksAndAnomaliesView() {
                     <th className="py-3 px-4 font-semibold">Produit</th>
                     <th className="py-3 px-4 font-semibold">Établissement</th>
                     <th className="py-3 px-4 font-semibold text-right">Disponible</th>
+                    <th className="py-3 px-4 font-semibold text-right">Poids réel</th>
                     <th className="py-3 px-4 font-semibold text-right">En transit</th>
                     <th className="py-3 px-4 font-semibold text-right">Réservé</th>
                     <th className="py-3 px-4 font-semibold text-right">Seuil d'alerte</th>
@@ -985,6 +991,9 @@ export function OwnerStocksAndAnomaliesView() {
                         <td className="py-3 px-4 text-slate-700 dark:text-slate-300">{getSiteName(b.siteId)}</td>
                         <td className={`py-3 px-4 text-right font-mono-num font-semibold ${low ? 'text-amber-700 dark:text-amber-300' : 'text-slate-900 dark:text-slate-100'}`}>
                           {formatQty(b.availableQty, unitOfBalance(b.packagingVariantId, prod.stockUnit))}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono-num text-slate-600 dark:text-slate-400">
+                          {b.packagingVariantId ? `${b.availableWeightGrams / 1000} kg` : '—'}
                         </td>
                         <td className="py-3 px-4 text-right font-mono-num text-slate-600 dark:text-slate-400">
                           {formatQty(b.inTransitQty, unitOfBalance(b.packagingVariantId, prod.stockUnit))}

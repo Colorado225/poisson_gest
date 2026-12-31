@@ -31,6 +31,22 @@ export const stockMovementTypeEnum = pgEnum('stock_movement_type', [
 
 export const lotStatusEnum = pgEnum('lot_status', ['AVAILABLE', 'DEPLETED', 'QUARANTINED']);
 
+/**
+ * Statut d'un carton physique traçable (migration 0022). Le carton est
+ * l'unité indivisible de la chaîne logistique : il naît IN_STOCK à la
+ * réception, passe IN_TRANSIT lors d'un transfert, SOLD à la vente, et peut
+ * revenir en stock (RETURNED → IN_STOCK au remboursement) ou être déclaré
+ * DAMAGED lors d'un ajustement d'inventaire approuvé.
+ */
+export const inventoryCartonStatusEnum = pgEnum('inventory_carton_status', [
+  'IN_STOCK',
+  'RESERVED',
+  'IN_TRANSIT',
+  'SOLD',
+  'RETURNED',
+  'DAMAGED',
+]);
+
 export const stockCountStatusEnum = pgEnum('stock_count_status', ['MATCHED', 'HAS_ANOMALIES']);
 
 export const anomalySourceEnum = pgEnum('anomaly_source', [

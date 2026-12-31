@@ -11,7 +11,12 @@ import {
 import { sql } from 'drizzle-orm';
 import { paymentMethodEnum, saleStatusEnum, stockUnitEnum } from './enums';
 import { organizations, sites, users } from './organization';
-import { productPackagingPriceVersions, productPackagingVariants, products } from './catalog';
+import {
+  productKgPriceVersions,
+  productPackagingPriceVersions,
+  productPackagingVariants,
+  products,
+} from './catalog';
 import { inventoryLots } from './procurement';
 import { promotions } from './promotions';
 import { cashSessions } from './cash';
@@ -79,6 +84,14 @@ export const saleLines = pgTable(
       () => productPackagingPriceVersions.id,
       { onDelete: 'set null' }
     ),
+    // Migration 0022 : vente au kilogramme — tarif kg applicable figé et
+    // poids réel total des cartons vendus (grammes entiers). NULL sur les
+    // lignes legacy et les ventes au prix par carton.
+    pricePerKgFcfaSnapshot: integer('price_per_kg_fcfa_snapshot'),
+    totalWeightGramsSnapshot: integer('total_weight_grams_snapshot'),
+    kgPriceVersionId: uuid('kg_price_version_id').references(() => productKgPriceVersions.id, {
+      onDelete: 'set null',
+    }),
     unit: stockUnitEnum('unit').notNull(),
     qty: integer('qty').notNull(),
     normalUnitPrice: integer('normal_unit_price').notNull(),
@@ -99,6 +112,14 @@ export const saleLines = pgTable(
     check(
       'sale_line_carton_consistency',
       sql`${table.packagingVariantId} IS NULL OR (${table.unit} = 'CARTON' AND ${table.packagingSkuSnapshot} <> '')`
+    ),
+    check(
+      'sale_line_weight_non_negative',
+      sql`${table.totalWeightGramsSnapshot} IS NULL OR ${table.totalWeightGramsSnapshot} >= 0`
+    ),
+    check(
+      'sale_line_kg_price_positive',
+      sql`${table.pricePerKgFcfaSnapshot} IS NULL OR ${table.pricePerKgFcfaSnapshot} > 0`
     ),
     index('sale_lines_sale_idx').on(table.saleId),
     index('sale_lines_product_idx').on(table.productId),
@@ -164,4 +185,31 @@ export const refunds = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('refunds_sale_idx').on(table.saleId)]
+);
+
+/**
+ * Allocations carton physique → ligne de vente (migration 0022) :
+ * traçabilité individuelle — chaque carton vendu est identifiable jusqu'à
+ * son entrée en stock, avec son poids réel et son prix figé (poids × tarif/kg
+ * ou prix par carton selon le mode de tarification de la ligne).
+ */
+export const saleCartonAllocations = pgTable(
+  'sale_carton_allocations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    saleLineId: uuid('sale_line_id')
+      .notNull()
+      .references(() => saleLines.id, { onDelete: 'restrict' }),
+    inventoryCartonId: uuid('inventory_carton_id').notNull(),
+    cartonReferenceSnapshot: text('carton_reference_snapshot').notNull(),
+    netWeightGramsSnapshot: integer('net_weight_grams_snapshot').notNull(),
+    pricePerKgFcfaSnapshot: integer('price_per_kg_fcfa_snapshot'),
+    linePriceFcfa: integer('line_price_fcfa').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('sale_carton_weight_positive', sql`${table.netWeightGramsSnapshot} > 0`),
+    check('sale_carton_price_non_negative', sql`${table.linePriceFcfa} >= 0`),
+    index('sale_carton_allocations_line_idx').on(table.saleLineId),
+  ]
 );

@@ -5,7 +5,9 @@ import { z } from 'zod';
 import { getDb, type Database } from '../db/client';
 import {
   idempotencyKeys,
+  productPackagingVariants,
   sites,
+  supplierReceiptCartons,
   supplierReceiptEvents,
   supplierReceiptLines,
   supplierReceipts,
@@ -18,6 +20,8 @@ import { findVariantForOrg } from './carton-catalog.service';
 import { notify } from './notification.service';
 import { fail, ok, type Result } from './result';
 import { applyBalanceDelta, createLot, recordMovement } from './stock.service';
+import { createInventoryCartons } from './carton-stock.service';
+import { sumWeightGrams } from '@/lib/money';
 
 /**
  * Fournisseurs externes et réceptions multilignes (Phase 4).
@@ -140,6 +144,23 @@ const receiptCreateSchema = z.object({
           .min(0, "Le coût d'achat ne peut pas être négatif.")
           .max(50_000_000),
         expiryDate: z.string().datetime({ message: 'Date de péremption invalide.' }).optional(),
+        /**
+         * Pesées individuelles des cartons (grammes entiers), une valeur par
+         * carton réel. C'est la vérité physique du stock : un carton de
+         * tilapia peut peser 15, 18 ou 20 kg. Absent = poids nominal du
+         * format appliqué à chaque carton (valeur par défaut, jamais une
+         * moyenne recalculée après coup).
+         */
+        cartonWeightsGrams: z
+          .array(
+            z
+              .number()
+              .int('Chaque poids doit être un nombre entier de grammes.')
+              .min(100, 'Poids de carton invalide (minimum 100 g).')
+              .max(10_000_000, 'Poids de carton déraisonnable.')
+          )
+          .max(2_000, 'Réception limitée à 2 000 cartons pesés par ligne.')
+          .optional(),
       })
     )
     .min(1, 'Au moins une ligne est requise.')
@@ -238,19 +259,36 @@ export async function recordSupplierReceipt(actor: Actor, input: unknown): Promi
       if (!supplier) throw new BusinessRuleError('Fournisseur introuvable.');
       if (!supplier.isActive) throw new BusinessRuleError('Ce fournisseur est désactivé.');
 
-      const resolvedLines: { productId: string; packagingVariantId: string; qtyCartons: number; unitCostFcfa: number; expiryDate: Date | null }[] = [];
+      const resolvedLines: {
+        productId: string;
+        packagingVariantId: string;
+        qtyCartons: number;
+        unitCostFcfa: number;
+        expiryDate: Date | null;
+        cartonWeightsGrams: number[];
+      }[] = [];
       for (const line of data.lines) {
         const variant = await findVariantForOrg(txDb, actor, line.packagingVariantId);
         if (!variant) throw new BusinessRuleError('Format de carton introuvable dans votre organisation.');
         if (!variant.isActive) {
           throw new BusinessRuleError(`Le format ${variant.label} (${variant.sku}) est désactivé : réception impossible.`);
         }
+
+        // Pesées individuelles : une valeur par carton — ni plus, ni moins.
+        const weights = line.cartonWeightsGrams ?? [];
+        if (weights.length > 0 && weights.length !== line.qtyCartons) {
+          throw new BusinessRuleError(
+            `Pesées incohérentes pour ${variant.label} (${variant.sku}) : ${weights.length} poids déclaré(s) pour ${line.qtyCartons} carton(s).`
+          );
+        }
+
         resolvedLines.push({
           productId: variant.productId,
           packagingVariantId: variant.id,
           qtyCartons: line.qtyCartons,
           unitCostFcfa: line.unitCostFcfa,
           expiryDate: line.expiryDate ? new Date(line.expiryDate) : null,
+          cartonWeightsGrams: weights,
         });
       }
 
@@ -271,15 +309,34 @@ export async function recordSupplierReceipt(actor: Actor, input: unknown): Promi
         .returning({ id: supplierReceipts.id });
       if (!receipt) throw new BusinessRuleError('Enregistrement de la réception impossible.');
 
-      for (const line of resolvedLines) {
-        await txDb.insert(supplierReceiptLines).values({
-          receiptId: receipt.id,
-          productId: line.productId,
-          packagingVariantId: line.packagingVariantId,
-          qtyCartons: line.qtyCartons,
-          unitCostFcfa: line.unitCostFcfa,
-          expiryDate: line.expiryDate,
-        });
+      for (let lineIndex = 0; lineIndex < resolvedLines.length; lineIndex += 1) {
+        const line = resolvedLines[lineIndex]!;
+        const [createdLine] = await txDb
+          .insert(supplierReceiptLines)
+          .values({
+            receiptId: receipt.id,
+            productId: line.productId,
+            packagingVariantId: line.packagingVariantId,
+            qtyCartons: line.qtyCartons,
+            unitCostFcfa: line.unitCostFcfa,
+            expiryDate: line.expiryDate,
+          })
+          .returning({ id: supplierReceiptLines.id });
+        if (!createdLine) throw new BusinessRuleError('Enregistrement de la ligne de réception impossible.');
+
+        // Une pesée = un carton physique. Les cartons physiques eux-mêmes sont
+        // créés à la validation propriétaire (aucun stock avant validation).
+        for (let index = 0; index < line.cartonWeightsGrams.length; index += 1) {
+          await txDb.insert(supplierReceiptCartons).values({
+            receiptId: receipt.id,
+            lineId: createdLine.id,
+            productId: line.productId,
+            packagingVariantId: line.packagingVariantId,
+            cartonReference: `${reference}-L${lineIndex + 1}-P${index + 1}`,
+            netWeightGrams: line.cartonWeightsGrams[index]!,
+            unitCostFcfa: line.unitCostFcfa,
+          });
+        }
       }
 
       await txDb.insert(supplierReceiptEvents).values({
@@ -448,6 +505,32 @@ export async function validateSupplierReceipt(
       let index = 0;
       for (const line of lines) {
         index += 1;
+
+        // Poids réels : les pesées déclarées priment ; sinon le poids nominal
+        // du format sert de défaut, carton par carton (jamais une moyenne).
+        const declared = await txDb
+          .select()
+          .from(supplierReceiptCartons)
+          .where(eq(supplierReceiptCartons.lineId, line.id))
+          .orderBy(asc(supplierReceiptCartons.createdAt));
+        let nominalWeightGrams = 0;
+        if (line.packagingVariantId) {
+          const [variant] = await txDb
+            .select({ netWeightGrams: productPackagingVariants.netWeightGrams })
+            .from(productPackagingVariants)
+            .where(eq(productPackagingVariants.id, line.packagingVariantId))
+            .limit(1);
+          nominalWeightGrams = variant?.netWeightGrams ?? 0;
+        }
+
+        const cartonWeights =
+          declared.length > 0
+            ? declared.map((carton) => carton.netWeightGrams)
+            : nominalWeightGrams > 0
+              ? Array.from({ length: line.qtyCartons }, () => nominalWeightGrams)
+              : [];
+        const totalWeightGrams = cartonWeights.length > 0 ? sumWeightGrams(cartonWeights) : null;
+
         const lot = await createLot(txDb, {
           organizationId: actor.organizationId,
           lotCode: `${receipt.reference}-L${index}`,
@@ -459,6 +542,7 @@ export async function validateSupplierReceipt(
           receivedQty: line.qtyCartons,
           unit: 'CARTON',
           unitCost: line.unitCostFcfa,
+          totalWeightGrams,
           expiryDate: line.expiryDate,
           receivedAt: receipt.receivedAt,
         });
@@ -469,11 +553,43 @@ export async function validateSupplierReceipt(
           .set({ lotId: lot.id })
           .where(eq(supplierReceiptLines.id, line.id));
 
+        // Un carton physique par carton reçu : poids réel, référence unique,
+        // lot d'origine — la traçabilité remonte jusqu'au fournisseur.
+        const createdCartons = await createInventoryCartons(
+          txDb,
+          actor.organizationId,
+          cartonWeights.map((netWeightGrams, cartonIndex) => ({
+            productId: line.productId,
+            packagingVariantId: line.packagingVariantId,
+            cartonReference: `CRT-${receipt.reference}-L${index}-C${cartonIndex + 1}`,
+            supplierReceiptId: receipt.id,
+            supplierReceiptLineId: line.id,
+            inventoryLotId: lot.id,
+            netWeightGrams,
+            currentSiteId: receipt.siteId,
+            receivedAt: receipt.receivedAt,
+          }))
+        );
+
+        for (let cartonIndex = 0; cartonIndex < declared.length; cartonIndex += 1) {
+          const declaredCarton = declared[cartonIndex]!;
+          const createdCarton = createdCartons[cartonIndex];
+          if (!createdCarton) continue;
+          await txDb
+            .update(supplierReceiptCartons)
+            .set({
+              inventoryCartonId: createdCarton.id,
+              cartonReference: createdCarton.cartonReference,
+            })
+            .where(eq(supplierReceiptCartons.id, declaredCarton.id));
+        }
+
         await applyBalanceDelta(txDb, actor.organizationId, {
           siteId: receipt.siteId,
           productId: line.productId,
           packagingVariantId: line.packagingVariantId,
           availableDelta: line.qtyCartons,
+          availableWeightDelta: totalWeightGrams ?? 0,
           touchReceipt: true,
         });
 
@@ -487,7 +603,9 @@ export async function validateSupplierReceipt(
           unit: 'CARTON',
           type: 'SUPPLIER_RECEIPT',
           businessRef: receipt.reference,
-          note: `Réception fournisseur ${receipt.reference} validée — lot ${lot.lotCode}.`,
+          note: `Réception fournisseur ${receipt.reference} validée — lot ${lot.lotCode}${
+            totalWeightGrams ? `, ${totalWeightGrams} g pesés` : ''
+          }.`,
           createdBy: actor.id,
         });
       }

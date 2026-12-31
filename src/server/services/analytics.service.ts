@@ -83,6 +83,29 @@ export type AnalyticsSummary = {
     revenueFcfa: number;
     discountFcfa: number;
   };
+  /**
+   * Indicateurs pondéraux cartons : nombre de cartons ET poids réel total.
+   * « 10 cartons » et « 175 kg » sont deux mesures distinctes — le poids
+   * moyen par carton n'est qu'un ratio dérivé, jamais une quantité de stock.
+   */
+  cartonWeight: {
+    soldCartons: number;
+    soldWeightGrams: number;
+    averageCartonWeightGrams: number | null;
+    availableCartons: number;
+    availableWeightGrams: number;
+    /** Prix moyen réellement facturé au kilogramme sur la période. */
+    averagePricePerKgFcfa: number | null;
+    byProduct: {
+      productId: string;
+      productName: string;
+      soldCartons: number;
+      soldWeightGrams: number;
+      averageCartonWeightGrams: number | null;
+      revenueFcfa: number;
+      averagePricePerKgFcfa: number | null;
+    }[];
+  };
   bySite: SitePerformance[];
   topByRevenue: ProductPerformance[];
   topByQuantity: { PIECE: ProductPerformance[]; KG: ProductPerformance[] };
@@ -301,6 +324,74 @@ export async function getAnalyticsSummary(
       )
     );
 
+  // ─── Indicateurs pondéraux (refonte cartons/kg) ──────────────────────────
+  const cartonSaleRows = await db
+    .select({
+      productId: saleLines.productId,
+      productName: saleLines.productNameSnapshot,
+      cartons: sql<number>`coalesce(sum(${saleLines.qty}), 0)::int`,
+      weightGrams: sql<number>`coalesce(sum(${saleLines.totalWeightGramsSnapshot}), 0)::bigint`,
+      revenue: sql<number>`coalesce(sum(${saleLines.lineTotal}), 0)::int`,
+    })
+    .from(saleLines)
+    .innerJoin(sales, eq(sales.id, saleLines.saleId))
+    .where(
+      and(
+        eq(sales.organizationId, actor.organizationId),
+        eq(sales.status, 'COMPLETED' as const),
+        eq(saleLines.unit, 'CARTON' as const),
+        gte(sales.createdAt, from),
+        lte(sales.createdAt, to),
+        ...(siteFilter ? [eq(sales.siteId, siteFilter)] : [])
+      )
+    )
+    .groupBy(saleLines.productId, saleLines.productNameSnapshot);
+
+  const cartonStockRows = await db
+    .select({
+      productId: stockBalances.productId,
+      cartons: sql<number>`coalesce(sum(${stockBalances.availableQty}), 0)::int`,
+      weightGrams: sql<number>`coalesce(sum(${stockBalances.availableWeightGrams}), 0)::bigint`,
+    })
+    .from(stockBalances)
+    .where(
+      and(
+        eq(stockBalances.organizationId, actor.organizationId),
+        siteFilter ? eq(stockBalances.siteId, siteFilter) : sql`true`
+      )
+    )
+    .groupBy(stockBalances.productId);
+
+  const cartonByProduct = cartonSaleRows.map((row) => {
+    const weight = Number(row.weightGrams);
+    return {
+      productId: row.productId,
+      productName: row.productName,
+      soldCartons: row.cartons,
+      soldWeightGrams: weight,
+      averageCartonWeightGrams: row.cartons > 0 ? Math.round(weight / row.cartons) : null,
+      revenueFcfa: row.revenue,
+      averagePricePerKgFcfa: weight > 0 ? Math.round((row.revenue * 1000) / weight) : null,
+    };
+  });
+
+  const cartonSoldCartons = cartonByProduct.reduce((sum, row) => sum + row.soldCartons, 0);
+  const cartonSoldWeightGrams = cartonByProduct.reduce((sum, row) => sum + row.soldWeightGrams, 0);
+  const cartonSoldRevenue = cartonByProduct.reduce((sum, row) => sum + row.revenueFcfa, 0);
+  const cartonWeight = {
+    soldCartons: cartonSoldCartons,
+    soldWeightGrams: cartonSoldWeightGrams,
+    averageCartonWeightGrams:
+      cartonSoldCartons > 0 ? Math.round(cartonSoldWeightGrams / cartonSoldCartons) : null,
+    availableCartons: cartonStockRows.reduce((sum, row) => sum + row.cartons, 0),
+    availableWeightGrams: cartonStockRows.reduce((sum, row) => sum + Number(row.weightGrams), 0),
+    averagePricePerKgFcfa:
+      cartonSoldWeightGrams > 0
+        ? Math.round((cartonSoldRevenue * 1000) / cartonSoldWeightGrams)
+        : null,
+    byProduct: [...cartonByProduct].sort((a, b) => b.soldWeightGrams - a.soldWeightGrams).slice(0, 8),
+  };
+
   const bySite = await buildSitePerformance(db, {
     organizationId: actor.organizationId,
     from,
@@ -356,6 +447,7 @@ export async function getAnalyticsSummary(
       revenueFcfa: promotionSales?.revenue ?? 0,
       discountFcfa: promotionSales?.discount ?? 0,
     },
+    cartonWeight,
     bySite,
     topByRevenue,
     topByQuantity,

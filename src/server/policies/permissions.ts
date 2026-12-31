@@ -10,6 +10,7 @@ export type Permission =
   | 'PACKAGING_MANAGE'
   | 'PRICE_MANAGE'
   | 'CARTON_PRICE_MANAGE'
+  | 'KG_PRICE_MANAGE'
   | 'OPENING_STOCK_MANAGE'
   | 'THRESHOLD_MANAGE'
   | 'PROMOTION_MANAGE'
@@ -50,6 +51,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'PACKAGING_MANAGE',
     'PRICE_MANAGE',
     'CARTON_PRICE_MANAGE',
+    'KG_PRICE_MANAGE',
     'OPENING_STOCK_MANAGE',
     'THRESHOLD_MANAGE',
     'PROMOTION_MANAGE',

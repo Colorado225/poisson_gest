@@ -28,6 +28,13 @@ export type TicketLine = {
   /** Format carton acheté (instantanés figés de la ligne) ; vides pour les lignes legacy PIECE/KG. */
   packagingLabel: string;
   packagingSku: string;
+  /**
+   * Vente au kilogramme : tarif kg figé et poids réel total des cartons
+   * vendus (`Prix_carton = Poids_réel × Prix_kg`). `null` sur les lignes
+   * historiques tarifées au carton.
+   */
+  pricePerKgFcfa: number | null;
+  totalWeightGrams: number | null;
 };
 
 export type SaleTicket = {
@@ -144,6 +151,8 @@ async function loadTicket(saleId: string): Promise<Result<SaleTicket>> {
         promotionName: line.promotionNameSnapshot,
         packagingLabel: line.packagingLabelSnapshot,
         packagingSku: line.packagingSkuSnapshot,
+        pricePerKgFcfa: line.pricePerKgFcfaSnapshot,
+        totalWeightGrams: line.totalWeightGramsSnapshot,
       })),
       fiscal: {
         legalName: row.organizationLegalName,

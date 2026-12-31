@@ -134,3 +134,27 @@ export const stockTransferDiscrepancies = pgTable(
   },
   (table) => [check('transfer_discrepancy_positive', sql`${table.qty} > 0`)]
 );
+
+/**
+ * Cartons physiques déplacés par un transfert (migration 0022) : chaque
+ * carton expédié est identifié, avec son poids réel conservé de l'entrepôt
+ * central jusqu'à la boutique. La réception partielle consomme ces lignes
+ * dans l'ordre d'expédition.
+ */
+export const stockTransferCartonItems = pgTable(
+  'stock_transfer_carton_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    transferId: uuid('transfer_id')
+      .notNull()
+      .references(() => stockTransfers.id, { onDelete: 'cascade' }),
+    inventoryCartonId: uuid('inventory_carton_id').notNull(),
+    cartonReferenceSnapshot: text('carton_reference_snapshot').notNull(),
+    netWeightGramsSnapshot: integer('net_weight_grams_snapshot').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('stock_transfer_carton_items_uq').on(table.transferId, table.inventoryCartonId),
+    check('transfer_carton_weight_positive', sql`${table.netWeightGramsSnapshot} > 0`),
+  ]
+);

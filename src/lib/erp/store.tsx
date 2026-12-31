@@ -200,8 +200,19 @@ type ErpContextValue = {
     siteId: string;
     paymentMethod: PaymentMethod;
     idempotencyKey: string;
-    items: { packagingVariantId: string; qty: number }[];
+    items: {
+      /** Format nominal (facultatif : le produit + les cartons suffisent au kg). */
+      packagingVariantId?: string;
+      /** Produit vendu — référence commerciale du carton. */
+      productId?: string;
+      /** Cartons physiques identifiés (poids réel préservé). */
+      cartonIds?: string[];
+      /** Nombre entier de cartons (sélection automatique des plus anciens). */
+      qty?: number;
+    }[];
   }) => Promise<Sale | null>;
+  /** Publication d'un tarif au kilogramme (propriétaire) — versionné. */
+  setProductKgPrice: (input: { productId: string; pricePerKgFcfa: number; reason?: string }) => Promise<boolean>;
   refundSale: (input: { saleId: string; reason: string }) => Promise<boolean>;
   createSupplier: (input: {
     name: string;
@@ -534,6 +545,8 @@ export function ErpProvider({
       mutate('TOGGLE_PACKAGING_VARIANT', { variantId }, 'Statut du format mis à jour.'),
     updateCartonPrice: (input) =>
       mutate('UPDATE_CARTON_PRICE', input, 'Nouveau tarif carton publié et historisé.'),
+    setProductKgPrice: (input) =>
+      mutate('SET_PRODUCT_KG_PRICE', input, 'Nouveau tarif au kilogramme publié et historisé.'),
     updateThreshold: (input) => mutate('UPDATE_THRESHOLD', input, 'Seuil d’alerte enregistré.'),
     recordPortReceipt: (input) =>
       mutate('RECORD_PORT_RECEIPT', input, 'Arrivage enregistré et lot créé au central.'),
