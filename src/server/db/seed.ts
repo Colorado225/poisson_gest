@@ -45,7 +45,7 @@ import { DEFAULT_ORGANIZATION, DEFAULT_SITES } from '../services/organization.se
  *
  * Il est créé automatiquement sur le moteur embarqué lorsque la base est vide
  * et que `SEED_DEMO_DATA` n'est pas à `false`. Aucune donnée de démonstration
- * n'est créée sur un environnement relié à Neon (production/préproduction).
+ * n'est créée sur un environnement relié à la base distante (production/préproduction).
  *
  * Les prix et quantités ci-dessous sont des valeurs de démonstration
  * explicitement identifiées : elles ne représentent pas une configuration

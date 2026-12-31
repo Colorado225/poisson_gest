@@ -8,14 +8,15 @@ import * as schema from './schema';
 /**
  * Type unique utilisé par tous les services.
  *
- * Le dialecte SQL est identique entre Neon (protocole PostgreSQL) et le moteur
- * embarqué PGlite utilisé pour le développement local et les tests. On expose
+ * Le dialecte SQL est identique entre le PostgreSQL distant (Supabase, via
+ * DATABASE_URL) et le moteur embarqué PGlite utilisé pour le développement
+ * local et les tests. On expose
  * donc la signature `NodePgDatabase` aux services : une seule API typée, deux
  * moteurs, aucun `any`.
  */
 export type Database = NodePgDatabase<typeof schema>;
 
-export type DatabaseMode = 'neon' | 'embedded';
+export type DatabaseMode = 'postgres' | 'embedded';
 
 type DbGlobal = {
   __ppDb?: Database;
@@ -28,7 +29,7 @@ type DbGlobal = {
 const globalForDb = globalThis as unknown as DbGlobal;
 
 export function databaseMode(): DatabaseMode {
-  return process.env.DATABASE_URL ? 'neon' : 'embedded';
+  return process.env.DATABASE_URL ? 'postgres' : 'embedded';
 }
 
 export function databaseUrl(): string | null {
@@ -36,21 +37,20 @@ export function databaseUrl(): string | null {
 }
 
 function createPool(url: string): Pool {
-  const isNeon = /neon\.tech/.test(url);
+  // Le TLS est piloté par `sslmode=require` dans DATABASE_URL (pooler Supabase) :
+  // `pg` active alors SSL automatiquement, sans branche spécifique au fournisseur.
   return new Pool({
     connectionString: url,
     max: Number(process.env.DATABASE_POOL_MAX ?? 10),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 15_000,
-    // Neon : le pooler impose TLS ; le certificat est vérifié par le pooler.
-    ...(isNeon ? { ssl: { rejectUnauthorized: false } } : {}),
   });
 }
 
 /**
  * Vercel Fluid compute : le pool `pg` est attaché au cycle de vie de l'instance
  * (les connexions sont réutilisées entre requêtes et libérées proprement à la
- * mise en veille). No-op hors Vercel — voir la compétence `neon-postgres`.
+ * mise en veille). No-op hors Vercel.
  */
 async function attachPoolToRuntime(pool: Pool): Promise<void> {
   try {

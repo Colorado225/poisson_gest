@@ -2,14 +2,14 @@
 
 ## 1. Source de vérité
 
-PostgreSQL (Neon en production). Aucun fichier JSON local n'est une source
+PostgreSQL (Supabase en production). Aucun fichier JSON local n'est une source
 opérationnelle : l'ancien export navigateur a été retiré.
 
-## 2. Sauvegardes Neon
+## 2. Sauvegardes Supabase
 
 | Mécanisme | Fréquence recommandée | Rétention |
 |---|---|---|
-| Instantanés automatiques Neon (PITR) | Continu | selon l'offre (7 à 30 jours) |
+| Sauvegardes automatiques Supabase (PITR sur l'offre Pro) | Continu | selon l'offre (7 à 30 jours) |
 | `pg_dump` logique chiffré, hors site | Quotidien (03:00 UTC) | 30 jours + 1 sauvegarde mensuelle 12 mois |
 
 ```bash
@@ -22,11 +22,11 @@ jamais dans le dépôt Git.
 
 ## 3. Restauration
 
-### a) Instantané Neon (incident applicatif)
+### a) Restauration PITR Supabase (incident applicatif)
 
-1. Console Neon → *Restore* → choisir l'horodatage **antérieur** à l'incident.
-2. Créer une branche de restauration, vérifier les données.
-3. Basculer `DATABASE_URL` sur la branche restaurée (pooler + direct).
+1. Console Supabase → *Database* → *Backups* → restauration à un instant précis (PITR) : choisir l'horodatage **antérieur** à l'incident.
+2. Restaurer vers un nouveau projet ou une nouvelle instance, vérifier les données.
+3. Basculer `DATABASE_URL` et `DATABASE_URL_UNPOOLED` sur la base restaurée.
 4. Redéployer l'application avec le commit correspondant.
 
 ### b) `pg_dump` (perte de base, migration d'environnement)
@@ -74,7 +74,7 @@ npm run dev           # migrations + seed démonstration rejoués
 
 - Les triggers d'immuabilité empêchent toute correction manuelle en SQL :
   restaurer une base puis « corriger » un mouvement est impossible par `UPDATE`.
-  Il faut soit restaurer un instantané antérieur, soit enregistrer une écriture
+  Il faut soit restaurer une sauvegarde antérieure, soit enregistrer une écriture
   inverse via l'application (procédure métier prévue).
 - PGlite ne supporte qu'un seul processus : ne jamais pointer deux serveurs de
   développement sur le même `.data/pglite`.

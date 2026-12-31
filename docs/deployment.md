@@ -3,7 +3,7 @@
 ## 1. Prérequis
 
 - Node.js ≥ 20, npm.
-- Base PostgreSQL Neon (région proche d'Abidjan, ex. `eu-central-1`).
+- Base PostgreSQL Supabase (région proche d'Abidjan, ex. `eu-west-1` ou `eu-central-2`). Le projet « Gestion_stock » de l'organisation est déjà provisionné pour cette application.
 - Hébergement Next.js (Vercel ou serveur Node).
 - Domaine en HTTPS (cookies `secure` en production).
 
@@ -11,7 +11,7 @@
 
 | Variable | Obligatoire | Description |
 |---|:--:|---|
-| `DATABASE_URL` | ✅ (prod) | Chaîne Neon via **pooler** (`-pooler`), `sslmode=require`. |
+| `DATABASE_URL` | ✅ (prod) | Chaîne Supabase via **pooler** (port 6543, utilisateur `postgres.<ref>`), `sslmode=require`. |
 | `DATABASE_URL_UNPOOLED` | ✅ (migrations) | Connexion directe pour DDL et `pg_dump`. |
 | `AUTH_SECRET` | ✅ | Secret ≥ 32 caractères (sessions). |
 | `APP_ENV` | ✅ | `production` (désactive le seed et la connexion démo). |
@@ -22,11 +22,11 @@
 Sans `DATABASE_URL`, l'application bascule sur PGlite : **acceptable en
 développement, interdit en production** (stockage éphémère selon l'hébergeur).
 
-## 3. Procédure (Vercel + Neon)
+## 3. Procédure (Vercel + Supabase)
 
 ```bash
 # 1. Base
-createdb / console Neon → créer le projet, récupérer les deux chaînes
+Console Supabase → projet « Gestion_stock » → Settings → Database : récupérer la chaîne poolée (port 6543) et la connexion directe (port 5432)
 
 # 2. Migrations (depuis un poste ou une CI avec accès)
 DATABASE_URL_UNPOOLED=... npm run db:migrate
@@ -53,11 +53,11 @@ vercel --prod        # ou: npm ci && npm run build && npm start
 | Sujet | Recommandation |
 |---|---|
 | Migrations | Étape CI dédiée avant le déploiement (jamais au démarrage du serveur). |
-| Sauvegardes | PITR Neon + `pg_dump` quotidien (voir backup-and-restore.md). |
+| Sauvegardes | Sauvegardes Supabase (PITR selon l'offre) + `pg_dump` quotidien (voir backup-and-restore.md). |
 | Journaux | Conserver les erreurs serveur ; `COMMAND_FAILED` est journalisé en base. |
 | Supervision | Alerter sur : erreurs 5xx, latence > 2 s, échecs de connexion en rafale, sessions expirées anormales. |
 | Rotation des secrets | `AUTH_SECRET` : rotation = déconnexion générale (acceptable hors heures d'ouverture). |
-| Accès base | Rôles Neon séparés : application (DML) et migrations (DDL). |
+| Accès base | Mot de passe du rôle `postgres` réservé aux migrations ; l'application utilise la chaîne poolée. |
 
 ## 6. Sécurité de production
 
@@ -70,51 +70,47 @@ vercel --prod        # ou: npm ci && npm run build && npm start
 ## 7. Retour arrière
 
 1. Redéployer le commit précédent.
-2. Si une migration est en cause : restaurer l'instantané Neon antérieur.
+2. Si une migration est en cause : restaurer la sauvegarde Supabase antérieure (PITR).
 3. Vérifier les trois espaces, puis informer les utilisateurs.
 
 
-## Provisionnement Neon (CLI)
+## Provisionnement Supabase
 
 ```bash
-npm i -g neon@latest            # ou : npx neon@latest …
-neon init -y --org-id <org> --project-id <projet> --branch production \
-  --services postgres,auth,ai-gateway,functions,realtime
-neon deploy                     # applique neon.ts et écrit les variables dans .env.local
-npm run db:migrate              # migrations Drizzle en connexion DIRECTE
+# 1. Base — console Supabase, projet « Gestion_stock » (Settings → Database) :
+#    récupérer la chaîne poolée (port 6543) et la connexion directe (port 5432)
+# 2. Migrations Drizzle en connexion DIRECTE
+DATABASE_URL_UNPOOLED=... npm run db:migrate
 npm run db:preflight            # vérifie connexion, schéma, migrations, données
-npm run build && npm start
+OWNER_EMAIL=... OWNER_NAME=... OWNER_PASSWORD=... npm run db:create-owner
+npm run build && npm start      # ou déploiement Vercel (vercel --prod)
 ```
 
-`neon init` écrit `neon.ts` (politique versionnée des services) et `.neon`
-(lien local, ignoré par Git). `neon deploy` exige une authentification :
+Le mot de passe du rôle `postgres` ne doit exister que dans les variables
+d'environnement de l'hébergeur et dans la CI de migration — jamais dans le
+dépôt. En cas d'oubli : *Settings → Database → Reset database password* dans
+la console Supabase, puis mise à jour des variables Vercel et redéploiement.
 
-- `NEON_API_KEY` en variable d'environnement (secret de la plateforme), ou
-- `echo "$KEY" | neon profile create DEFAULT --api-key -`, ou
-- `neon login` depuis un poste avec navigateur (pas de session sans affichage).
-
-### Choix de connexion (compétence `neon-postgres`)
+### Choix de connexion
 
 | Usage | Chaîne |
 |---|---|
-| Runtime applicatif (Next.js sur Vercel) | `DATABASE_URL` **poolée** (`-pooler`), driver `pg` (node-postgres) |
-| Migrations, `pg_dump`, maintenance | `DATABASE_URL_UNPOOLED` **directe** |
+| Runtime applicatif (Next.js sur Vercel) | `DATABASE_URL` **poolée Supavisor** (port 6543), driver `pg` (node-postgres) |
+| Migrations, `pg_dump`, maintenance | `DATABASE_URL_UNPOOLED` **directe** (port 5432) |
 
 Sur Vercel, le pool `pg` est attaché au runtime via
 `attachDatabasePool` (`@vercel/functions`) : les connexions sont réutilisées
 entre requêtes et fermées à la mise en veille. Hors Vercel, ce branchement est
 un no-op — le moteur embarqué PGlite reste utilisé en développement.
 
-### Services Neon et application
+### PostgreSQL Supabase et application
 
-| Service (`neon.ts`) | État dans l'application |
+| Composant | État dans l'application |
 |---|---|
-| `postgres` | **câblé** : Drizzle + `pg`, 3 migrations, preflight |
-| `auth` | non câblé : l'authentification applicative (bcrypt, sessions serveur, RBAC) reste la source de vérité |
-| `ai-gateway` | non câblé : aucune fonctionnalité IA dans l'ERP |
-| `functions` | non câblé : la logique métier vit dans les services Next.js |
-| `realtime` | non câblé : l'instantané ERP est rechargé par Server Actions |
+| PostgreSQL (Supabase) | **câblé** : Drizzle + `pg`, migrations versionnées, preflight (`db:preflight`) |
+| Auth Supabase | non câblée : l'authentification applicative (bcrypt, sessions serveur, RBAC) reste la source de vérité |
+| Stockage / Realtime Supabase | non câblés : l'instantané ERP est rechargé par Server Actions |
 
-Câbler `auth` reviendrait à remplacer le modèle d'authentification et de
+Câbler l'auth Supabase reviendrait à remplacer le modèle d'authentification et de
 permissions existant (tests B et RBAC) : décision produit à prendre, hors
 périmètre d'un simple déploiement.

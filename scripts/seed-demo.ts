@@ -20,7 +20,7 @@ async function main(): Promise<void> {
     console.error('DATABASE_URL requis.');
     process.exit(1);
   }
-  const pool = new Pool({ connectionString: url, max: 1, ...(/neon\.tech/.test(url) ? { ssl: { rejectUnauthorized: false } } : {}) });
+  const pool = new Pool({ connectionString: url, max: 1 });
   try {
     const db = drizzle(pool) as never as Parameters<typeof seedDemoData>[0];
     await migrate(drizzle(pool), { migrationsFolder: 'drizzle' });

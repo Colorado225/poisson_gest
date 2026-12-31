@@ -12,7 +12,7 @@ src/server/db/schema/*.ts  ──npm run db:generate──►  drizzle/000N_*.sq
 ```
 
 Le dossier `drizzle/` est la seule source d'application du schéma, en
-développement (PGlite) comme en production (Neon).
+développement (PGlite) comme en production (Supabase).
 
 ## 2. Contenu actuel
 
@@ -50,7 +50,7 @@ sur PGlite : une base neuve est toujours à jour.
 
 Drizzle ne génère pas de `down` automatique. La procédure est :
 
-1. Restaurer l'instantané Neon précédent (ou `pg_restore` de la sauvegarde) ;
+1. Restaurer la sauvegarde Supabase précédente (PITR) ou `pg_restore` de la sauvegarde ;
 2. Revenir au commit applicatif correspondant ;
 3. Rejouer les migrations antérieures à l'incident.
 
