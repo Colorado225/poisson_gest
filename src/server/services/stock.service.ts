@@ -100,6 +100,14 @@ type DeltaInput = {
   availableDelta?: number;
   reservedDelta?: number;
   inTransitDelta?: number;
+  /**
+   * Poids réels (grammes) des cartons physiques concernés par le même
+   * mouvement. Maintenus dans la même écriture que les quantités : le nombre
+   * de cartons et le poids total restent toujours cohérents entre eux.
+   */
+  availableWeightDelta?: number;
+  reservedWeightDelta?: number;
+  inTransitWeightDelta?: number;
   touchCount?: boolean;
   touchReceipt?: boolean;
   touchOut?: boolean;
@@ -113,7 +121,14 @@ export async function applyBalanceDelta(
   tx: Tx,
   organizationId: string,
   input: DeltaInput
-): Promise<{ availableQty: number; reservedQty: number; inTransitQty: number }> {
+): Promise<{
+  availableQty: number;
+  reservedQty: number;
+  inTransitQty: number;
+  availableWeightGrams: number;
+  reservedWeightGrams: number;
+  inTransitWeightGrams: number;
+}> {
   await ensureBalance(tx, {
     organizationId,
     siteId: input.siteId,
@@ -126,9 +141,19 @@ export async function applyBalanceDelta(
   const availableQty = current.availableQty + (input.availableDelta ?? 0);
   const reservedQty = current.reservedQty + (input.reservedDelta ?? 0);
   const inTransitQty = current.inTransitQty + (input.inTransitDelta ?? 0);
+  const availableWeightGrams = current.availableWeightGrams + (input.availableWeightDelta ?? 0);
+  const reservedWeightGrams = current.reservedWeightGrams + (input.reservedWeightDelta ?? 0);
+  const inTransitWeightGrams = current.inTransitWeightGrams + (input.inTransitWeightDelta ?? 0);
 
   if (availableQty < 0) throw new BusinessRuleError('Stock insuffisant : le stock ne peut jamais devenir négatif.');
   if (reservedQty < 0) throw new BusinessRuleError('Quantité réservée incohérente.');
+  if (inTransitQty < 0) throw new BusinessRuleError('Quantité en transit incohérente.');
+  if (availableWeightGrams < 0) {
+    throw new BusinessRuleError('Poids disponible incohérent : le poids en stock ne peut jamais devenir négatif.');
+  }
+  if (reservedWeightGrams < 0 || inTransitWeightGrams < 0) {
+    throw new BusinessRuleError('Poids réservé ou en transit incohérent.');
+  }
 
   await tx
     .update(stockBalances)
@@ -136,6 +161,9 @@ export async function applyBalanceDelta(
       availableQty,
       reservedQty,
       inTransitQty,
+      availableWeightGrams,
+      reservedWeightGrams,
+      inTransitWeightGrams,
       updatedAt: new Date(),
       ...(input.touchCount ? { lastCountAt: new Date() } : {}),
       ...(input.touchReceipt ? { lastReceiptAt: new Date() } : {}),
@@ -143,7 +171,14 @@ export async function applyBalanceDelta(
     })
     .where(eq(stockBalances.id, current.id));
 
-  return { availableQty, reservedQty, inTransitQty };
+  return {
+    availableQty,
+    reservedQty,
+    inTransitQty,
+    availableWeightGrams,
+    reservedWeightGrams,
+    inTransitWeightGrams,
+  };
 }
 
 export type MovementInput = {
@@ -379,6 +414,8 @@ export async function createLot(
     receivedQty: number;
     unit: StockUnit;
     unitCost: number;
+    /** Poids réel total des cartons physiques du lot (grammes, optionnel). */
+    totalWeightGrams?: number | null;
     expiryDate?: Date | null;
     receivedAt?: Date;
   }
@@ -400,6 +437,7 @@ export async function createLot(
       unit: input.unit,
       receivedQty: input.receivedQty,
       availableQty: input.receivedQty,
+      totalWeightGrams: input.totalWeightGrams ?? null,
       unitCost: input.unitCost,
       status: 'AVAILABLE',
     })

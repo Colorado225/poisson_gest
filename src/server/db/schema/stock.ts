@@ -12,6 +12,7 @@ import { sql } from 'drizzle-orm';
 import {
   anomalySourceEnum,
   anomalyStatusEnum,
+  inventoryCartonStatusEnum,
   replenishmentAlertStatusEnum,
   replenishmentAlertTriggerEnum,
   stockCountStatusEnum,
@@ -20,7 +21,7 @@ import {
 } from './enums';
 import { organizations, sites, users } from './organization';
 import { productPackagingVariants, products } from './catalog';
-import { inventoryLots } from './procurement';
+import { inventoryLots, supplierReceipts } from './procurement';
 
 /**
  * Soldes matérialisés : maintenus exclusivement par les services métier
@@ -48,6 +49,12 @@ export const stockBalances = pgTable(
     availableQty: integer('available_qty').notNull().default(0),
     reservedQty: integer('reserved_qty').notNull().default(0),
     inTransitQty: integer('in_transit_qty').notNull().default(0),
+    // Migration 0022 : poids réels (grammes entiers) des cartons physiques
+    // correspondants, maintenus transactionnellement avec les quantités.
+    // « 10 cartons » et « 175 kg » ne sont jamais confondus.
+    availableWeightGrams: integer('available_weight_grams').notNull().default(0),
+    reservedWeightGrams: integer('reserved_weight_grams').notNull().default(0),
+    inTransitWeightGrams: integer('in_transit_weight_grams').notNull().default(0),
     lastCountAt: timestamp('last_count_at', { withTimezone: true }),
     lastReceiptAt: timestamp('last_receipt_at', { withTimezone: true }),
     lastOutAt: timestamp('last_out_at', { withTimezone: true }),
@@ -66,6 +73,10 @@ export const stockBalances = pgTable(
     check(
       'stock_balances_non_negative',
       sql`${table.availableQty} >= 0 AND ${table.reservedQty} >= 0 AND ${table.inTransitQty} >= 0`
+    ),
+    check(
+      'stock_balances_weight_non_negative',
+      sql`${table.availableWeightGrams} >= 0 AND ${table.reservedWeightGrams} >= 0 AND ${table.inTransitWeightGrams} >= 0`
     ),
   ]
 );
@@ -245,5 +256,54 @@ export const replenishmentAlerts = pgTable(
       .on(table.siteId, table.productId, table.packagingVariantId)
       .where(sql`${table.status} = 'ACTIVE' AND ${table.packagingVariantId} IS NOT NULL`),
     index('replenishment_alerts_site_idx').on(table.siteId, table.status),
+  ]
+);
+
+/**
+ * Carton physique traçable (migration 0022) : l'objet central de la gestion
+ * des stocks. Chaque carton réel possède sa référence unique, son poids net
+ * réel (grammes entiers, pesé à la réception, jamais recalculé), son
+ * établissement courant et son statut. Le produit reste la référence
+ * commerciale ; le format (packaging_variant_id) est un regroupement nominal
+ * optionnel. Un carton vendu reste identifiable jusqu'à son entrée en stock
+ * (supplier_receipt_id / inventory_lot_id / sale_id).
+ */
+export const inventoryCartons = pgTable(
+  'inventory_cartons',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
+    cartonReference: text('carton_reference').notNull(),
+    supplierReceiptId: uuid('supplier_receipt_id').references(() => supplierReceipts.id, {
+      onDelete: 'set null',
+    }),
+    supplierReceiptLineId: uuid('supplier_receipt_line_id'),
+    inventoryLotId: uuid('inventory_lot_id').references(() => inventoryLots.id, {
+      onDelete: 'set null',
+    }),
+    netWeightGrams: integer('net_weight_grams').notNull(),
+    currentSiteId: uuid('current_site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'restrict' }),
+    status: inventoryCartonStatusEnum('status').notNull().default('IN_STOCK'),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    soldAt: timestamp('sold_at', { withTimezone: true }),
+    saleId: uuid('sale_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('inventory_cartons_org_ref_uq').on(table.organizationId, table.cartonReference),
+    index('inventory_cartons_site_product_idx').on(table.currentSiteId, table.productId, table.status),
+    index('inventory_cartons_lot_idx').on(table.inventoryLotId),
+    check('inventory_carton_weight_positive', sql`${table.netWeightGrams} > 0`),
   ]
 );

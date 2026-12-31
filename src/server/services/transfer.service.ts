@@ -1,8 +1,9 @@
 import 'server-only';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, type Database } from '../db/client';
 import {
+  inventoryCartons,
   inventoryLots,
   products,
   replenishmentEvents,
@@ -10,6 +11,7 @@ import {
   sites,
   stockAnomalies,
   stockBalances,
+  stockTransferCartonItems,
   stockTransferDiscrepancies,
   stockTransferEvents,
   stockTransferLines,
@@ -21,10 +23,17 @@ import { recordAudit } from './audit.service';
 import { notify } from './notification.service';
 import { fail, ok, type Result } from './result';
 import { allocateFromLots, applyBalanceDelta, checkLowStock, recordMovement } from './stock.service';
+import { totalWeightGrams } from './carton-stock.service';
 
 const dispatchSchema = z.object({
   transferId: z.uuid(),
   dispatchQty: z.number().int().min(1).max(50_000_000).optional(),
+  /**
+   * Cartons physiques nommément expédiés (optionnel). Chaque carton réel
+   * conserve son poids pesé à la réception fournisseur : un transfert de
+   * 2 cartons de 15 kg et 20 kg reste 2 cartons / 35 kg, jamais une moyenne.
+   */
+  cartonIds: z.array(z.uuid()).min(1).max(2_000).optional(),
 });
 
 /**
@@ -70,7 +79,14 @@ export async function dispatchTransfer(actor: Actor, input: unknown): Promise<Re
         throw new BusinessRuleError('Aucune approbation propriétaire valide pour ce transfert.');
       }
 
-      const qty = parsed.data.dispatchQty ?? transfer.approvedQty;
+      const explicitCartonIds = parsed.data.cartonIds ?? null;
+      if (explicitCartonIds && parsed.data.dispatchQty && parsed.data.dispatchQty !== explicitCartonIds.length) {
+        throw new BusinessRuleError(
+          'Incohérence : le nombre de cartons identifiés ne correspond pas à la quantité à expédier.'
+        );
+      }
+
+      const qty = explicitCartonIds ? explicitCartonIds.length : (parsed.data.dispatchQty ?? transfer.approvedQty);
       if (qty <= 0) throw new BusinessRuleError('Quantité à expédier invalide.');
       if (qty > transfer.approvedQty) {
         throw new BusinessRuleError(
@@ -87,14 +103,92 @@ export async function dispatchTransfer(actor: Actor, input: unknown): Promise<Re
 
       // Phase 2 : l'allocation est filtrée par format — un transfert de
       // cartons 12 kg ne peut jamais prélever les lots 15 kg ou legacy.
-      const allocations = await allocateFromLots(txDb, {
-        siteId: transfer.sourceSiteId,
-        productId: transfer.productId,
-        qty,
-        packagingVariantId: transfer.packagingVariantId,
-      });
+      // Refonte cartons/kg : des cartons identifiés peuvent être expédiés
+      // nommément, leurs lots d'origine étant alors débités directement.
+      let allocations: Awaited<ReturnType<typeof allocateFromLots>>;
+      const explicitByLot = new Map<string, string[]>();
+
+      if (explicitCartonIds) {
+        const rows = await txDb
+          .select({
+            id: inventoryCartons.id,
+            inventoryLotId: inventoryCartons.inventoryLotId,
+            productId: inventoryCartons.productId,
+            packagingVariantId: inventoryCartons.packagingVariantId,
+            currentSiteId: inventoryCartons.currentSiteId,
+            status: inventoryCartons.status,
+            cartonReference: inventoryCartons.cartonReference,
+          })
+          .from(inventoryCartons)
+          .where(
+            and(
+              eq(inventoryCartons.organizationId, actor.organizationId),
+              inArray(inventoryCartons.id, explicitCartonIds)
+            )
+          )
+          .for('update');
+        if (rows.length !== explicitCartonIds.length) {
+          throw new BusinessRuleError('Carton physique introuvable dans votre organisation.');
+        }
+        for (const row of rows) {
+          if (row.productId !== transfer.productId) {
+            throw new BusinessRuleError(`Le carton ${row.cartonReference} n’appartient pas à ce produit.`);
+          }
+          if (transfer.packagingVariantId && row.packagingVariantId !== transfer.packagingVariantId) {
+            throw new BusinessRuleError(`Le carton ${row.cartonReference} n’appartient pas au format transféré.`);
+          }
+          if (row.currentSiteId !== transfer.sourceSiteId) {
+            throw new BusinessRuleError(`Le carton ${row.cartonReference} n’est pas à l’entrepôt d’expédition.`);
+          }
+          if (row.status !== 'IN_STOCK') {
+            throw new BusinessRuleError(`Le carton ${row.cartonReference} n’est plus disponible à l’expédition.`);
+          }
+          if (!row.inventoryLotId) {
+            throw new BusinessRuleError(`Le carton ${row.cartonReference} n’est rattaché à aucun lot traçable.`);
+          }
+          const ids = explicitByLot.get(row.inventoryLotId) ?? [];
+          ids.push(row.id);
+          explicitByLot.set(row.inventoryLotId, ids);
+        }
+
+        allocations = [];
+        for (const [lotId, ids] of explicitByLot) {
+          const [lot] = await txDb
+            .select()
+            .from(inventoryLots)
+            .where(eq(inventoryLots.id, lotId))
+            .for('update')
+            .limit(1);
+          if (!lot) throw new BusinessRuleError('Lot d’origine introuvable.');
+          if (lot.availableQty < ids.length) {
+            throw new BusinessRuleError(
+              `Lot ${lot.lotCode} insuffisant : ${lot.availableQty} disponible(s) pour ${ids.length} carton(s) expédié(s).`
+            );
+          }
+          const nextQty = lot.availableQty - ids.length;
+          await txDb
+            .update(inventoryLots)
+            .set({ availableQty: nextQty, status: nextQty === 0 ? 'DEPLETED' : 'AVAILABLE' })
+            .where(eq(inventoryLots.id, lot.id));
+          allocations.push({
+            lotId: lot.id,
+            lotCode: lot.lotCode,
+            qty: ids.length,
+            unitCost: lot.unitCost,
+            packagingVariantId: lot.packagingVariantId,
+          });
+        }
+      } else {
+        allocations = await allocateFromLots(txDb, {
+          siteId: transfer.sourceSiteId,
+          productId: transfer.productId,
+          qty,
+          packagingVariantId: transfer.packagingVariantId,
+        });
+      }
 
       // Lots destinataires : miroirs des lots d'origine (traçabilité conservée).
+      let dispatchedWeightGrams = 0;
       for (const allocation of allocations) {
         const [sourceLot] = await txDb
           .select()
@@ -121,6 +215,62 @@ export async function dispatchTransfer(actor: Actor, input: unknown): Promise<Re
           })
           .returning({ id: inventoryLots.id });
         if (!child) throw new BusinessRuleError('Création du lot destinataire impossible.');
+
+        // Cartons physiques : ce sont les cartons réels qui voyagent, avec
+        // leur poids pesé à la réception fournisseur — jamais un poids moyen.
+        const explicitIds = explicitByLot.get(allocation.lotId) ?? null;
+        const movingCartons = await txDb
+          .select({
+            id: inventoryCartons.id,
+            cartonReference: inventoryCartons.cartonReference,
+            netWeightGrams: inventoryCartons.netWeightGrams,
+          })
+          .from(inventoryCartons)
+          .where(
+            and(
+              eq(inventoryCartons.inventoryLotId, allocation.lotId),
+              eq(inventoryCartons.currentSiteId, transfer.sourceSiteId),
+              eq(inventoryCartons.status, 'IN_STOCK'),
+              explicitIds ? inArray(inventoryCartons.id, explicitIds) : sql`true`
+            )
+          )
+          .orderBy(asc(inventoryCartons.receivedAt), asc(inventoryCartons.createdAt))
+          .for('update')
+          .limit(allocation.qty);
+
+        const movedWeightGrams = totalWeightGrams(movingCartons);
+        dispatchedWeightGrams += movedWeightGrams;
+
+        for (const carton of movingCartons) {
+          await txDb.insert(stockTransferCartonItems).values({
+            transferId: transfer.id,
+            inventoryCartonId: carton.id,
+            cartonReferenceSnapshot: carton.cartonReference,
+            netWeightGramsSnapshot: carton.netWeightGrams,
+          });
+          await txDb
+            .update(inventoryCartons)
+            .set({
+              status: 'IN_TRANSIT',
+              currentSiteId: transfer.destinationSiteId,
+              inventoryLotId: child.id,
+              updatedAt: new Date(),
+            })
+            .where(eq(inventoryCartons.id, carton.id));
+        }
+        if (movedWeightGrams > 0) {
+          await txDb
+            .update(inventoryLots)
+            .set({ totalWeightGrams: movedWeightGrams })
+            .where(eq(inventoryLots.id, child.id));
+          // Le poids réel sort du lot d'origine (la quantité est déjà allouée).
+          await txDb
+            .update(inventoryLots)
+            .set({
+              totalWeightGrams: sql`GREATEST(0, COALESCE(${inventoryLots.totalWeightGrams}, 0) - ${movedWeightGrams})`,
+            })
+            .where(eq(inventoryLots.id, allocation.lotId));
+        }
 
         await txDb.insert(stockTransferLines).values({
           transferId: transfer.id,
@@ -155,6 +305,7 @@ export async function dispatchTransfer(actor: Actor, input: unknown): Promise<Re
         productId: transfer.productId,
         packagingVariantId: transfer.packagingVariantId,
         availableDelta: -qty,
+        availableWeightDelta: -dispatchedWeightGrams,
         // La réservation couvre l'approbation entière : une expédition partielle
         // ne doit pas laisser de stock réservé orphelin (le transfert quitte
         // l'état PREPARING et plus aucune opération ne peut le consommer).
@@ -166,6 +317,7 @@ export async function dispatchTransfer(actor: Actor, input: unknown): Promise<Re
         productId: transfer.productId,
         packagingVariantId: transfer.packagingVariantId,
         inTransitDelta: qty,
+        inTransitWeightDelta: dispatchedWeightGrams,
       });
 
       await txDb
@@ -294,6 +446,7 @@ export async function receiveTransfer(actor: Actor, input: unknown): Promise<Res
         .orderBy(asc(stockTransferLines.createdAt));
 
       let remaining = parsed.data.receivedQty;
+      let receivedWeightGrams = 0;
       for (const line of lines) {
         if (remaining <= 0) break;
         const pendingOnLine = line.dispatchedQty - line.receivedQty;
@@ -311,11 +464,46 @@ export async function receiveTransfer(actor: Actor, input: unknown): Promise<Res
           )
           .limit(1);
         if (childLot) {
+          // Cartons physiques arrivés : ils redeviennent vendables avec leur
+          // poids réel, conservé depuis l'entrepôt central.
+          const arrivingCartons = await txDb
+            .select({
+              id: inventoryCartons.id,
+              netWeightGrams: inventoryCartons.netWeightGrams,
+            })
+            .from(inventoryCartons)
+            .where(
+              and(
+                eq(inventoryCartons.inventoryLotId, childLot.id),
+                eq(inventoryCartons.currentSiteId, transfer.destinationSiteId),
+                eq(inventoryCartons.status, 'IN_TRANSIT')
+              )
+            )
+            .orderBy(asc(inventoryCartons.receivedAt), asc(inventoryCartons.createdAt))
+            .for('update')
+            .limit(take);
+
+          const arrivingWeightGrams = totalWeightGrams(arrivingCartons);
+          receivedWeightGrams += arrivingWeightGrams;
+
+          if (arrivingCartons.length > 0) {
+            await txDb
+              .update(inventoryCartons)
+              .set({ status: 'IN_STOCK', updatedAt: new Date() })
+              .where(
+                inArray(
+                  inventoryCartons.id,
+                  arrivingCartons.map((carton) => carton.id)
+                )
+              );
+          }
+
           await txDb
             .update(inventoryLots)
             .set({
               availableQty: childLot.availableQty + take,
               receivedQty: childLot.receivedQty,
+              totalWeightGrams: sql`COALESCE(${inventoryLots.totalWeightGrams}, 0) + ${arrivingWeightGrams}`,
               status: 'AVAILABLE',
             })
             .where(eq(inventoryLots.id, childLot.id));
@@ -353,7 +541,9 @@ export async function receiveTransfer(actor: Actor, input: unknown): Promise<Res
         productId: transfer.productId,
         packagingVariantId: transfer.packagingVariantId,
         availableDelta: parsed.data.receivedQty,
+        availableWeightDelta: receivedWeightGrams,
         inTransitDelta: -parsed.data.receivedQty,
+        inTransitWeightDelta: -receivedWeightGrams,
       });
 
       await txDb

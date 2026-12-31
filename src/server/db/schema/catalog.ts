@@ -195,6 +195,41 @@ export const productPackagingPriceVersions = pgTable(
   ]
 );
 
+/**
+ * Versions tarifaires AU KILOGRAMME, par produit (migration 0022) : le prix
+ * de vente d'un carton physique = son poids réel × ce tarif. Une seule
+ * version ouverte par produit ; les versions clôturées restent consultables
+ * et les anciennes ventes ne changent jamais. Le prix par carton
+ * (product_packaging_price_versions) reste le repli pour les produits sans
+ * tarif kg publié — dès qu'un tarif kg est applicable, il prime.
+ */
+export const productKgPriceVersions = pgTable(
+  'product_kg_price_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    pricePerKgFcfa: integer('price_per_kg_fcfa').notNull(),
+    currency: text('currency').notNull().default('FCFA'),
+    reason: text('reason').notNull().default(''),
+    effectiveFrom: timestamp('effective_from', { withTimezone: true }).notNull().defaultNow(),
+    effectiveTo: timestamp('effective_to', { withTimezone: true }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('kg_price_positive', sql`${table.pricePerKgFcfa} > 0`),
+    uniqueIndex('kg_price_open_version_uq')
+      .on(table.productId)
+      .where(sql`${table.effectiveTo} IS NULL`),
+    index('kg_price_effective_idx').on(table.productId, table.effectiveFrom),
+  ]
+);
+
 /** Seuils d'alerte configurables par produit et par établissement. */
 export const productStockThresholds = pgTable(
   'product_stock_thresholds',

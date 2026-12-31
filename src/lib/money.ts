@@ -215,3 +215,46 @@ export function maxSaleQtyFromStock(input: {
   if (input.saleUnit === 'KG') return available * ref; // grammes vendables
   return Math.floor(available / ref); // pièces entières vendables
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Carton physique × prix au kilogramme (refonte cartons/kg).
+
+   Règle unique : `Prix_carton = Poids_réel × Prix_kg`. Le carton reste
+   l'unité commerciale indivisible (quantité entière) ; le poids réel sert la
+   valorisation et les statistiques pondérales. Poids en grammes entiers,
+   montants en FCFA entiers.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/** Valide un poids de carton physique (grammes entiers strictement positifs). */
+export function assertCartonWeightGrams(grams: number, label = 'Poids du carton'): number {
+  if (!Number.isInteger(grams) || grams <= 0) {
+    throw new Error(`${label} invalide : un poids en grammes entiers strictement positif est requis.`);
+  }
+  if (grams > 10_000_000) {
+    throw new Error(`${label} invalide : poids supérieur au maximum admis (10 000 kg).`);
+  }
+  return grams;
+}
+
+/**
+ * Montant d'un carton physique : arrondi(grammes × prix/kg / 1000).
+ * Exemple : 15 000 g × 2 000 FCFA/kg = 30 000 FCFA ; 17 500 g × 2 000 = 35 000.
+ */
+export function computeCartonKgAmount(weightGrams: number, pricePerKgFcfa: number): number {
+  assertCartonWeightGrams(weightGrams);
+  if (!Number.isInteger(pricePerKgFcfa) || pricePerKgFcfa <= 0) {
+    throw new Error('Tarif kg invalide : entier strictement positif en FCFA requis.');
+  }
+  return Math.round((weightGrams * pricePerKgFcfa) / 1000);
+}
+
+/** Somme de poids réels (grammes entiers) — jamais un nombre moyen inventé. */
+export function sumWeightGrams(weights: number[]): number {
+  return weights.reduce((total, grams) => total + assertCartonWeightGrams(grams), 0);
+}
+
+/** Affichage kilogrammes à partir de grammes, sans perte : 17500 → « 17,5 ». */
+export function formatGramsAsKg(grams: number): string {
+  const kg = grams / 1000;
+  return Number.isInteger(kg) ? String(kg) : kg.toFixed(3).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',');
+}

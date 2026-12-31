@@ -10,6 +10,8 @@ import { recordAudit } from './audit.service';
 import { findVariantForOrg } from './carton-catalog.service';
 import { fail, ok, type Result } from './result';
 import { applyBalanceDelta, createLot, recordMovement } from './stock.service';
+import { createInventoryCartons } from './carton-stock.service';
+import { sumWeightGrams } from '@/lib/money';
 
 /**
  * Ouverture sécurisée d'un stock initial en cartons (Phase 2).
@@ -34,6 +36,20 @@ const openingStockSchema = z.object({
     .int('Le coût doit être un montant entier en FCFA.')
     .min(0, 'Le coût ne peut pas être négatif.')
     .max(50_000_000),
+  /**
+   * Pesées réelles des cartons ouverts (grammes entiers), une par carton.
+   * Absent = poids nominal du format appliqué carton par carton.
+   */
+  cartonWeightsGrams: z
+    .array(
+      z
+        .number()
+        .int('Chaque poids doit être un nombre entier de grammes.')
+        .min(100, 'Poids de carton invalide (minimum 100 g).')
+        .max(10_000_000, 'Poids de carton déraisonnable.')
+    )
+    .max(2_000, 'Ouverture limitée à 2 000 cartons pesés.')
+    .optional(),
   expiryDate: z.string().datetime({ message: 'Date de péremption invalide.' }).optional(),
   receivedAt: z.string().datetime({ message: 'Date d’ouverture invalide.' }).optional(),
   note: z.string().trim().max(300).default(''),
@@ -66,6 +82,7 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
         unitCostFcfa: data.unitCostFcfa,
         expiryDate: data.expiryDate ?? null,
         receivedAt: data.receivedAt ?? null,
+        cartonWeightsGrams: data.cartonWeightsGrams ?? null,
       })
     )
     .digest('hex');
@@ -126,6 +143,20 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
       const receivedAt = data.receivedAt ? new Date(data.receivedAt) : new Date();
       const reference = `OUV-${variant.sku}-${requestHash.slice(0, 8).toUpperCase()}`;
 
+      // Poids réels : pesées déclarées, sinon poids nominal du format carton
+      // par carton. Le carton physique reste l'unité de stock.
+      const declaredWeights = data.cartonWeightsGrams ?? [];
+      if (declaredWeights.length > 0 && declaredWeights.length !== data.qty) {
+        throw new BusinessRuleError(
+          `Pesées incohérentes : ${declaredWeights.length} poids déclaré(s) pour ${data.qty} carton(s).`
+        );
+      }
+      const cartonWeights =
+        declaredWeights.length > 0
+          ? declaredWeights
+          : Array.from({ length: data.qty }, () => variant.netWeightGrams);
+      const totalWeightGrams = sumWeightGrams(cartonWeights);
+
       const lot = await createLot(txDb, {
         organizationId: actor.organizationId,
         lotCode: reference,
@@ -135,15 +166,32 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
         receivedQty: data.qty,
         unit: 'CARTON',
         unitCost: data.unitCostFcfa,
+        totalWeightGrams,
         expiryDate: data.expiryDate ? new Date(data.expiryDate) : null,
         receivedAt,
       });
+
+      // Un carton physique traçable par carton ouvert.
+      await createInventoryCartons(
+        txDb,
+        actor.organizationId,
+        cartonWeights.map((netWeightGrams, index) => ({
+          productId: variant.productId,
+          packagingVariantId: variant.id,
+          cartonReference: `CRT-${reference}-C${index + 1}`,
+          inventoryLotId: lot.id,
+          netWeightGrams,
+          currentSiteId: site.id,
+          receivedAt,
+        }))
+      );
 
       await applyBalanceDelta(txDb, actor.organizationId, {
         siteId: site.id,
         productId: variant.productId,
         packagingVariantId: variant.id,
         availableDelta: data.qty,
+        availableWeightDelta: totalWeightGrams,
         touchReceipt: true,
       });
 
@@ -157,7 +205,9 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
         unit: 'CARTON',
         type: 'OPENING_STOCK',
         businessRef: reference,
-        note: data.note || `Ouverture de stock ${variant.sku} — ${data.qty} carton(s).`,
+        note:
+          data.note ||
+          `Ouverture de stock ${variant.sku} — ${data.qty} carton(s), ${totalWeightGrams} g.`,
         createdBy: actor.id,
       });
 

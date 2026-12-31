@@ -7,8 +7,10 @@ import {
   expenseAllocations,
   expenseCategories,
   expenses,
+  inventoryCartons,
   inventoryLots,
   organizations,
+  productKgPriceVersions,
   portReceiptLines,
   portReceipts,
   supplierAccountEntries,
@@ -50,6 +52,7 @@ import {
   suppliers,
   users,
 } from '../db/schema';
+import { cartonStockSummary } from '../services/carton-stock.service';
 import type {
   Site,
   AllocationMethod,
@@ -172,6 +175,31 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         .where(inArray(productPackagingPriceVersions.packagingVariantId, variantIds))
         .orderBy(asc(productPackagingPriceVersions.effectiveFrom))
     : [];
+
+  // Tarifs au kilogramme (refonte cartons/kg) — visibles par tous les rôles,
+  // la valorisation d'un carton dépendant du poids réel.
+  const kgPriceRows = await db
+    .select()
+    .from(productKgPriceVersions)
+    .where(eq(productKgPriceVersions.organizationId, actor.organizationId))
+    .orderBy(asc(productKgPriceVersions.productId), desc(productKgPriceVersions.effectiveFrom));
+
+  // Cartons physiques : le vendeur ne voit que ceux de son établissement.
+  const cartonRows = await db
+    .select()
+    .from(inventoryCartons)
+    .where(
+      and(
+        eq(inventoryCartons.organizationId, actor.organizationId),
+        isSeller ? eq(inventoryCartons.currentSiteId, sellerSiteId ?? '') : sql`true`
+      )
+    )
+    .orderBy(asc(inventoryCartons.productId), asc(inventoryCartons.receivedAt));
+
+  const cartonStockRows = await cartonStockSummary(db, {
+    organizationId: actor.organizationId,
+    ...(isSeller && sellerSiteId ? { siteId: sellerSiteId } : {}),
+  });
 
   const thresholdRows = await db
     .select()
@@ -604,6 +632,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     unit: lot.unit,
     receivedQty: lot.receivedQty,
     availableQty: lot.availableQty,
+    totalWeightGrams: lot.totalWeightGrams,
     // Le coût d'achat ne transite jamais dans le DTO d'un vendeur.
     unitCostFcfa: isSeller ? 0 : lot.unitCost,
     status: lot.status,
@@ -1005,6 +1034,34 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       createdBy: version.createdBy ?? '',
       createdAt: version.createdAt.toISOString(),
     })),
+    kgPriceVersions: kgPriceRows.map((version) => ({
+      id: version.id,
+      productId: version.productId,
+      pricePerKgFcfa: version.pricePerKgFcfa,
+      currency: version.currency,
+      reason: version.reason,
+      effectiveFrom: version.effectiveFrom.toISOString(),
+      effectiveTo: version.effectiveTo ? version.effectiveTo.toISOString() : null,
+      createdBy: version.createdBy ?? null,
+      createdAt: version.createdAt.toISOString(),
+    })),
+    inventoryCartons: cartonRows.map((carton) => ({
+      id: carton.id,
+      organizationId: carton.organizationId,
+      productId: carton.productId,
+      packagingVariantId: carton.packagingVariantId,
+      cartonReference: carton.cartonReference,
+      supplierReceiptId: carton.supplierReceiptId,
+      inventoryLotId: carton.inventoryLotId,
+      netWeightGrams: carton.netWeightGrams,
+      currentSiteId: carton.currentSiteId,
+      status: carton.status,
+      receivedAt: carton.receivedAt.toISOString(),
+      soldAt: carton.soldAt ? carton.soldAt.toISOString() : null,
+      saleId: carton.saleId,
+      createdAt: carton.createdAt.toISOString(),
+    })),
+    cartonStock: cartonStockRows,
     thresholds: thresholdRows.map((threshold) => ({
       id: threshold.id,
       productId: threshold.productId,
@@ -1169,6 +1226,9 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       availableQty: balance.availableQty,
       inTransitQty: balance.inTransitQty,
       reservedQty: balance.reservedQty,
+      availableWeightGrams: balance.availableWeightGrams,
+      inTransitWeightGrams: balance.inTransitWeightGrams,
+      reservedWeightGrams: balance.reservedWeightGrams,
       lastCountAt: balance.lastCountAt ? balance.lastCountAt.toISOString() : null,
       lastReceiptAt: balance.lastReceiptAt ? balance.lastReceiptAt.toISOString() : null,
       lastOutAt: balance.lastOutAt ? balance.lastOutAt.toISOString() : null,

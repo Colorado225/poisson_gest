@@ -877,10 +877,23 @@ function RecentSalesList({
    prix par format lus dans le snapshot (version ouverte), aucun prix saisi
    par le vendeur. Le serveur recalcule tout à l'encaissement. */
 
+/**
+ * Point de vente cartons — refonte cartons/kilogrammes.
+ *
+ * Deux modes cohabitent, le serveur restant seul juge du prix :
+ *  - tarif kg publié pour le produit → le vendeur choisit des CARTONS
+ *    PHYSIQUES identifiés (poids réel affiché) et le prix se calcule au
+ *    kilogramme : `Poids_réel × Prix_kg` ;
+ *  - aucun tarif kg → ancien tarif par carton du format (historique).
+ *
+ * Dans les deux cas la vente porte sur un nombre ENTIER de cartons : aucun
+ * demi-carton, aucune fraction, aucune vente au kilogramme sans carton.
+ */
 function CartonPosView() {
   const { state, currentUser, getSiteName, createCartonSale, notifyToast } = useErp();
   const siteId = currentUser?.assignedSiteId ?? '';
   const [cart, setCart] = useState<Record<string, number>>({});
+  const [selectedCartonIds, setSelectedCartonIds] = useState<string[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
   const [receiptSale, setReceiptSale] = useState<Sale | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -895,13 +908,53 @@ function CartonPosView() {
     return map;
   }, [state.cartonPriceVersions]);
 
+  const kgPriceByProduct = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const version of state.kgPriceVersions) {
+      if (version.effectiveTo === null) map.set(version.productId, version.pricePerKgFcfa);
+    }
+    return map;
+  }, [state.kgPriceVersions]);
+
   const balanceFor = (variantId: string) =>
     state.balances.find((b) => b.siteId === siteId && b.packagingVariantId === variantId)?.availableQty ?? 0;
 
   const productNameFor = (productId: string) => state.products.find((p) => p.id === productId)?.name ?? 'Produit';
 
-  const lines = state.packagingVariants
-    .filter((v) => v.isActive)
+  // Cartons physiques réellement présents dans la boutique (poids réel).
+  const cartonsInShop = state.inventoryCartons.filter(
+    (carton) =>
+      carton.currentSiteId === siteId && (carton.status === 'IN_STOCK' || carton.status === 'RETURNED')
+  );
+
+  const kgGroups = useMemo(() => {
+    const groups = new Map<
+      string,
+      { productId: string; productName: string; pricePerKg: number; cartons: typeof cartonsInShop }
+    >();
+    for (const carton of cartonsInShop) {
+      const pricePerKg = kgPriceByProduct.get(carton.productId) ?? 0;
+      if (pricePerKg <= 0) continue;
+      const existing = groups.get(carton.productId) ?? {
+        productId: carton.productId,
+        productName: productNameFor(carton.productId),
+        pricePerKg,
+        cartons: [],
+      };
+      existing.cartons.push(carton);
+      groups.set(carton.productId, existing);
+    }
+    return [...groups.values()].map((group) => ({
+      ...group,
+      cartons: [...group.cartons].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt)),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cartonsInShop, kgPriceByProduct, state.products]);
+
+  const priceOfCarton = (weightGrams: number, pricePerKg: number) => Math.round((weightGrams * pricePerKg) / 1000);
+
+  const legacyLines = state.packagingVariants
+    .filter((v) => v.isActive && !kgPriceByProduct.has(v.productId))
     .map((variant) => {
       const qty = cart[variant.id] ?? 0;
       const price = priceByVariant.get(variant.id) ?? 0;
@@ -923,9 +976,28 @@ function CartonPosView() {
       };
     });
 
-  const totalCartons = lines.reduce((sum, l) => sum + l.qty, 0);
-  const totalFcfa = lines.reduce((sum, l) => sum + l.qty * l.finalUnitPrice, 0);
-  const totalDiscount = lines.reduce((sum, l) => sum + l.qty * (l.price - l.finalUnitPrice), 0);
+  const selectedKgItems = kgGroups
+    .map((group) => {
+      const selected = group.cartons.filter((carton) => selectedCartonIds.includes(carton.id));
+      const weightGrams = selected.reduce((sum, carton) => sum + carton.netWeightGrams, 0);
+      return {
+        ...group,
+        selected,
+        weightGrams,
+        // Aperçu : le serveur relit le tarif kg et recalcule chaque carton.
+        totalFcfa: selected.reduce((sum, carton) => sum + priceOfCarton(carton.netWeightGrams, group.pricePerKg), 0),
+      };
+    })
+    .filter((group) => group.selected.length > 0);
+
+  const totalCartons =
+    legacyLines.reduce((sum, l) => sum + l.qty, 0) +
+    selectedKgItems.reduce((sum, group) => sum + group.selected.length, 0);
+  const totalWeightGrams = selectedKgItems.reduce((sum, group) => sum + group.weightGrams, 0);
+  const totalFcfa =
+    legacyLines.reduce((sum, l) => sum + l.qty * l.finalUnitPrice, 0) +
+    selectedKgItems.reduce((sum, group) => sum + group.totalFcfa, 0);
+  const totalDiscount = legacyLines.reduce((sum, l) => sum + l.qty * (l.price - l.finalUnitPrice), 0);
 
   const adjust = (variantId: string, delta: number, available: number) => {
     setCart((prev) => {
@@ -934,14 +1006,26 @@ function CartonPosView() {
     });
   };
 
+  const toggleCarton = (cartonId: string) => {
+    setSelectedCartonIds((prev) =>
+      prev.includes(cartonId) ? prev.filter((id) => id !== cartonId) : [...prev, cartonId]
+    );
+  };
+
   const submit = async () => {
     if (!openSession) {
       notifyToast('error', 'Ouvrez votre caisse avant d’enregistrer une vente.');
       return;
     }
-    const items = lines
-      .filter((l) => l.qty > 0)
-      .map((l) => ({ packagingVariantId: l.variant.id, qty: l.qty }));
+    const items = [
+      ...selectedKgItems.map((group) => ({
+        productId: group.productId,
+        cartonIds: group.selected.map((carton) => carton.id),
+      })),
+      ...legacyLines
+        .filter((l) => l.qty > 0)
+        .map((l) => ({ packagingVariantId: l.variant.id, qty: l.qty })),
+    ];
     if (items.length === 0) return;
     setSubmitting(true);
     const sale = await createCartonSale({
@@ -954,15 +1038,23 @@ function CartonPosView() {
     if (sale) {
       setReceiptSale(sale);
       setCart({});
+      setSelectedCartonIds([]);
     }
   };
+
+  const kgLabel = (grams: number) => {
+    const kg = grams / 1000;
+    return `${Number.isInteger(kg) ? kg : kg.toFixed(3).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',')} kg`;
+  };
+
+  const hasAnything = kgGroups.length > 0 || legacyLines.length > 0;
 
   return (
     <ShopScope>
       <ShopHeader
         eyebrow="Boutique · Point de vente cartons"
         title={`Point de vente — ${getSiteName(siteId)}`}
-        description="Cartons entiers uniquement, au tarif du format publié par le propriétaire. Aucun demi-carton, aucune pesée."
+        description="Cartons entiers uniquement. Chaque carton physique a son poids réel : le prix se calcule au kilogramme (poids × tarif/kg). Aucun demi-carton, aucune vente au kilogramme sans carton."
         icon={<Package className="h-5 w-5" />}
       />
 
@@ -973,75 +1065,138 @@ function CartonPosView() {
         </ShopNotice>
       )}
 
-      {lines.length === 0 ? (
+      {!hasAnything ? (
         <ShopEmpty
-          title="Aucun format de carton disponible"
-          description="Le propriétaire n’a encore publié aucun format actif. Contactez-le pour paramétrer les cartons."
+          title="Aucun carton vendable en boutique"
+          description="Aucun carton physique n’est disponible et aucun format tarifé n’est actif. Contactez le propriétaire."
         />
       ) : (
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:col-span-8">
-            {lines.map(({ variant, productName, price, finalUnitPrice, promoName, promoQuotaShort, available, qty }) => (
+          <div className="space-y-4 xl:col-span-8">
+            {kgGroups.map((group) => (
               <div
-                key={variant.id}
+                key={group.productId}
                 className="space-y-3 rounded-3xl border border-[var(--shop-line)] bg-[var(--shop-card)] p-4 shadow-sm"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-display truncate text-base font-bold text-[var(--shop-ink)]">{productName}</p>
+                    <p className="font-display truncate text-base font-bold text-[var(--shop-ink)]">
+                      {group.productName}
+                    </p>
                     <p className="text-sm font-semibold text-teal-700 dark:text-teal-300">
-                      {variant.label} · {formatFcfa(price)} / carton
+                      {formatFcfa(group.pricePerKg)} / kg · {group.cartons.length} carton(s) pesé(s) en boutique
                     </p>
-                    {promoName && (
-                      <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
-                        Promo {promoName} : {formatFcfa(finalUnitPrice)} / carton
-                      </p>
-                    )}
-                    {promoQuotaShort && (
-                      <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
-                        Quota promotionnel insuffisant pour {qty} carton(s) — tarif normal appliqué.
-                      </p>
-                    )}
                     <p className="font-mono-num text-xs text-[var(--shop-muted)]">
-                      {variant.sku} · {available} carton(s) en boutique
+                      Prix du carton = poids réel × {formatFcfa(group.pricePerKg)}/kg
                     </p>
                   </div>
-                  <Package className="h-6 w-6 shrink-0 text-teal-700 dark:text-teal-300" />
+                  <Scale className="h-6 w-6 shrink-0 text-teal-700 dark:text-teal-300" />
                 </div>
-                {price <= 0 ? (
-                  <p className="text-xs font-semibold text-amber-600">Tarif non publié : vente impossible pour ce format.</p>
-                ) : (
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
+
+                <div className="space-y-2">
+                  {group.cartons.map((carton) => {
+                    const selected = selectedCartonIds.includes(carton.id);
+                    return (
                       <button
+                        key={carton.id}
                         type="button"
-                        aria-label="Retirer un carton"
-                        onClick={() => adjust(variant.id, -1, available)}
-                        disabled={qty <= 0}
-                        className="shop-btn-ghost !px-2.5 disabled:opacity-40"
+                        onClick={() => toggleCarton(carton.id)}
+                        aria-pressed={selected}
+                        className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-3 py-2 text-left transition ${
+                          selected
+                            ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/30'
+                            : 'border-[var(--shop-line)] bg-[var(--shop-surface-2)]'
+                        }`}
                       >
-                        <Minus className="h-4 w-4" />
+                        <span className="min-w-0">
+                          <span className="font-mono-num block text-sm font-bold text-[var(--shop-ink)]">
+                            {carton.cartonReference}
+                          </span>
+                          <span className="text-xs text-[var(--shop-muted)]">
+                            Poids réel {kgLabel(carton.netWeightGrams)}
+                          </span>
+                        </span>
+                        <span className="font-mono-num shrink-0 text-sm font-extrabold text-[var(--shop-ink)]">
+                          {formatFcfa(priceOfCarton(carton.netWeightGrams, group.pricePerKg))}
+                        </span>
                       </button>
-                      <span className="font-mono-num w-14 text-center text-lg font-extrabold text-[var(--shop-ink)]">
-                        {qty}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label="Ajouter un carton"
-                        onClick={() => adjust(variant.id, 1, available)}
-                        disabled={qty >= available}
-                        className="shop-btn-primary !px-2.5 disabled:opacity-40"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    </div>
-                    <span className="font-mono-num text-sm font-bold text-[var(--shop-ink)]">
-                      {qty > 0 ? formatFcfa(qty * finalUnitPrice) : ''}
-                    </span>
-                  </div>
-                )}
+                    );
+                  })}
+                </div>
               </div>
             ))}
+
+            {legacyLines.length > 0 && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {legacyLines.map(
+                  ({ variant, productName, price, finalUnitPrice, promoName, promoQuotaShort, available, qty }) => (
+                    <div
+                      key={variant.id}
+                      className="space-y-3 rounded-3xl border border-[var(--shop-line)] bg-[var(--shop-card)] p-4 shadow-sm"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-display truncate text-base font-bold text-[var(--shop-ink)]">
+                            {productName}
+                          </p>
+                          <p className="text-sm font-semibold text-teal-700 dark:text-teal-300">
+                            {variant.label} · {formatFcfa(price)} / carton
+                          </p>
+                          {promoName && (
+                            <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
+                              Promo {promoName} : {formatFcfa(finalUnitPrice)} / carton
+                            </p>
+                          )}
+                          {promoQuotaShort && (
+                            <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                              Quota promotionnel insuffisant pour {qty} carton(s) — tarif normal appliqué.
+                            </p>
+                          )}
+                          <p className="font-mono-num text-xs text-[var(--shop-muted)]">
+                            {variant.sku} · {available} carton(s) en boutique
+                          </p>
+                        </div>
+                        <Package className="h-6 w-6 shrink-0 text-teal-700 dark:text-teal-300" />
+                      </div>
+                      {price <= 0 ? (
+                        <p className="text-xs font-semibold text-amber-600">
+                          Tarif non publié : vente impossible pour ce format.
+                        </p>
+                      ) : (
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              aria-label="Retirer un carton"
+                              onClick={() => adjust(variant.id, -1, available)}
+                              disabled={qty <= 0}
+                              className="shop-btn-ghost !px-2.5 disabled:opacity-40"
+                            >
+                              <Minus className="h-4 w-4" />
+                            </button>
+                            <span className="font-mono-num w-14 text-center text-lg font-extrabold text-[var(--shop-ink)]">
+                              {qty}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="Ajouter un carton"
+                              onClick={() => adjust(variant.id, 1, available)}
+                              disabled={qty >= available}
+                              className="shop-btn-primary !px-2.5 disabled:opacity-40"
+                            >
+                              <Plus className="h-4 w-4" />
+                            </button>
+                          </div>
+                          <span className="font-mono-num text-sm font-bold text-[var(--shop-ink)]">
+                            {qty > 0 ? formatFcfa(qty * finalUnitPrice) : ''}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )
+                )}
+              </div>
+            )}
           </div>
 
           <aside className="space-y-4 rounded-3xl border border-[var(--shop-line)] bg-[var(--shop-surface-2)] p-4 xl:col-span-4">
@@ -1050,7 +1205,24 @@ function CartonPosView() {
               <p className="text-sm text-[var(--shop-muted)]">Aucun carton sélectionné.</p>
             ) : (
               <div className="space-y-2 text-sm">
-                {lines
+                {selectedKgItems.map((group) => (
+                  <div key={group.productId} className="space-y-1">
+                    <p className="font-semibold text-[var(--shop-ink)]">
+                      {group.productName} · {group.selected.length} carton(s) · {kgLabel(group.weightGrams)}
+                    </p>
+                    {group.selected.map((carton) => (
+                      <div key={carton.id} className="flex justify-between gap-2 text-xs">
+                        <span className="font-mono-num">
+                          {carton.cartonReference} — {kgLabel(carton.netWeightGrams)}
+                        </span>
+                        <span className="font-mono-num font-bold">
+                          {formatFcfa(priceOfCarton(carton.netWeightGrams, group.pricePerKg))}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+                {legacyLines
                   .filter((l) => l.qty > 0)
                   .map((l) => (
                     <div key={l.variant.id} className="flex justify-between gap-2">
@@ -1085,6 +1257,12 @@ function CartonPosView() {
                 <Smartphone className="h-4 w-4" /> Mobile Money
               </button>
             </div>
+            {totalWeightGrams > 0 && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-semibold text-[var(--shop-muted)]">Poids réel vendu</span>
+                <span className="font-mono-num font-bold text-[var(--shop-ink)]">{kgLabel(totalWeightGrams)}</span>
+              </div>
+            )}
             {totalDiscount > 0 && (
               <div className="flex items-center justify-between text-sm">
                 <span className="font-semibold text-teal-700 dark:text-teal-300">Remise promotionnelle</span>

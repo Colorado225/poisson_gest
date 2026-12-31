@@ -709,6 +709,133 @@ function OwnerCartonFormatsSection() {
   );
 }
 
+/**
+ * Tarifs au KILOGRAMME (refonte cartons/kg).
+ *
+ * Le produit est la référence commerciale, le carton physique l'unité vendue,
+ * le kilogramme la base de valorisation : `Prix_carton = Poids_réel × Prix_kg`.
+ * Chaque publication clôture la version ouverte — aucune vente passée n'est
+ * réécrite. Sans tarif kg, la vente carton retombe sur l'ancien tarif par
+ * format (compatibilité historique).
+ */
+function OwnerKgPriceSection() {
+  const { state, setProductKgPrice, notifyToast } = useErp();
+  const [productId, setProductId] = useState(state.products[0]?.id ?? '');
+  const [pricePerKg, setPricePerKg] = useState('');
+  const [reason, setReason] = useState('');
+
+  const activePriceFor = (id: string) =>
+    state.kgPriceVersions.find((version) => version.productId === id && version.effectiveTo === null) ?? null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amount = Number(pricePerKg);
+    if (!Number.isInteger(amount) || amount <= 0) {
+      notifyToast('error', 'Indiquez un tarif au kilogramme entier et strictement positif.');
+      return;
+    }
+    if (await setProductKgPrice({ productId, pricePerKgFcfa: amount, reason })) {
+      setPricePerKg('');
+      setReason('');
+    }
+  };
+
+  const pricedProducts = state.products.filter((product) => activePriceFor(product.id) !== null);
+  const missing = state.products.filter((product) => activePriceFor(product.id) === null);
+
+  const weightKg = (grams: number) => `${grams / 1000} kg`;
+
+  return (
+    <MotionCard className="p-5 space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Tarif au kilogramme (vente carton)</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Le carton physique est pesé à la réception : son prix = poids réel × tarif/kg. Le carton reste
+            indivisible (aucune vente au kilogramme, aucun demi-carton).
+          </p>
+        </div>
+        <Package className="w-5 h-5 text-teal-600 shrink-0" />
+      </div>
+
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+        <Field label="Produit">
+          <select value={productId} onChange={(e) => setProductId(e.target.value)} className="erp-input">
+            {state.products.map((product) => (
+              <option key={product.id} value={product.id}>
+                {product.name} ({product.sku})
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Prix au kilogramme (FCFA)">
+          <input
+            value={pricePerKg}
+            onChange={(e) => setPricePerKg(e.target.value)}
+            className="erp-input font-mono-num"
+            inputMode="numeric"
+            placeholder="2000"
+          />
+        </Field>
+        <Field label="Motif (optionnel)">
+          <input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className="erp-input"
+            placeholder="Ex. hausse fournisseur"
+          />
+        </Field>
+        <button type="submit" className="erp-btn-primary">
+          Publier le tarif/kg
+        </button>
+      </form>
+
+      <div className="space-y-2">
+        {pricedProducts.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            Aucun tarif au kilogramme publié : les ventes carton utilisent encore le prix par format.
+          </p>
+        ) : (
+          pricedProducts.map((product) => {
+            const version = activePriceFor(product.id)!;
+            const cartons = state.inventoryCartons.filter(
+              (carton) => carton.productId === product.id && carton.status === 'IN_STOCK'
+            );
+            const totalWeight = cartons.reduce((sum, carton) => sum + carton.netWeightGrams, 0);
+            const recent = cartons[0];
+            return (
+              <div
+                key={product.id}
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2"
+              >
+                <span className="font-bold text-slate-900 dark:text-slate-100">{product.name}</span>
+                <span className="font-mono-num font-extrabold text-teal-700 dark:text-teal-300">
+                  {formatFcfa(version.pricePerKgFcfa)}/kg
+                </span>
+                <span className="text-slate-500">
+                  depuis le {formatDateTime(version.effectiveFrom)}
+                  {version.reason ? ` · ${version.reason}` : ''}
+                </span>
+                <span className="text-slate-500">
+                  {cartons.length} carton(s) en stock · {weightKg(totalWeight)} au total
+                  {recent ? ` · exemple : ${weightKg(recent.netWeightGrams)} = ${formatFcfa(
+                    Math.round((recent.netWeightGrams * version.pricePerKgFcfa) / 1000)
+                  )}` : ''}
+                </span>
+              </div>
+            );
+          })
+        )}
+        {missing.length > 0 && (
+          <p className="text-[11px] text-slate-500">
+            Sans tarif/kg : {missing.map((product) => product.name).join(', ')} — prix par format utilisé en repli.
+          </p>
+        )}
+      </div>
+    </MotionCard>
+  );
+}
+
 export function OwnerPricesView() {
   const { state, getActivePrices, getUserName, updatePrice, notifyToast } = useErp();
   const [editProdId, setEditProdId] = useState<string | null>(null);
@@ -767,9 +894,11 @@ export function OwnerPricesView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Tarifs — prix par carton & tarifs legacy"
-        description="Le propriétaire est l’unique autorité tarifaire. Dans les boutiques activées, chaque format de carton a son prix par carton, versionné et motivé ; les ventes passées conservent leur prix. Les tarifs pièce/kilogramme, ci-dessous, ne concernent que les boutiques legacy non activées."
+        title="Tarifs — prix au kilogramme & prix par carton"
+        description="Le propriétaire est l’unique autorité tarifaire. Le tarif au kilogramme d’un produit s’applique au poids réel de chaque carton physique (15 kg × 2 000 = 30 000 FCFA) ; à défaut, le prix par format fait foi. Chaque publication est versionnée : aucune vente passée n’est réécrite. Les tarifs pièce/kilogramme legacy ne concernent que les boutiques non activées."
       />
+
+      <OwnerKgPriceSection />
 
       <OwnerCartonFormatsSection />
 

@@ -150,6 +150,75 @@ export type CartonPriceVersion = {
   createdAt: string;
 };
 
+/**
+ * Tarif de vente au kilogramme, versionné par produit (refonte cartons/kg).
+ * Le tarif kg est la référence de valorisation : `Prix_carton = Poids_réel ×
+ * Prix_kg`. Une nouvelle version ne réécrit jamais les ventes passées (chaque
+ * ligne de vente fige son tarif kg et son poids réel).
+ */
+export type ProductKgPriceVersion = {
+  id: string;
+  productId: string;
+  pricePerKgFcfa: number;
+  currency: string;
+  reason: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  createdBy: string | null;
+  createdAt: string;
+};
+
+/** Statut d'un carton physique traçable. */
+export type InventoryCartonStatus =
+  | 'IN_STOCK'
+  | 'RESERVED'
+  | 'IN_TRANSIT'
+  | 'SOLD'
+  | 'RETURNED'
+  | 'DAMAGED';
+
+/**
+ * Carton physique traçable : objet central du stock.
+ * Le produit est la référence commerciale, le format (optionnel) le
+ * regroupement nominal, et `netWeightGrams` la vérité physique — pesée à la
+ * réception fournisseur puis préservée à l'identique pendant les transferts.
+ */
+export type InventoryCarton = {
+  id: string;
+  organizationId: string;
+  productId: string;
+  packagingVariantId: string | null;
+  cartonReference: string;
+  supplierReceiptId: string | null;
+  inventoryLotId: string | null;
+  netWeightGrams: number;
+  currentSiteId: string;
+  status: InventoryCartonStatus;
+  receivedAt: string;
+  soldAt: string | null;
+  saleId: string | null;
+  createdAt: string;
+};
+
+/**
+ * Agrégat de stock : nombre de cartons ET poids total — deux indicateurs
+ * distincts, jamais confondus (« 10 cartons » ≠ « 175 kg »).
+ */
+export type CartonStockSummaryRow = {
+  siteId: string;
+  siteName: string;
+  productId: string;
+  productName: string;
+  packagingVariantId: string | null;
+  availableCartons: number;
+  availableWeightGrams: number;
+  reservedCartons: number;
+  inTransitCartons: number;
+  soldCartons: number;
+  soldWeightGrams: number;
+  averageCartonWeightGrams: number | null;
+};
+
 export type ProductStockThreshold = {
   id: string;
   productId: string;
@@ -384,6 +453,7 @@ export type InventoryLot = {
   unit: StockUnit;
   receivedQty: number; // pieces or grams
   availableQty: number; // pieces or grams
+  totalWeightGrams: number | null; // poids réel des cartons physiques du lot
   unitCostFcfa: number; // per PIECE or per KG
   status: 'AVAILABLE' | 'DEPLETED' | 'QUARANTINED';
 };
@@ -395,6 +465,11 @@ export type StockBalance = {
   availableQty: number; // pieces or grams
   inTransitQty: number; // incoming transfer in transit (on destination) or outgoing reserved
   reservedQty: number; // reserved at central for approved transfers
+  // Poids réels (grammes) des cartons physiques correspondants — additifs et
+  // distincts des quantités : jamais « 10 » pour « 175 kg ».
+  availableWeightGrams: number;
+  inTransitWeightGrams: number;
+  reservedWeightGrams: number;
   lastCountAt: string | null;
   lastReceiptAt: string | null;
   lastOutAt: string | null;
@@ -806,6 +881,12 @@ export type ErpDatabaseState = {
   priceVersions: ProductPriceVersion[];
   packagingVariants: PackagingVariant[];
   cartonPriceVersions: CartonPriceVersion[];
+  /** Tarifs au kilogramme versionnés (refonte cartons/kg). */
+  kgPriceVersions: ProductKgPriceVersion[];
+  /** Cartons physiques traçables (périmètre de l'acteur). */
+  inventoryCartons: InventoryCarton[];
+  /** Agrégats cartons + poids par établissement/produit/format. */
+  cartonStock: CartonStockSummaryRow[];
   thresholds: ProductStockThreshold[];
   suppliers: Supplier[];
   portReceipts: PortReceipt[];

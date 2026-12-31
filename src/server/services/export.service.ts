@@ -5,6 +5,7 @@ import {
   auditLogs,
   expenseCategories,
   expenses,
+  inventoryCartons,
   productPackagingVariants,
   products,
   saleLines,
@@ -32,6 +33,7 @@ export const EXPORT_DATASETS = {
   sales: { label: 'Ventes', defaultPageSize: 500, maxPageSize: 2000 },
   expenses: { label: 'Charges', defaultPageSize: 500, maxPageSize: 2000 },
   stock: { label: 'Stocks', defaultPageSize: 500, maxPageSize: 2000 },
+  cartons: { label: 'Cartons physiques', defaultPageSize: 500, maxPageSize: 2000 },
   audit: { label: 'Journal d’audit', defaultPageSize: 500, maxPageSize: 2000 },
 } as const;
 
@@ -63,7 +65,16 @@ function normalizePagination(input: PageInput) {
 }
 
 async function countRows(db: Database, dataset: ExportDataset, organizationId: string): Promise<number> {
-  const table = dataset === 'sales' ? sales : dataset === 'expenses' ? expenses : dataset === 'stock' ? stockBalances : auditLogs;
+  const table =
+    dataset === 'sales'
+      ? sales
+      : dataset === 'expenses'
+        ? expenses
+        : dataset === 'stock'
+          ? stockBalances
+          : dataset === 'cartons'
+            ? inventoryCartons
+            : auditLogs;
   const [row] = await db.select({ value: count() }).from(table).where(eq(table.organizationId, organizationId));
   return Number(row?.value ?? 0);
 }
@@ -169,6 +180,60 @@ export async function exportPage(actor: Actor, input: unknown): Promise<Result<E
       });
     }
 
+    if (dataset === 'cartons') {
+      const total = await countRows(db, dataset, organizationId);
+      const rows = await db
+        .select({
+          cartonReference: inventoryCartons.cartonReference,
+          productName: products.name,
+          variantLabel: productPackagingVariants.label,
+          netWeightGrams: inventoryCartons.netWeightGrams,
+          siteName: sites.name,
+          status: inventoryCartons.status,
+          receivedAt: inventoryCartons.receivedAt,
+          soldAt: inventoryCartons.soldAt,
+          saleId: inventoryCartons.saleId,
+        })
+        .from(inventoryCartons)
+        .innerJoin(products, eq(products.id, inventoryCartons.productId))
+        .innerJoin(sites, eq(sites.id, inventoryCartons.currentSiteId))
+        .leftJoin(productPackagingVariants, eq(productPackagingVariants.id, inventoryCartons.packagingVariantId))
+        .where(eq(inventoryCartons.organizationId, organizationId))
+        .orderBy(asc(inventoryCartons.cartonReference))
+        .limit(pageSize)
+        .offset(offset);
+
+      return ok({
+        dataset,
+        columns: [
+          'Référence carton',
+          'Produit',
+          'Format',
+          'Poids réel (kg)',
+          'Établissement',
+          'Statut',
+          'Réception',
+          'Vente',
+          'Vente (réf.)',
+        ],
+        rows: rows.map((row) => [
+          row.cartonReference,
+          row.productName,
+          row.variantLabel ?? '—',
+          row.netWeightGrams / 1000,
+          row.siteName,
+          row.status,
+          row.receivedAt.toISOString(),
+          row.soldAt ? row.soldAt.toISOString() : '',
+          row.saleId ?? '',
+        ]),
+        page,
+        pageSize,
+        total,
+        hasMore: page * pageSize < total,
+      });
+    }
+
     if (dataset === 'stock') {
       const total = await countRows(db, dataset, organizationId);
       const rows = await db
@@ -182,6 +247,9 @@ export async function exportPage(actor: Actor, input: unknown): Promise<Result<E
           available: stockBalances.availableQty,
           reserved: stockBalances.reservedQty,
           inTransit: stockBalances.inTransitQty,
+          availableWeightGrams: stockBalances.availableWeightGrams,
+          reservedWeightGrams: stockBalances.reservedWeightGrams,
+          inTransitWeightGrams: stockBalances.inTransitWeightGrams,
         })
         .from(stockBalances)
         .innerJoin(sites, eq(sites.id, stockBalances.siteId))
@@ -194,15 +262,31 @@ export async function exportPage(actor: Actor, input: unknown): Promise<Result<E
 
       return ok({
         dataset,
-        columns: ['Établissement', 'Produit', 'Format', 'Unité', 'Disponible', 'Réservé', 'En transit'],
+        // Poids exprimés en kilogrammes (lisibles), quantités en cartons :
+        // deux indicateurs distincts, jamais additionnés entre eux.
+        columns: [
+          'Établissement',
+          'Produit',
+          'Format',
+          'Unité',
+          'Disponible',
+          'Poids disponible (kg)',
+          'Réservé',
+          'Poids réservé (kg)',
+          'En transit',
+          'Poids en transit (kg)',
+        ],
         rows: rows.map((row) => [
           row.siteName,
           row.productName,
           row.packagingVariantId ? `${row.variantLabel ?? ''} (${row.variantSku ?? ''})` : '—',
           row.packagingVariantId ? 'CARTON' : row.unit,
           row.available,
+          row.packagingVariantId ? row.availableWeightGrams / 1000 : '',
           row.reserved,
+          row.packagingVariantId ? row.reservedWeightGrams / 1000 : '',
           row.inTransit,
+          row.packagingVariantId ? row.inTransitWeightGrams / 1000 : '',
         ]),
         page,
         pageSize,

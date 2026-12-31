@@ -173,6 +173,9 @@ export const inventoryLots = pgTable(
     receivedQty: integer('received_qty').notNull(),
     availableQty: integer('available_qty').notNull(),
     unitCost: integer('unit_cost').notNull(),
+    // Migration 0022 : poids total réel des cartons physiques du lot
+    // (grammes entiers, NULL = lot legacy sans pesée individuelle).
+    totalWeightGrams: integer('total_weight_grams'),
     status: lotStatusEnum('status').notNull().default('AVAILABLE'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -182,6 +185,7 @@ export const inventoryLots = pgTable(
     index('inventory_lots_variant_idx').on(table.productId, table.siteId, table.packagingVariantId),
     check('lot_qty_non_negative', sql`${table.availableQty} >= 0 AND ${table.receivedQty} >= 0`),
     check('lot_cost_non_negative', sql`${table.unitCost} >= 0`),
+    check('lot_weight_non_negative', sql`${table.totalWeightGrams} IS NULL OR ${table.totalWeightGrams} >= 0`),
   ]
 );
 
@@ -547,5 +551,41 @@ export const supplierReceiptCostAllocations = pgTable(
     check('supplier_cost_allocation_non_negative', sql`${table.amountFcfa} >= 0`),
     uniqueIndex('supplier_cost_allocations_uq').on(table.componentId, table.receiptLineId),
     index('supplier_cost_allocations_lot_idx').on(table.lotId),
+  ]
+);
+
+/**
+ * Pesées individuelles déclarées sur une réception fournisseur (migration
+ * 0022) : un carton physique = une ligne, avec son poids réel pesé à la
+ * réception. La validation propriétaire crée les cartons physiques
+ * correspondants (inventory_cartons) ; sans pesée déclarée, le poids nominal
+ * du format est appliqué à chaque carton de la ligne.
+ */
+export const supplierReceiptCartons = pgTable(
+  'supplier_receipt_cartons',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    receiptId: uuid('receipt_id')
+      .notNull()
+      .references(() => supplierReceipts.id, { onDelete: 'cascade' }),
+    lineId: uuid('line_id')
+      .notNull()
+      .references(() => supplierReceiptLines.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
+    cartonReference: text('carton_reference').notNull(),
+    netWeightGrams: integer('net_weight_grams').notNull(),
+    unitCostFcfa: integer('unit_cost_fcfa').notNull().default(0),
+    inventoryCartonId: uuid('inventory_carton_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('supplier_receipt_carton_weight_positive', sql`${table.netWeightGrams} > 0`),
+    check('supplier_receipt_carton_cost_non_negative', sql`${table.unitCostFcfa} >= 0`),
+    index('supplier_receipt_cartons_receipt_idx').on(table.receiptId),
   ]
 );

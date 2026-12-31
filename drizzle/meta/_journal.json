@@ -155,6 +155,13 @@
       "when": 1798734636679,
       "tag": "0021_port_receipt_variant",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798735000000,
+      "tag": "0022_carton_physical_kg",
+      "breakpoints": true
     }
   ]
 }

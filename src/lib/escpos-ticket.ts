@@ -36,8 +36,20 @@ export type EscPosSourceTicket = {
     finalUnitPriceFcfa: number;
     lineDiscountTotalFcfa: number;
     lineTotalFcfa: number;
+    /** Vente au kilogramme : poids réel total et tarif kg figés. */
+    pricePerKgFcfa?: number | null;
+    totalWeightGrams?: number | null;
   }[];
 };
+
+/** Poids réel (grammes) rendu en kilogrammes lisibles : 35000 → « 35 kg ». */
+function formatWeightKg(grams: number): string {
+  const kg = grams / 1000;
+  const text = Number.isInteger(kg)
+    ? String(kg)
+    : kg.toFixed(3).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',');
+  return `${text} kg`;
+}
 
 const PAYMENT_LABEL: Record<'CASH' | 'MOBILE_MONEY', string> = {
   CASH: 'Especes',
@@ -59,8 +71,15 @@ export function toEscPosInput(ticket: EscPosSourceTicket): EscPosTicketInput {
     paymentLabel: PAYMENT_LABEL[ticket.paymentMethod],
     lines: ticket.lines.map((line) => ({
       name: line.packagingLabel ? `${line.productName} — ${line.packagingLabel}` : line.productName,
-      quantity: formatQty(line.qty, line.unit),
-      unitPrice: formatFcfa(line.finalUnitPriceFcfa),
+      // Le poids réel fait partie du document : « 2 cartons (35 kg) ».
+      quantity:
+        line.unit === 'CARTON' && line.totalWeightGrams
+          ? `${formatQty(line.qty, line.unit)} (${formatWeightKg(line.totalWeightGrams)})`
+          : formatQty(line.qty, line.unit),
+      unitPrice:
+        line.pricePerKgFcfa && line.pricePerKgFcfa > 0
+          ? `${formatFcfa(line.pricePerKgFcfa)}/kg`
+          : formatFcfa(line.finalUnitPriceFcfa),
       total: formatFcfa(line.lineTotalFcfa),
       discount: line.lineDiscountTotalFcfa > 0 ? formatFcfa(line.lineDiscountTotalFcfa) : null,
     })),
