@@ -1,5 +1,6 @@
 import 'server-only';
-import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import { getDb, type Database } from '../db/client';
 import {
   inventoryLots,
@@ -16,14 +17,36 @@ import { notify } from './notification.service';
 
 export type Tx = Database;
 
-export type LotAllocation = { lotId: string; lotCode: string; qty: number; unitCost: number };
+export type LotAllocation = {
+  lotId: string;
+  lotCode: string;
+  qty: number;
+  unitCost: number;
+  packagingVariantId: string | null;
+};
+
+/**
+ * Filtre « format de carton » commun à tous les services de stock (Phase 2).
+ * `packagingVariantId` absent ou null = périmètre legacy du produit entier
+ * (PIECE/KG, historique jamais converti) ; une valeur non nulle = exactement
+ * ce format — les formats ne se mélangent jamais entre eux.
+ */
+export function variantCondition(column: PgColumn, packagingVariantId?: string | null) {
+  return packagingVariantId ? eq(column, packagingVariantId) : isNull(column);
+}
 
 /** Solde (site, produit) verrouillé pour la durée de la transaction. */
-export async function lockBalance(tx: Tx, siteId: string, productId: string) {
+export async function lockBalance(tx: Tx, siteId: string, productId: string, packagingVariantId?: string | null) {
   const [row] = await tx
     .select()
     .from(stockBalances)
-    .where(and(eq(stockBalances.siteId, siteId), eq(stockBalances.productId, productId)))
+    .where(
+      and(
+        eq(stockBalances.siteId, siteId),
+        eq(stockBalances.productId, productId),
+        variantCondition(stockBalances.packagingVariantId, packagingVariantId)
+      )
+    )
     .for('update')
     .limit(1);
   return row ?? null;
@@ -31,7 +54,7 @@ export async function lockBalance(tx: Tx, siteId: string, productId: string) {
 
 export async function ensureBalance(
   tx: Tx,
-  input: { organizationId: string; siteId: string; productId: string }
+  input: { organizationId: string; siteId: string; productId: string; packagingVariantId?: string | null }
 ): Promise<void> {
   await tx
     .insert(stockBalances)
@@ -39,27 +62,41 @@ export async function ensureBalance(
       organizationId: input.organizationId,
       siteId: input.siteId,
       productId: input.productId,
+      packagingVariantId: input.packagingVariantId ?? null,
     })
     .onConflictDoNothing();
 }
 
-export async function getBalance(db: Database, siteId: string, productId: string) {
+export async function getBalance(db: Database, siteId: string, productId: string, packagingVariantId?: string | null) {
   const [row] = await db
     .select()
     .from(stockBalances)
-    .where(and(eq(stockBalances.siteId, siteId), eq(stockBalances.productId, productId)))
+    .where(
+      and(
+        eq(stockBalances.siteId, siteId),
+        eq(stockBalances.productId, productId),
+        variantCondition(stockBalances.packagingVariantId, packagingVariantId)
+      )
+    )
     .limit(1);
   return row ?? null;
 }
 
-export async function getAvailableQty(db: Database, siteId: string, productId: string): Promise<number> {
-  const row = await getBalance(db, siteId, productId);
+export async function getAvailableQty(
+  db: Database,
+  siteId: string,
+  productId: string,
+  packagingVariantId?: string | null
+): Promise<number> {
+  const row = await getBalance(db, siteId, productId, packagingVariantId);
   return row?.availableQty ?? 0;
 }
 
 type DeltaInput = {
   siteId: string;
   productId: string;
+  /** Format de carton du solde (absent/null = solde legacy du produit). */
+  packagingVariantId?: string | null;
   availableDelta?: number;
   reservedDelta?: number;
   inTransitDelta?: number;
@@ -77,8 +114,13 @@ export async function applyBalanceDelta(
   organizationId: string,
   input: DeltaInput
 ): Promise<{ availableQty: number; reservedQty: number; inTransitQty: number }> {
-  await ensureBalance(tx, { organizationId, siteId: input.siteId, productId: input.productId });
-  const current = await lockBalance(tx, input.siteId, input.productId);
+  await ensureBalance(tx, {
+    organizationId,
+    siteId: input.siteId,
+    productId: input.productId,
+    packagingVariantId: input.packagingVariantId ?? null,
+  });
+  const current = await lockBalance(tx, input.siteId, input.productId, input.packagingVariantId ?? null);
   if (!current) throw new BusinessRuleError('Solde de stock introuvable.');
 
   const availableQty = current.availableQty + (input.availableDelta ?? 0);
@@ -107,6 +149,8 @@ export async function applyBalanceDelta(
 export type MovementInput = {
   organizationId: string;
   productId: string;
+  /** Format de carton du mouvement (absent/null = mouvement legacy). */
+  packagingVariantId?: string | null;
   lotId?: string | null;
   sourceSiteId?: string | null;
   destinationSiteId?: string | null;
@@ -118,7 +162,8 @@ export type MovementInput = {
     | 'TRANSFER_RECEIPT'
     | 'SALE'
     | 'RETURN_ACCEPTED'
-    | 'INVENTORY_ADJUSTMENT_APPROVED';
+    | 'INVENTORY_ADJUSTMENT_APPROVED'
+    | 'OPENING_STOCK';
   businessRef: string;
   note?: string;
   createdBy: string;
@@ -132,6 +177,7 @@ export async function recordMovement(tx: Tx, input: MovementInput): Promise<void
   await tx.insert(stockMovements).values({
     organizationId: input.organizationId,
     productId: input.productId,
+    packagingVariantId: input.packagingVariantId ?? null,
     lotId: input.lotId ?? null,
     sourceSiteId: input.sourceSiteId ?? null,
     destinationSiteId: input.destinationSiteId ?? null,
@@ -150,7 +196,7 @@ export async function recordMovement(tx: Tx, input: MovementInput): Promise<void
  */
 export async function allocateFromLots(
   tx: Tx,
-  input: { siteId: string; productId: string; qty: number }
+  input: { siteId: string; productId: string; qty: number; packagingVariantId?: string | null }
 ): Promise<LotAllocation[]> {
   const lots = await tx
     .select()
@@ -159,6 +205,7 @@ export async function allocateFromLots(
       and(
         eq(inventoryLots.siteId, input.siteId),
         eq(inventoryLots.productId, input.productId),
+        variantCondition(inventoryLots.packagingVariantId, input.packagingVariantId ?? null),
         eq(inventoryLots.status, 'AVAILABLE'),
         gt(inventoryLots.availableQty, 0)
       )
@@ -183,7 +230,13 @@ export async function allocateFromLots(
       .update(inventoryLots)
       .set({ availableQty: nextQty, status: nextQty === 0 ? 'DEPLETED' : 'AVAILABLE' })
       .where(eq(inventoryLots.id, lot.id));
-    allocations.push({ lotId: lot.id, lotCode: lot.lotCode, qty: take, unitCost: lot.unitCost });
+    allocations.push({
+      lotId: lot.id,
+      lotCode: lot.lotCode,
+      qty: take,
+      unitCost: lot.unitCost,
+      packagingVariantId: lot.packagingVariantId,
+    });
     remaining -= take;
   }
   return allocations;
@@ -211,7 +264,7 @@ export async function restoreToLots(
  */
 export async function checkLowStock(
   tx: Tx,
-  input: { organizationId: string; siteId: string; productId: string }
+  input: { organizationId: string; siteId: string; productId: string; packagingVariantId?: string | null }
 ): Promise<void> {
   const [threshold] = await tx
     .select()
@@ -219,13 +272,14 @@ export async function checkLowStock(
     .where(
       and(
         eq(productStockThresholds.siteId, input.siteId),
-        eq(productStockThresholds.productId, input.productId)
+        eq(productStockThresholds.productId, input.productId),
+        variantCondition(productStockThresholds.packagingVariantId, input.packagingVariantId ?? null)
       )
     )
     .limit(1);
   if (!threshold || threshold.minQty <= 0) return;
 
-  const balance = await getBalance(tx, input.siteId, input.productId);
+  const balance = await getBalance(tx, input.siteId, input.productId, input.packagingVariantId ?? null);
   const available = balance?.availableQty ?? 0;
   if (available > threshold.minQty) return;
 
@@ -236,6 +290,7 @@ export async function checkLowStock(
       and(
         eq(replenishmentAlerts.siteId, input.siteId),
         eq(replenishmentAlerts.productId, input.productId),
+        variantCondition(replenishmentAlerts.packagingVariantId, input.packagingVariantId ?? null),
         eq(replenishmentAlerts.status, 'ACTIVE')
       )
     )
@@ -253,6 +308,7 @@ export async function checkLowStock(
     organizationId: input.organizationId,
     siteId: input.siteId,
     productId: input.productId,
+    packagingVariantId: input.packagingVariantId ?? null,
     triggerType: isOutOfStock ? 'OUT_OF_STOCK' : 'LOW_STOCK',
     urgency: isOutOfStock ? 'URGENT' : 'NORMAL',
     currentQtySnapshot: available,
@@ -277,7 +333,7 @@ export async function checkLowStock(
 /** Résout les alertes d'un produit lorsqu'il redevient suffisamment approvisionné. */
 export async function resolveAlertsIfHealthy(
   tx: Tx,
-  input: { siteId: string; productId: string }
+  input: { siteId: string; productId: string; packagingVariantId?: string | null }
 ): Promise<void> {
   const [threshold] = await tx
     .select()
@@ -285,12 +341,13 @@ export async function resolveAlertsIfHealthy(
     .where(
       and(
         eq(productStockThresholds.siteId, input.siteId),
-        eq(productStockThresholds.productId, input.productId)
+        eq(productStockThresholds.productId, input.productId),
+        variantCondition(productStockThresholds.packagingVariantId, input.packagingVariantId ?? null)
       )
     )
     .limit(1);
   if (!threshold) return;
-  const balance = await getBalance(tx, input.siteId, input.productId);
+  const balance = await getBalance(tx, input.siteId, input.productId, input.packagingVariantId ?? null);
   if ((balance?.availableQty ?? 0) <= threshold.minQty) return;
   await tx
     .update(replenishmentAlerts)
@@ -299,6 +356,7 @@ export async function resolveAlertsIfHealthy(
       and(
         eq(replenishmentAlerts.siteId, input.siteId),
         eq(replenishmentAlerts.productId, input.productId),
+        variantCondition(replenishmentAlerts.packagingVariantId, input.packagingVariantId ?? null),
         eq(replenishmentAlerts.status, 'ACTIVE')
       )
     );
@@ -314,6 +372,7 @@ export async function createLot(
     siteId: string;
     receiptId?: string | null;
     parentLotId?: string | null;
+    packagingVariantId?: string | null;
     receivedQty: number;
     unit: StockUnit;
     unitCost: number;
@@ -330,6 +389,7 @@ export async function createLot(
       siteId: input.siteId,
       receiptId: input.receiptId ?? null,
       parentLotId: input.parentLotId ?? null,
+      packagingVariantId: input.packagingVariantId ?? null,
       receivedAt: input.receivedAt ?? new Date(),
       expiryDate: input.expiryDate ?? null,
       unit: input.unit,
@@ -369,10 +429,18 @@ export async function nextReference(
   }
 }
 
-export async function listLotsForSite(db: Database, siteId: string) {
+export async function listLotsForSite(db: Database, siteId: string, packagingVariantId?: string | null) {
   return db
     .select()
     .from(inventoryLots)
-    .where(and(eq(inventoryLots.siteId, siteId), gt(inventoryLots.availableQty, 0)))
+    .where(
+      and(
+        eq(inventoryLots.siteId, siteId),
+        gt(inventoryLots.availableQty, 0),
+        ...(packagingVariantId !== undefined
+          ? [variantCondition(inventoryLots.packagingVariantId, packagingVariantId)]
+          : [])
+      )
+    )
     .orderBy(sql`${inventoryLots.expiryDate} asc nulls last`, asc(inventoryLots.receivedAt));
 }

@@ -22,6 +22,9 @@ export const stockMovementTypeEnum = pgEnum('stock_movement_type', [
   'SALE',
   'RETURN_ACCEPTED',
   'INVENTORY_ADJUSTMENT_APPROVED',
+  // Ouverture sécurisée d'un stock initial en cartons (Phase 2) : mouvement
+  // explicite, jamais une réécriture des soldes existants.
+  'OPENING_STOCK',
 ]);
 
 export const lotStatusEnum = pgEnum('lot_status', ['AVAILABLE', 'DEPLETED', 'QUARANTINED']);

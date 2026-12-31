@@ -209,12 +209,22 @@ export const productStockThresholds = pgTable(
     siteId: uuid('site_id')
       .notNull()
       .references(() => sites.id, { onDelete: 'cascade' }),
+    // Phase 2 : seuil par format (NULL = seuil legacy du produit entier, dans
+    // l'unité canonique historique ; non-NULL = seuil en nombre de cartons).
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'cascade',
+    }),
     minQty: integer('min_qty').notNull(),
     updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex('thresholds_product_site_uq').on(table.productId, table.siteId),
+    uniqueIndex('thresholds_legacy_uq')
+      .on(table.productId, table.siteId)
+      .where(sql`${table.packagingVariantId} IS NULL`),
+    uniqueIndex('thresholds_carton_uq')
+      .on(table.productId, table.siteId, table.packagingVariantId)
+      .where(sql`${table.packagingVariantId} IS NOT NULL`),
     check('threshold_non_negative', sql`${table.minQty} >= 0`),
   ]
 );

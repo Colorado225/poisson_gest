@@ -152,7 +152,8 @@ export type ProductStockThreshold = {
   id: string;
   productId: string;
   siteId: string;
-  minQty: number; // pieces or grams depending on product.stockUnit
+  packagingVariantId: string | null; // null = seuil legacy du produit
+  minQty: number; // pieces or grams depending on product.stockUnit (cartons si format)
   updatedBy: string;
   updatedAt: string;
 };
@@ -198,6 +199,7 @@ export type InventoryLot = {
   lotCode: string;
   productId: string;
   siteId: string;
+  packagingVariantId: string | null; // null = lot legacy PIECE/KG
   receiptId: string;
   receivedAt: string;
   expiryDate: string | null;
@@ -211,6 +213,7 @@ export type InventoryLot = {
 export type StockBalance = {
   siteId: string;
   productId: string;
+  packagingVariantId: string | null; // null = solde legacy du produit
   availableQty: number; // pieces or grams
   inTransitQty: number; // incoming transfer in transit (on destination) or outgoing reserved
   reservedQty: number; // reserved at central for approved transfers
@@ -225,11 +228,13 @@ export type StockMovementType =
   | 'TRANSFER_RECEIPT'
   | 'SALE'
   | 'RETURN_ACCEPTED'
-  | 'INVENTORY_ADJUSTMENT_APPROVED';
+  | 'INVENTORY_ADJUSTMENT_APPROVED'
+  | 'OPENING_STOCK';
 
 export type StockMovement = {
   id: string;
   productId: string;
+  packagingVariantId: string | null;
   lotId: string | null;
   sourceSiteId: string | null;
   destinationSiteId: string | null;
@@ -245,6 +250,7 @@ export type StockMovement = {
 export type StockCountLine = {
   id: string;
   productId: string;
+  packagingVariantId: string | null;
   theoreticalQty: number;
   physicalQty: number;
   discrepancyQty: number;
@@ -264,6 +270,7 @@ export type StockAnomaly = {
   id: string;
   siteId: string;
   productId: string;
+  packagingVariantId: string | null;
   sourceType: 'DAILY_COUNT' | 'TRANSFER_DISCREPANCY' | 'PORT_RECEIPT';
   sourceRef: string;
   theoreticalQty: number;
@@ -299,6 +306,7 @@ export type ReplenishmentAlert = {
   id: string;
   siteId: string;
   productId: string;
+  packagingVariantId: string | null;
   triggerType: 'LOW_STOCK' | 'OUT_OF_STOCK' | 'SELLER_SIGNAL';
   urgency: 'NORMAL' | 'URGENT';
   indicatedQty: number | null;
@@ -326,6 +334,7 @@ export type ReplenishmentRequest = {
   reference: string;
   targetSiteId: string; // SHOP_A or SHOP_B
   productId: string;
+  packagingVariantId: string | null; // format de carton visé (null = legacy)
   unit: StockUnit;
   alertId: string | null;
   proposedQty: number;
@@ -352,6 +361,7 @@ export type TransferStatus =
   | 'CANCELLED';
 
 export type TransferLotAllocation = {
+  packagingVariantId: string | null;
   lotId: string;
   lotCode: string;
   qty: number;
@@ -365,6 +375,7 @@ export type StockTransfer = {
   sourceSiteId: string; // Always CENTRAL
   destinationSiteId: string; // SHOP_A or SHOP_B
   productId: string;
+  packagingVariantId: string | null;
   unit: StockUnit;
   approvedQty: number;
   dispatchedQty: number;

@@ -17,10 +17,12 @@ import { assertPermission, BusinessRuleError } from '../policies/permissions';
 import { recordAudit } from './audit.service';
 import { notify } from './notification.service';
 import { fail, ok, type Result } from './result';
-import { nextReference } from './stock.service';
+import { nextReference, variantCondition } from './stock.service';
+import { findVariantForOrg } from './carton-catalog.service';
 
 const signalSchema = z.object({
   productId: z.uuid(),
+  packagingVariantId: z.uuid().nullable().optional(),
   siteId: z.uuid(),
   urgency: z.enum(['NORMAL', 'URGENT']).default('NORMAL'),
   indicatedQty: z.number().int().min(1).max(50_000_000).nullable().optional(),
@@ -55,10 +57,27 @@ export async function createSellerSignal(actor: Actor, input: unknown): Promise<
         .limit(1);
       if (!product) throw new BusinessRuleError('Produit introuvable.');
 
+      // Phase 2 : un signalement peut viser un format précis (cartons) ;
+      // absent/null, il reste le signalement legacy du produit entier.
+      let variant: Awaited<ReturnType<typeof findVariantForOrg>> = null;
+      if (parsed.data.packagingVariantId) {
+        variant = await findVariantForOrg(txDb, actor, parsed.data.packagingVariantId);
+        if (!variant || variant.productId !== product.id) {
+          throw new BusinessRuleError('Format de carton introuvable pour ce produit.');
+        }
+      }
+      const variantId = variant?.id ?? null;
+
       const [balance] = await txDb
         .select()
         .from(stockBalances)
-        .where(and(eq(stockBalances.siteId, site.id), eq(stockBalances.productId, product.id)))
+        .where(
+          and(
+            eq(stockBalances.siteId, site.id),
+            eq(stockBalances.productId, product.id),
+            variantCondition(stockBalances.packagingVariantId, variantId)
+          )
+        )
         .limit(1);
 
       // Une seule alerte active par établissement et produit (regroupement).
@@ -69,6 +88,7 @@ export async function createSellerSignal(actor: Actor, input: unknown): Promise<
           and(
             eq(replenishmentAlerts.siteId, site.id),
             eq(replenishmentAlerts.productId, product.id),
+            variantCondition(replenishmentAlerts.packagingVariantId, variantId),
             eq(replenishmentAlerts.status, 'ACTIVE')
           )
         )
@@ -96,6 +116,7 @@ export async function createSellerSignal(actor: Actor, input: unknown): Promise<
           organizationId: actor.organizationId,
           siteId: site.id,
           productId: product.id,
+          packagingVariantId: variantId,
           triggerType: 'SELLER_SIGNAL',
           urgency: parsed.data.urgency,
           indicatedQty: parsed.data.indicatedQty ?? null,
@@ -142,6 +163,7 @@ export async function createSellerSignal(actor: Actor, input: unknown): Promise<
 const proposeSchema = z.object({
   targetSiteId: z.uuid(),
   productId: z.uuid(),
+  packagingVariantId: z.uuid().nullable().optional(),
   proposedQty: z.number().int().min(1, 'Quantité proposée requise.').max(50_000_000),
   alertId: z.uuid().nullable().optional(),
   reason: z.string().trim().min(2, 'Motif requis.').max(300),
@@ -176,6 +198,14 @@ export async function proposeReplenishment(actor: Actor, input: unknown): Promis
         .limit(1);
       if (!product) throw new BusinessRuleError('Produit introuvable.');
 
+      let variant: Awaited<ReturnType<typeof findVariantForOrg>> = null;
+      if (parsed.data.packagingVariantId) {
+        variant = await findVariantForOrg(txDb, actor, parsed.data.packagingVariantId);
+        if (!variant || variant.productId !== product.id) {
+          throw new BusinessRuleError('Format de carton introuvable pour ce produit.');
+        }
+      }
+
       const reference = await nextReference(txDb, {
         table: 'replenishment_requests',
         prefix: 'REQ',
@@ -189,7 +219,8 @@ export async function proposeReplenishment(actor: Actor, input: unknown): Promis
           reference,
           targetSiteId: site.id,
           productId: product.id,
-          unit: product.stockUnit,
+          packagingVariantId: variant?.id ?? null,
+          unit: variant ? 'CARTON' : product.stockUnit,
           alertId: parsed.data.alertId ?? null,
           proposedQty: parsed.data.proposedQty,
           status: 'PENDING_OWNER_APPROVAL',
@@ -222,7 +253,7 @@ export async function proposeReplenishment(actor: Actor, input: unknown): Promis
           organizationId: actor.organizationId,
           type: 'REPLENISHMENT_REQUEST',
           title: 'Demande à approuver',
-          description: `${reference} : ${parsed.data.proposedQty} ${product.stockUnit === 'KG' ? 'g' : 'pcs'} de ${product.name} pour ${site.name}.`,
+          description: `${reference} : ${parsed.data.proposedQty} ${variant ? 'carton(s)' : product.stockUnit === 'KG' ? 'g' : 'pcs'} de ${product.name} pour ${site.name}.`,
           targetRoles: ['OWNER'],
           targetSiteId: site.id,
           businessRef: reference,
@@ -377,7 +408,13 @@ export async function decideReplenishment(actor: Actor, input: unknown): Promise
       const [centralBalance] = await txDb
         .select()
         .from(stockBalances)
-        .where(and(eq(stockBalances.siteId, central.id), eq(stockBalances.productId, request.productId)))
+        .where(
+          and(
+            eq(stockBalances.siteId, central.id),
+            eq(stockBalances.productId, request.productId),
+            variantCondition(stockBalances.packagingVariantId, request.packagingVariantId)
+          )
+        )
         .for('update')
         .limit(1);
 
@@ -409,6 +446,7 @@ export async function decideReplenishment(actor: Actor, input: unknown): Promise
           sourceSiteId: central.id,
           destinationSiteId: request.targetSiteId,
           productId: request.productId,
+          packagingVariantId: request.packagingVariantId,
           unit: request.unit,
           approvedQty,
           status: 'PREPARING',
@@ -531,7 +569,8 @@ export async function cancelReplenishment(actor: Actor, input: unknown): Promise
           .where(
             and(
               eq(stockBalances.siteId, transfer?.sourceSiteId ?? ''),
-              eq(stockBalances.productId, request.productId)
+              eq(stockBalances.productId, request.productId),
+              variantCondition(stockBalances.packagingVariantId, request.packagingVariantId)
             )
           )
           .for('update')

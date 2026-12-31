@@ -19,7 +19,7 @@ import {
   stockUnitEnum,
 } from './enums';
 import { organizations, sites, users } from './organization';
-import { products } from './catalog';
+import { productPackagingVariants, products } from './catalog';
 import { inventoryLots } from './procurement';
 
 /**
@@ -39,6 +39,12 @@ export const stockBalances = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
+    // Phase 2 (cartons) : NULL = stock legacy (PIECE/KG, historique conservé
+    // tel quel, jamais converti) ; non-NULL = stock d'un format de carton,
+    // suivi indépendamment des autres formats du même produit.
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
     availableQty: integer('available_qty').notNull().default(0),
     reservedQty: integer('reserved_qty').notNull().default(0),
     inTransitQty: integer('in_transit_qty').notNull().default(0),
@@ -48,7 +54,15 @@ export const stockBalances = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex('stock_balances_site_product_uq').on(table.siteId, table.productId),
+    // Un solde legacy par (site, produit) et un solde par (site, produit,
+    // format) : les index partiels garantissent l'indépendance des formats
+    // sans jamais fusionner le stock historique.
+    uniqueIndex('stock_balances_legacy_uq')
+      .on(table.siteId, table.productId)
+      .where(sql`${table.packagingVariantId} IS NULL`),
+    uniqueIndex('stock_balances_carton_uq')
+      .on(table.siteId, table.productId, table.packagingVariantId)
+      .where(sql`${table.packagingVariantId} IS NOT NULL`),
     check(
       'stock_balances_non_negative',
       sql`${table.availableQty} >= 0 AND ${table.reservedQty} >= 0 AND ${table.inTransitQty} >= 0`
@@ -68,6 +82,10 @@ export const stockMovements = pgTable(
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
     lotId: uuid('lot_id').references(() => inventoryLots.id, { onDelete: 'set null' }),
+    // Format de carton concerné (NULL pour les mouvements legacy PIECE/KG).
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
     sourceSiteId: uuid('source_site_id').references(() => sites.id, { onDelete: 'restrict' }),
     destinationSiteId: uuid('destination_site_id').references(() => sites.id, { onDelete: 'restrict' }),
     qty: integer('qty').notNull(),
@@ -114,13 +132,24 @@ export const stockCountLines = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
+    // NULL = ligne legacy (produit entier) ; non-NULL = comptage d'un format.
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
     unit: stockUnitEnum('unit').notNull(),
     theoreticalQty: integer('theoretical_qty').notNull(),
     physicalQty: integer('physical_qty').notNull(),
     discrepancyQty: integer('discrepancy_qty').notNull(),
     comment: text('comment').notNull().default(''),
   },
-  (table) => [uniqueIndex('stock_count_lines_uq').on(table.countId, table.productId)]
+  (table) => [
+    uniqueIndex('stock_count_lines_legacy_uq')
+      .on(table.countId, table.productId)
+      .where(sql`${table.packagingVariantId} IS NULL`),
+    uniqueIndex('stock_count_lines_carton_uq')
+      .on(table.countId, table.productId, table.packagingVariantId)
+      .where(sql`${table.packagingVariantId} IS NOT NULL`),
+  ]
 );
 
 /**
@@ -140,6 +169,9 @@ export const stockAnomalies = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
     sourceType: anomalySourceEnum('source_type').notNull(),
     sourceRef: text('source_ref').notNull().default(''),
     unit: stockUnitEnum('unit').notNull(),
@@ -188,6 +220,10 @@ export const replenishmentAlerts = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
+    // NULL = alerte legacy (produit entier) ; non-NULL = alerte d'un format.
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
     triggerType: replenishmentAlertTriggerEnum('trigger_type').notNull(),
     urgency: text('urgency').notNull().default('NORMAL'),
     indicatedQty: integer('indicated_qty'),
@@ -200,10 +236,14 @@ export const replenishmentAlerts = pgTable(
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
   },
   (table) => [
-    // Regroupement : une seule alerte ACTIVE par établissement et produit.
-    uniqueIndex('replenishment_alerts_active_uq')
+    // Regroupement : une seule alerte ACTIVE par établissement, produit
+    // (legacy) ou format de carton — chaque format alerte indépendamment.
+    uniqueIndex('replenishment_alerts_active_legacy_uq')
       .on(table.siteId, table.productId)
-      .where(sql`${table.status} = 'ACTIVE'`),
+      .where(sql`${table.status} = 'ACTIVE' AND ${table.packagingVariantId} IS NULL`),
+    uniqueIndex('replenishment_alerts_active_carton_uq')
+      .on(table.siteId, table.productId, table.packagingVariantId)
+      .where(sql`${table.status} = 'ACTIVE' AND ${table.packagingVariantId} IS NOT NULL`),
     index('replenishment_alerts_site_idx').on(table.siteId, table.status),
   ]
 );
