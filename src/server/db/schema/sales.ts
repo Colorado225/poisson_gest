@@ -112,7 +112,7 @@ export const saleAllocations = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     saleLineId: uuid('sale_line_id')
       .notNull()
-      .references(() => saleLines.id, { onDelete: 'cascade' }),
+      .references(() => saleLines.id, { onDelete: 'restrict' }),
     lotId: uuid('lot_id')
       .notNull()
       .references(() => inventoryLots.id, { onDelete: 'restrict' }),
@@ -134,13 +134,13 @@ export const payments = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     saleId: uuid('sale_id')
       .notNull()
-      .references(() => sales.id, { onDelete: 'cascade' }),
+      .references(() => sales.id, { onDelete: 'restrict' }),
     cashSessionId: uuid('cash_session_id')
       .notNull()
       .references(() => cashSessions.id, { onDelete: 'restrict' }),
     method: paymentMethodEnum('method').notNull(),
     amount: integer('amount').notNull(),
-    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'restrict' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

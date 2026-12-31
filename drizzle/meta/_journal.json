@@ -141,6 +141,13 @@
       "when": 1798725452559,
       "tag": "0019_messaging_scope_text",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798731159339,
+      "tag": "0020_immutable_fk_restrict",
+      "breakpoints": true
     }
   ]
 }

@@ -92,6 +92,15 @@ CREATE TRIGGER stock_movements_immutable
   FOR EACH ROW EXECUTE FUNCTION prevent_journal_mutation();
 ```
 
-Triggers identiques sur `audit_logs`, `sale_allocations` et `payments`.
-Toute correction passe par une écriture inverse tracée (retour client,
-ajustement approuvé). Les tests `G2`/`G3` vérifient ce comportement.
+Triggers identiques sur `audit_logs`, `sale_allocations` et `payments`,
+plus `supplier_account_entries` (migration 0015). Toute correction passe
+par une écriture inverse tracée (retour client, ajustement approuvé).
+Les tests `G2`/`G3` vérifient ce comportement.
+
+Les clés étrangères **vers** ces tables journal sont en `ON DELETE
+RESTRICT` (migration 0020) : un `SET NULL`/`CASCADE` y serait de toute
+façon rejeté par le déclencheur, qui interdit toute réécriture de
+l'historique. Un parent référencé par le journal (utilisateur, boutique,
+lot…) ne se supprime donc pas — ses lignes de journal restent intactes ;
+le cycle de vie applicatif d'un utilisateur est la désactivation
+(`is_active`), jamais la suppression. Suite `ac`.
