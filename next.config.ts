@@ -3,8 +3,11 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Phase 8 — durcissement : en-têtes de sécurité sur toutes les routes.
-  // CSP volontairement limitée aux directives qui ne cassent pas l'Hydratation
-  // Next.js sans nonce (frame-ancestors/base-uri/form-action) ; X-Frame-Options
+  // La CSP complète (script-src avec nonce) est posée par src/middleware.ts,
+  // seul endroit où un nonce peut être généré par requête. Ici ne restent
+  // que frame-ancestors/base-uri/form-action, en défense en profondeur pour
+  // les routes exclues du middleware : NE PAS ajouter default-src/script-src
+  // ici, l'intersection des politiques retirerait le nonce. X-Frame-Options
   // DENY en défense en profondeur. Aucun usage caméra/micro/géolocalisation.
   async headers() {
     return [

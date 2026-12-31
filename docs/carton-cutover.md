@@ -88,14 +88,32 @@ uniquement — les autres ne sont pas impactées.
 
 ## Durcissement livré avec la Phase 8
 
-- **En-têtes de sécurité** (`next.config.ts`, toutes routes) :
-  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-  CSP restreinte aux directives sans nonce (`frame-ancestors 'none'`,
-  `base-uri 'self'`, `form-action 'self'`), `Referrer-Policy: same-origin`,
+- **En-têtes de sécurité + CSP complète avec nonce** (chantier livré
+  le 2026-12-31, après la Phase 8) : `next.config.ts` pose sur toutes
+  les routes `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`,
   `Permissions-Policy` (caméra/micro/géolocalisation désactivées —
-  aucun usage dans l'app), HSTS. Une CSP `script-src` complète
-  exigerait des nonces (middleware) : à traiter comme un chantier
-  séparé si le threat model l'exige.
+  aucun usage dans l'app), HSTS, plus `frame-ancestors 'none'` /
+  `base-uri 'self'` / `form-action 'self'` en défense en profondeur
+  (toute autre directive y casserait le nonce par intersection des
+  politiques — ne pas y ajouter `default-src`/`script-src`). La
+  politique complète est posée par `src/middleware.ts` : nonce
+  aléatoire par requête (relu par le rendu App Router pour annoter
+  les `<script>` de Next.js), `script-src 'self' 'nonce-…' 'strict-dynamic'`
+  (`'unsafe-eval'` en dev uniquement), `default-src 'self'`,
+  `object-src`/`frame-src 'none'`, `upgrade-insecure-requests` en
+  production, et exceptions ciblées : polices Google Fonts
+  (style/font) et `https://*.supabase.co` (téléversements signés du
+  navigateur, Phase 5 ; les aperçus documents passent par
+  `window.open`, navigation non concernée). Le middleware exclut
+  l'API, les bundles et les fichiers publics — ces routes gardent la
+  CSP de base de `next.config.ts`. La page 404 est rendue
+  dynamiquement (`src/app/not-found.tsx`, `force-dynamic`) pour
+  recevoir le nonce, un prérendu statique étant bloqué par
+  `strict-dynamic`. **Vérifié sur build de production local** :
+  `/connexion` 14/14 scripts annotés du nonce de l'en-tête, 404
+  personnalisée 9/9, nonce différent à chaque requête, redirections
+  des routes protégées couvertes.
 - **Rate limiting de connexion** : déjà en place avant la Phase 8
   (buckets DB `rate_limit_hits` dans `auth.service.ts`) — vérifié.
 - **R10 (codes `SHOP_A`/`SHOP_B` en dur)** :
