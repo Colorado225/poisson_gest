@@ -81,7 +81,7 @@ export const stockMovements = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
-    lotId: uuid('lot_id').references(() => inventoryLots.id, { onDelete: 'set null' }),
+    lotId: uuid('lot_id').references(() => inventoryLots.id, { onDelete: 'restrict' }),
     // Format de carton concerné (NULL pour les mouvements legacy PIECE/KG).
     packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
       onDelete: 'restrict',
@@ -93,7 +93,7 @@ export const stockMovements = pgTable(
     type: stockMovementTypeEnum('type').notNull(),
     businessRef: text('business_ref').notNull().default(''),
     note: text('note').notNull().default(''),
-    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'restrict' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

@@ -473,7 +473,7 @@ export const supplierAccountEntries = pgTable(
     invoiceId: uuid('invoice_id').references(() => supplierInvoices.id, { onDelete: 'restrict' }),
     paymentId: uuid('payment_id').references(() => supplierPayments.id, { onDelete: 'restrict' }),
     receiptId: uuid('receipt_id').references(() => supplierReceipts.id, { onDelete: 'restrict' }),
-    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'restrict' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
