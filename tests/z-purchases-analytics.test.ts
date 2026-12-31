@@ -8,7 +8,7 @@ import { decideReplenishment, proposeReplenishment } from '@/server/services/rep
 import { dispatchTransfer, receiveTransfer } from '@/server/services/transfer.service';
 import { createCartonSale } from '@/server/services/sales.service';
 import { buildSnapshot } from '@/server/dal/snapshot';
-import { organizations, saleLines } from '@/server/db/schema';
+import { saleLines, sites } from '@/server/db/schema';
 import { bootstrap, uniqKey, type TestContext } from './helpers/context';
 
 let ctx: TestContext;
@@ -19,10 +19,11 @@ let receiptId = '';
 beforeAll(async () => {
   ctx = await bootstrap();
 
+  // Phase 8 : activation au niveau de la boutique A.
   await ctx.db
-    .update(organizations)
+    .update(sites)
     .set({ cartonSalesActivatedAt: new Date() })
-    .where(eq(organizations.id, ctx.organizationId));
+    .where(eq(sites.id, ctx.sites.shopA));
 
   const v = await createPackagingVariant(ctx.owner, {
     productId: ctx.products.tilapia.id,

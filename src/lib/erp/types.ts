@@ -42,6 +42,8 @@ export type Site = {
   type: SiteType;
   location: string;
   isActive: boolean;
+  /** Phase 8 : bascule POS carton de cette boutique (null = non activée). */
+  cartonSalesActivatedAt: string | null;
 };
 
 export type User = {

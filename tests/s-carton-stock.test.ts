@@ -14,7 +14,7 @@ import { updateThreshold } from '@/server/services/pricing.service';
 import { buildSnapshot } from '@/server/dal/snapshot';
 import {
   inventoryLots,
-  organizations,
+  sites,
   replenishmentAlerts,
   replenishmentRequests,
   stockAnomalies,
@@ -407,23 +407,35 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
     expect(sellerSnapshot.balances.some((b) => b.packagingVariantId === variant12Id)).toBe(true);
   });
 
-  it('S12 — après activation des ventes cartons, l’ouverture de stock est refusée', async () => {
+  it('S12 — après activation d’une boutique, l’ouverture de stock y est refusée mais reste possible ailleurs (Phase 8)', async () => {
     await ctx.db
-      .update(organizations)
+      .update(sites)
       .set({ cartonSalesActivatedAt: new Date() })
-      .where(eq(organizations.id, ctx.organizationId));
-    const result = await recordOpeningStock(ctx.owner, {
-      siteId: ctx.sites.central,
+      .where(eq(sites.id, ctx.sites.shopA));
+
+    const refused = await recordOpeningStock(ctx.owner, {
+      siteId: ctx.sites.shopA,
       packagingVariantId: variant12Id,
       qty: 5,
       unitCostFcfa: 2000,
       idempotencyKey: `opening-s12-${Date.now()}`,
     });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toContain('activées');
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error).toContain('activées');
+
+    // La préparation des autres boutiques (et du central) reste possible.
+    const allowed = await recordOpeningStock(ctx.owner, {
+      siteId: ctx.sites.central,
+      packagingVariantId: variant12Id,
+      qty: 5,
+      unitCostFcfa: 2000,
+      idempotencyKey: `opening-s12-central-${Date.now()}`,
+    });
+    expect(allowed.ok).toBe(true);
+
     await ctx.db
-      .update(organizations)
+      .update(sites)
       .set({ cartonSalesActivatedAt: null })
-      .where(eq(organizations.id, ctx.organizationId));
+      .where(eq(sites.id, ctx.sites.shopA));
   });
 });

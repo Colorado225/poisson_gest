@@ -9,7 +9,7 @@ import { findOpenSessionForSeller } from '@/server/services/cash.service';
 import { buildSnapshot } from '@/server/dal/snapshot';
 import {
   inventoryLots,
-  organizations,
+  sites,
   productPackagingPriceVersions,
   saleAllocations,
   saleLines,
@@ -122,10 +122,11 @@ describe('T. Vente de cartons au POS (Phase 3)', () => {
   });
 
   it('T2 — après activation, vente de 3 cartons 12 kg : prix serveur, snapshots, COGS, solde, mouvement, caisse', async () => {
+    // Phase 8 : activation boutique par boutique — la boutique A bascule.
     await ctx.db
-      .update(organizations)
+      .update(sites)
       .set({ cartonSalesActivatedAt: new Date() })
-      .where(eq(organizations.id, ctx.organizationId));
+      .where(eq(sites.id, ctx.sites.shopA));
 
     const sessionBefore = await findOpenSessionForSeller(ctx.db, ctx.sellerA.id);
     expect(sessionBefore).toBeTruthy();

@@ -243,10 +243,3 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'SUPPLIER_RECEIPT_VALIDATED',
 ]);
 
-export const conversationScopeEnum = pgEnum('conversation_scope', [
-  'ALL',
-  'CENTRAL',
-  'SHOP_A',
-  'SHOP_B',
-  'DIRECT',
-]);

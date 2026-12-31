@@ -871,9 +871,9 @@ function RecentSalesList({
 
 /* ─── Vue principale : point de vente ─────────────────────────────────────── */
 
-/* ─── POS cartons (Phase 3) ─────────────────────────────────────────────────
-   Affiché dès que les ventes cartons sont activées pour l'organisation
-   (`cartonSalesActivatedAt`). Cartons ENTIERS uniquement : steppers +/-1,
+/* ─── POS cartons (Phase 3, bascule par boutique Phase 8) ───────────────────
+   Affiché dès que les ventes cartons sont activées pour la boutique du
+   vendeur (`sites.carton_sales_activated_at`). Cartons ENTIERS uniquement : steppers +/-1,
    prix par format lus dans le snapshot (version ouverte), aucun prix saisi
    par le vendeur. Le serveur recalcule tout à l'encaissement. */
 
@@ -1232,10 +1232,12 @@ export function SellerPosView() {
 
   const categoryName = (id: string) => state.categories.find((c) => c.id === id)?.name;
 
-  // Bascule Phase 3 : dès l'activation, seul le POS carton est présenté.
+  // Bascule Phase 8 (boutique par boutique) : dès que le propriétaire active
+  // les ventes cartons pour CETTE boutique, seul le POS carton est présenté.
   // Le panneau de pesée et les ventes PIECE/KG ci-dessous ne servent plus
-  // qu'avant la bascule (historique de transition).
-  if (state.organization.cartonSalesActivatedAt) {
+  // qu'avant la bascule de la boutique (historique de transition).
+  const mySite = state.sites.find((s) => s.id === siteId);
+  if (mySite?.cartonSalesActivatedAt) {
     return <CartonPosView />;
   }
 

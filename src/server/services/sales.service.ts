@@ -5,7 +5,6 @@ import { getDb, type Database } from '../db/client';
 import {
   cashMovements,
   cashSessions,
-  organizations,
   payments,
   products,
   refunds,
@@ -118,17 +117,13 @@ export async function createSale(actor: Actor, input: unknown): Promise<Result<C
         });
       }
 
-      // Bascule Phase 3/8 : dès que les ventes cartons sont activées, toute
-      // NOUVELLE vente à la pièce/au kilo est refusée. L'historique reste
-      // intact et consultable ; seul le circuit legacy est fermé.
-      const [org] = await txDb
-        .select({ cartonSalesActivatedAt: organizations.cartonSalesActivatedAt })
-        .from(organizations)
-        .where(eq(organizations.id, actor.organizationId))
-        .limit(1);
-      if (org?.cartonSalesActivatedAt) {
+      // Bascule Phase 8 (boutique par boutique) : dès que les ventes cartons
+      // sont activées SUR CETTE BOUTIQUE, toute NOUVELLE vente à la pièce/au
+      // kilo y est refusée. Les autres boutiques non activées vendent encore
+      // en legacy. L'historique reste intact et consultable.
+      if (site.cartonSalesActivatedAt) {
         throw new BusinessRuleError(
-          'Les ventes en cartons sont activées : les ventes à la pièce ou au kilogramme sont fermées. Utilisez le POS carton.'
+          'Les ventes en cartons sont activées pour cette boutique : les ventes à la pièce ou au kilogramme sont fermées. Utilisez le POS carton.'
         );
       }
 
@@ -440,14 +435,11 @@ export async function createCartonSale(actor: Actor, input: unknown): Promise<Re
         });
       }
 
-      const [org] = await txDb
-        .select({ cartonSalesActivatedAt: organizations.cartonSalesActivatedAt })
-        .from(organizations)
-        .where(eq(organizations.id, actor.organizationId))
-        .limit(1);
-      if (!org?.cartonSalesActivatedAt) {
+      // Phase 8 : l'activation est par boutique — seule la boutique de la
+      // vente doit être activée par le propriétaire.
+      if (!site.cartonSalesActivatedAt) {
         throw new BusinessRuleError(
-          'Les ventes en cartons ne sont pas encore activées pour votre organisation : terminez la préparation (Phase 8) avant de vendre des cartons.'
+          'Les ventes en cartons ne sont pas encore activées pour cette boutique : le propriétaire doit d’abord activer la boutique (préparation Phase 8) avant la vente de cartons.'
         );
       }
 

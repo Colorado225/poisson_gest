@@ -59,6 +59,13 @@ export const sites = pgTable(
     type: siteTypeEnum('type').notNull(),
     location: text('location').notNull().default(''),
     isActive: boolean('is_active').notNull().default(true),
+    // Phase 8 : bascule POS carton boutique par boutique. Renseignée quand
+    // le propriétaire active la vente de cartons sur cette boutique :
+    // dès lors createCartonSale est autorisé et les nouvelles ventes
+    // legacy PIECE/KG sont refusées sur CE site uniquement. Toujours NULL
+    // pour l'entrepôt central (pas de caisse). La colonne organisation
+    // carton_sales_activated_at (Phase 3) est conservée pour l'historique.
+    cartonSalesActivatedAt: timestamp('carton_sales_activated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
