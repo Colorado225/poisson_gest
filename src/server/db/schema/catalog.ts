@@ -52,6 +52,13 @@ export const products = pgTable(
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
     stockUnit: stockUnitEnum('stock_unit').notNull(),
+    /**
+     * Poids physique moyen mesuré (grammes/pièce) — clé de conversion entre
+     * l'unité de vente choisie par ligne (PIECE/KG, double tarification) et
+     * l'unité de stock canonique. 0 = non configuré : les ventes cross-unit
+     * sont alors refusées par le serveur (aucune conversion inventée).
+     */
+    referenceWeightGramsPerPiece: integer('reference_weight_grams_per_piece').notNull().default(0),
     imageUrl: text('image_url'),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -60,6 +67,7 @@ export const products = pgTable(
   (table) => [
     uniqueIndex('products_org_sku_uq').on(table.organizationId, sql`lower(${table.sku})`),
     index('products_category_idx').on(table.categoryId),
+    check('reference_weight_non_negative', sql`${table.referenceWeightGramsPerPiece} >= 0`),
   ]
 );
 
@@ -110,8 +118,11 @@ export const productPriceVersions = pgTable(
   (table) => [
     check('price_amount_positive', sql`${table.priceAmount} > 0`),
     index('price_product_idx').on(table.productId, table.effectiveFrom),
+    // Double tarification : une seule version OUVERTE par produit ET par unité.
+    // Un tarif actif PIECE et un tarif actif KG coexistent simultanément ;
+    // l'ancienne unicité par produit seul empêchait les deux prix d'exister.
     uniqueIndex('price_open_version_uq')
-      .on(table.productId)
+      .on(table.productId, table.unit)
       .where(sql`${table.effectiveTo} IS NULL`),
   ]
 );

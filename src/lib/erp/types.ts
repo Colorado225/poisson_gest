@@ -72,6 +72,13 @@ export type Product = {
   name: string;
   description: string;
   stockUnit: StockUnit;
+  /**
+   * Poids physique moyen mesuré d'un poisson (grammes/pièce), configuré par
+   * le propriétaire à partir des pesées réelles. Clé du rapprochement entre
+   * l'unité de vente choisie (pièce/kg) et l'unité de stock canonique.
+   * 0 = non configuré → les ventes dans l'autre unité sont refusées.
+   */
+  referenceWeightGramsPerPiece: number;
   imageUrl?: string;
   isActive: boolean;
   createdAt: string;

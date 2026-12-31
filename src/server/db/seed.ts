@@ -170,6 +170,9 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
       unit: 'PIECE' as const,
       piecesPerCarton: 10,
       price: 5000,
+      pricePiece: 5000,
+      priceKg: 11000,
+      referenceWeightGramsPerPiece: 450,
       image: '/images/fish-tilapia.jpg',
     },
     {
@@ -181,6 +184,9 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
       unit: 'PIECE' as const,
       piecesPerCarton: 8,
       price: 2500,
+      pricePiece: 2500,
+      priceKg: 8000,
+      referenceWeightGramsPerPiece: 300,
       image: '/images/fish-maquereau.jpg',
     },
     {
@@ -192,6 +198,9 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
       unit: 'KG' as const,
       piecesPerCarton: 4,
       price: 4200,
+      pricePiece: 10500,
+      priceKg: 4200,
+      referenceWeightGramsPerPiece: 2500,
       image: '/images/fish-thon.jpg',
     },
     {
@@ -203,6 +212,9 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
       unit: 'KG' as const,
       piecesPerCarton: 20,
       price: 1800,
+      pricePiece: 200,
+      priceKg: 1800,
+      referenceWeightGramsPerPiece: 100,
       image: '/images/fish-sardine.jpg',
     },
   ];
@@ -220,6 +232,7 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
         name: definition.name,
         description: definition.description,
         stockUnit: definition.unit,
+        referenceWeightGramsPerPiece: definition.referenceWeightGramsPerPiece,
         imageUrl: definition.image,
       })
       .returning({ id: products.id });
@@ -231,14 +244,26 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
       effectiveFrom: daysAgo(60),
       createdBy: ownerId,
     });
-    await db.insert(productPriceVersions).values({
-      productId: product.id,
-      unit: definition.unit,
-      priceAmount: definition.price,
-      reason: 'Tarif de démonstration',
-      effectiveFrom: daysAgo(60),
-      createdBy: ownerId,
-    });
+    // Double tarification : un tarif actif par pièce ET un par kilogramme,
+    // indépendants l'un de l'autre (solution B — index ouvert par unité).
+    await db.insert(productPriceVersions).values([
+      {
+        productId: product.id,
+        unit: 'PIECE' as const,
+        priceAmount: definition.pricePiece,
+        reason: 'Tarif pièce de démonstration',
+        effectiveFrom: daysAgo(60),
+        createdBy: ownerId,
+      },
+      {
+        productId: product.id,
+        unit: 'KG' as const,
+        priceAmount: definition.priceKg,
+        reason: 'Tarif kilogramme de démonstration',
+        effectiveFrom: daysAgo(60),
+        createdBy: ownerId,
+      },
+    ]);
 
     const thresholds: [string, number][] = [
       [centralId, definition.unit === 'KG' ? 30000 : 40],
@@ -558,15 +583,28 @@ export async function seedDemoData(db: Database): Promise<{ organizationId: stri
     { promotionId: promotion.id, kind: 'PRODUCT', productId: tilapia.id },
     { promotionId: promotion.id, kind: 'SITE', siteId: shopBId },
   ]);
-  await db.insert(promotionQuotaAllocations).values({
-    promotionId: promotion.id,
-    productId: tilapia.id,
-    siteId: shopBId,
-    unit: 'PIECE',
-    initialQuota: 30,
-    consumedQuota: 0,
-    remainingQuota: 30,
-  });
+  // Double quota : la promo finance les lignes PIECE (30 pièces) et les
+  // lignes KG (20 000 g) du tilapia, chaque unité conservant son quota.
+  await db.insert(promotionQuotaAllocations).values([
+    {
+      promotionId: promotion.id,
+      productId: tilapia.id,
+      siteId: shopBId,
+      unit: 'PIECE',
+      initialQuota: 30,
+      consumedQuota: 0,
+      remainingQuota: 30,
+    },
+    {
+      promotionId: promotion.id,
+      productId: tilapia.id,
+      siteId: shopBId,
+      unit: 'KG',
+      initialQuota: 20_000,
+      consumedQuota: 0,
+      remainingQuota: 20_000,
+    },
+  ]);
   await db.insert(promotionEvents).values({
     promotionId: promotion.id,
     action: 'ACTIVATED',

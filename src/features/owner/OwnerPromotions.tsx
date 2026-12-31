@@ -7,7 +7,7 @@ import { EmptyState, Field, Modal, MotionCard, MotionGrid, PageHeader, StatusTex
 import type { DiscountType } from '../../lib/erp/types';
 
 export function OwnerPromotionsView() {
-  const { state, getSiteName, getProductName, getActivePrice, createPromotion, stopPromotion } = useErp();
+  const { state, getSiteName, getProductName, getActivePrice, getActivePrices, createPromotion, stopPromotion } = useErp();
   const shops = state.sites.filter((s) => s.type === 'SHOP');
   const activeProducts = useMemo(() => state.products.filter((p) => p.isActive), [state.products]);
   const activeCategories = useMemo(() => state.categories.filter((c) => c.isActive), [state.categories]);
@@ -116,12 +116,14 @@ export function OwnerPromotionsView() {
             const firstProduct = state.products.find((p) => p.id === promo.targetProductIds[0]);
             const showSinglePrice =
               promo.targetScope === 'PRODUCTS' && promo.targetProductIds.length === 1 && firstProduct;
-            const pPrice = showSinglePrice ? getActivePrice(firstProduct.id) : 0;
-            const discountAmt =
-              promo.discountType === 'PERCENTAGE'
-                ? Math.round((pPrice * promo.discountValue) / 100)
-                : promo.discountValue;
-            const finalAmt = Math.max(0, pPrice - discountAmt);
+            const dualPrices = showSinglePrice && firstProduct ? getActivePrices(firstProduct.id) : null;
+            const priceAfter = (unitPrice: number) => {
+              const disc =
+                promo.discountType === 'PERCENTAGE'
+                  ? Math.round((unitPrice * promo.discountValue) / 100)
+                  : Math.min(promo.discountValue, unitPrice);
+              return Math.max(0, unitPrice - disc);
+            };
 
             return (
               <MotionCard key={promo.id} className="p-4 sm:p-5 space-y-4">
@@ -162,27 +164,28 @@ export function OwnerPromotionsView() {
                   </StatusText>
                 </div>
 
-                {showSinglePrice ? (
-                  <div className="grid grid-cols-3 gap-3 py-3 border-y border-[var(--border-subtle)] text-xs">
-                    <div>
-                      <div className="text-slate-500">Prix normal</div>
-                      <div className="font-mono-num font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
-                        {formatFcfa(pPrice)}
-                      </div>
+                {showSinglePrice && dualPrices ? (
+                  <div className="py-3 border-y border-[var(--border-subtle)] text-xs space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500">
+                        À la pièce · remise{' '}
+                        <span className="font-semibold text-teal-700 dark:text-teal-300">
+                          {promo.discountType === 'PERCENTAGE'
+                            ? `-${promo.discountValue} %`
+                            : `-${formatFcfa(promo.discountValue)}`}
+                        </span>
+                      </span>
+                      <span className="font-mono-num shrink-0">
+                        <span className="text-slate-500">{formatFcfa(dualPrices.PIECE)}</span>{' '}
+                        <span className="font-bold text-slate-900 dark:text-slate-50">→ {formatFcfa(priceAfter(dualPrices.PIECE))}</span>
+                      </span>
                     </div>
-                    <div>
-                      <div className="text-slate-500">Remise</div>
-                      <div className="font-mono-num font-semibold text-teal-700 dark:text-teal-300 mt-0.5">
-                        {promo.discountType === 'PERCENTAGE'
-                          ? `-${promo.discountValue} %`
-                          : `-${formatFcfa(promo.discountValue)}`}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-500">Prix final</div>
-                      <div className="font-mono-num font-bold text-slate-900 dark:text-slate-50 mt-0.5">
-                        {formatFcfa(finalAmt)}
-                      </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500">Au kilogramme</span>
+                      <span className="font-mono-num shrink-0">
+                        <span className="text-slate-500">{formatFcfa(dualPrices.KG)}</span>{' '}
+                        <span className="font-bold text-slate-900 dark:text-slate-50">→ {formatFcfa(priceAfter(dualPrices.KG))}</span>
+                      </span>
                     </div>
                   </div>
                 ) : (
@@ -401,7 +404,7 @@ export function OwnerPromotionsView() {
                     >
                       <div className="truncate">{p.name}</div>
                       <div className="text-[11px] font-mono-num text-slate-500">
-                        {formatFcfa(getActivePrice(p.id))} · {p.stockUnit}
+                        Pièce {formatFcfa(getActivePrices(p.id).PIECE)} · Kilo {formatFcfa(getActivePrices(p.id).KG)}
                       </div>
                     </button>
                   );
@@ -443,17 +446,21 @@ export function OwnerPromotionsView() {
                 Aperçu calcul automatique ({targetedProducts.length} produit{targetedProducts.length > 1 ? 's' : ''})
               </div>
               {targetedProducts.slice(0, 4).map((p) => {
-                const normal = getActivePrice(p.id);
-                const disc =
-                  form.discountType === 'PERCENTAGE'
-                    ? Math.round((normal * valNum) / 100)
-                    : Math.min(valNum, normal);
-                const finalPrice = Math.max(0, normal - disc);
+                const prices = getActivePrices(p.id);
+                const after = (unitPrice: number) => {
+                  const disc =
+                    form.discountType === 'PERCENTAGE'
+                      ? Math.round((unitPrice * valNum) / 100)
+                      : Math.min(valNum, unitPrice);
+                  return Math.max(0, unitPrice - disc);
+                };
                 return (
-                  <div key={p.id} className="flex items-center justify-between gap-2 text-sky-900 dark:text-sky-100">
-                    <span className="truncate">{p.name} ({p.stockUnit})</span>
-                    <span className="font-mono-num font-bold shrink-0">
-                      {formatFcfa(normal)} → {formatFcfa(finalPrice)}
+                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-sky-900 dark:text-sky-100">
+                    <span className="truncate">{p.name}</span>
+                    <span className="font-mono-num shrink-0">
+                      pièce {formatFcfa(prices.PIECE)} → <strong>{formatFcfa(after(prices.PIECE))}</strong>
+                      {' · '}
+                      kg {formatFcfa(prices.KG)} → <strong>{formatFcfa(after(prices.KG))}</strong>
                     </span>
                   </div>
                 );

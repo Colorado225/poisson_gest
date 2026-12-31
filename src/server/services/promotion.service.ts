@@ -124,15 +124,29 @@ export async function createPromotion(actor: Actor, input: unknown): Promise<Res
       if (targetProducts.length === 0) return fail('Aucun produit actif dans le périmètre de la promotion.');
 
       const defaultQuota = parsed.data.quotaPerSite;
-      const quotaFor = (unit: 'PIECE' | 'KG'): number => {
-        const specific = unit === 'KG' ? parsed.data.quotaKgGramsPerSite : parsed.data.quotaPiecePerSite;
-        const value = specific ?? defaultQuota ?? 0;
-        if (value <= 0) {
-          throw new BusinessRuleError(
-            `Quota promotionnel requis (${unit === 'KG' ? 'grammes' : 'pièces'} par boutique).`
-          );
+      /**
+       * Allocations par unité : chaque quota explicitement fourni (pièces
+       * et/ou grammes) crée son allocation — une promotion peut ainsi couvrir
+       * les deux modes de vente, chaque quota conservant son unité. Sans
+       * quota spécifique, l'ancien `quotaPerSite` vise l'unité de stock.
+       */
+      const quotaAllocationsFor = (product: { stockUnit: 'PIECE' | 'KG' }): { unit: 'PIECE' | 'KG'; quota: number }[] => {
+        const allocations: { unit: 'PIECE' | 'KG'; quota: number }[] = [];
+        if (parsed.data.quotaPiecePerSite !== undefined) {
+          allocations.push({ unit: 'PIECE', quota: parsed.data.quotaPiecePerSite });
         }
-        return value;
+        if (parsed.data.quotaKgGramsPerSite !== undefined) {
+          allocations.push({ unit: 'KG', quota: parsed.data.quotaKgGramsPerSite });
+        }
+        if (allocations.length === 0) {
+          if (defaultQuota === undefined || defaultQuota <= 0) {
+            throw new BusinessRuleError(
+              `Quota promotionnel requis (${product.stockUnit === 'KG' ? 'grammes' : 'pièces'} par boutique).`
+            );
+          }
+          allocations.push({ unit: product.stockUnit, quota: defaultQuota });
+        }
+        return allocations;
       };
 
       const now = new Date();
@@ -204,16 +218,17 @@ export async function createPromotion(actor: Actor, input: unknown): Promise<Res
 
       for (const product of targetProducts) {
         for (const site of targetSites) {
-          const quota = quotaFor(product.stockUnit);
-          await txDb.insert(promotionQuotaAllocations).values({
-            promotionId: promotion.id,
-            productId: product.id,
-            siteId: site.id,
-            unit: product.stockUnit,
-            initialQuota: quota,
-            consumedQuota: 0,
-            remainingQuota: quota,
-          });
+          for (const { unit, quota } of quotaAllocationsFor(product)) {
+            await txDb.insert(promotionQuotaAllocations).values({
+              promotionId: promotion.id,
+              productId: product.id,
+              siteId: site.id,
+              unit,
+              initialQuota: quota,
+              consumedQuota: 0,
+              remainingQuota: quota,
+            });
+          }
         }
       }
 
@@ -273,7 +288,7 @@ export type ApplicablePromotion = {
  */
 export async function findApplicablePromotion(
   db: Database,
-  input: { siteId: string; productId: string; categoryId: string; at?: Date }
+  input: { siteId: string; productId: string; categoryId: string; unit?: 'PIECE' | 'KG'; at?: Date }
 ): Promise<ApplicablePromotion | null> {
   const at = input.at ?? new Date();
   const rows = await db
@@ -301,6 +316,9 @@ export async function findApplicablePromotion(
         eq(promotions.status, 'ACTIVE'),
         sql`${promotions.startsAt} <= ${at}`,
         sql`(${promotions.endsAt} IS NULL OR ${promotions.endsAt} > ${at})`,
+        // La remise suit l'unité de la ligne de vente : un quota KG ne
+        // finance jamais une vente à la pièce, et inversement.
+        ...(input.unit ? [eq(promotionQuotaAllocations.unit, input.unit)] : []),
         sql`${promotionQuotaAllocations.remainingQuota} > 0`,
         sql`(
           (${promotionTargets.kind} = 'PRODUCT' AND ${promotionTargets.productId} = ${input.productId})
@@ -474,7 +492,9 @@ export async function reversePromotionUsages(
         and(
           eq(promotionQuotaAllocations.promotionId, usage.promotionId),
           eq(promotionQuotaAllocations.productId, usage.productId),
-          eq(promotionQuotaAllocations.siteId, usage.siteId)
+          eq(promotionQuotaAllocations.siteId, usage.siteId),
+          // Quota restauré dans la SEULE unité consommée par l'usage.
+          eq(promotionQuotaAllocations.unit, usage.unit)
         )
       );
 

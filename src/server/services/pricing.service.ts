@@ -14,11 +14,37 @@ import { assertPermission } from '../policies/permissions';
 import { recordAudit } from './audit.service';
 import { fail, ok, type Result } from './result';
 
-const priceUpdateSchema = z.object({
-  productId: z.uuid(),
-  priceAmountFcfa: z.number().int().min(100, 'Prix minimum 100 FCFA.').max(5_000_000),
-  reason: z.string().trim().min(2, 'Motif requis.').max(200),
-});
+const priceAmountSchema = z
+  .number()
+  .int('Le tarif doit être un montant entier en FCFA.')
+  .min(100, 'Prix minimum 100 FCFA.')
+  .max(5_000_000);
+
+/**
+ * Double tarification : le propriétaire peut modifier le prix à la pièce,
+ * le prix au kilogramme, les deux simultanément, ou le poids de référence.
+ * Rétrocompatibilité : l'ancien format à un seul prix (`priceAmountFcfa`,
+ * éventuellement précisé par `unit`) reste accepté et vise l'unité de stock
+ * du produit à défaut de précision.
+ */
+const priceUpdateSchema = z
+  .object({
+    productId: z.uuid(),
+    unit: z.enum(['PIECE', 'KG']).optional(),
+    priceAmountFcfa: priceAmountSchema.optional(),
+    priceByPieceFcfa: priceAmountSchema.optional(),
+    priceByKgFcfa: priceAmountSchema.optional(),
+    referenceWeightGramsPerPiece: z.number().int().min(0).max(1_000_000).optional(),
+    reason: z.string().trim().min(2, 'Motif requis.').max(200),
+  })
+  .refine(
+    (data) =>
+      data.priceAmountFcfa !== undefined ||
+      data.priceByPieceFcfa !== undefined ||
+      data.priceByKgFcfa !== undefined ||
+      data.referenceWeightGramsPerPiece !== undefined,
+    'Aucun tarif fourni : indiquez un prix à la pièce et/ou au kilogramme.'
+  );
 
 const packagingUpdateSchema = z.object({
   productId: z.uuid(),
@@ -41,46 +67,110 @@ async function requireProduct(db: Database, actor: Actor, productId: string) {
   return product;
 }
 
+type PriceUnit = 'PIECE' | 'KG';
+
+function unitLabel(unit: PriceUnit): string {
+  return unit === 'KG' ? 'kg' : 'pièce';
+}
+
+/** Version ouverte d'un produit pour une unité donnée (null si tarif absent). */
+async function getOpenPriceVersion(db: Database, productId: string, unit: PriceUnit) {
+  const [row] = await db
+    .select()
+    .from(productPriceVersions)
+    .where(
+      and(
+        eq(productPriceVersions.productId, productId),
+        eq(productPriceVersions.unit, unit),
+        isNull(productPriceVersions.effectiveTo)
+      )
+    )
+    .limit(1);
+  return row ?? null;
+}
+
 /**
- * Nouveau tarif : la version courante est clôturée puis une nouvelle version
- * est ouverte. Les ventes déjà enregistrées conservent leur prix instantané.
+ * Modification tarifaire propriétaire (double tarification).
+ * Chaque unité dont le prix change crée une nouvelle version : la version
+ * ouverte de CETTE unité est clôturée, l'autre unité n'est jamais touchée.
+ * Le poids de référence (grammes/pièce, mesure physique) peut évoluer dans
+ * la même opération. Si rien ne change réellement, l'opération échoue sans
+ * écriture. Les ventes passées conservent leurs prix figés.
  */
 export async function updatePrice(actor: Actor, input: unknown): Promise<Result<null>> {
   assertPermission(actor, 'PRICE_MANAGE');
   const parsed = priceUpdateSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Tarif invalide.');
 
+  const data = parsed.data;
   const db = await getDb();
   return db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
-    const product = await requireProduct(txDb, actor, parsed.data.productId);
+    const product = await requireProduct(txDb, actor, data.productId);
 
-    const [current] = await txDb
-      .select()
-      .from(productPriceVersions)
-      .where(and(eq(productPriceVersions.productId, product.id), isNull(productPriceVersions.effectiveTo)))
-      .limit(1);
+    // Prix souhaités par unité (format nouveau + ancien format à un prix).
+    const desired = new Map<PriceUnit, number>();
+    if (data.priceByPieceFcfa !== undefined) desired.set('PIECE', data.priceByPieceFcfa);
+    if (data.priceByKgFcfa !== undefined) desired.set('KG', data.priceByKgFcfa);
+    if (data.priceAmountFcfa !== undefined) {
+      const legacyUnit: PriceUnit = data.unit ?? product.stockUnit;
+      const existing = desired.get(legacyUnit);
+      if (existing !== undefined && existing !== data.priceAmountFcfa) {
+        return fail('Montants contradictoires pour la même unité de tarif.');
+      }
+      desired.set(legacyUnit, data.priceAmountFcfa);
+    }
 
-    if (current?.priceAmount === parsed.data.priceAmountFcfa) {
-      return fail('Ce tarif est déjà le tarif applicable.');
+    // Lecture préalable des versions ouvertes : aucun changement → aucun écrit.
+    const openVersions = new Map<PriceUnit, Awaited<ReturnType<typeof getOpenPriceVersion>>>();
+    for (const unit of desired.keys()) {
+      openVersions.set(unit, await getOpenPriceVersion(txDb, product.id, unit));
+    }
+    const priceChanges = [...desired.entries()].filter(
+      ([unit, price]) => openVersions.get(unit)?.priceAmount !== price
+    );
+    const weightChange =
+      data.referenceWeightGramsPerPiece !== undefined &&
+      data.referenceWeightGramsPerPiece !== product.referenceWeightGramsPerPiece;
+
+    if (priceChanges.length === 0 && !weightChange) {
+      return fail('Aucun tarif modifié : les montants fournis sont déjà les tarifs applicables.');
     }
 
     const now = new Date();
-    if (current) {
-      await txDb
-        .update(productPriceVersions)
-        .set({ effectiveTo: now })
-        .where(eq(productPriceVersions.id, current.id));
+    const summaryParts: string[] = [];
+    for (const [unit, price] of priceChanges) {
+      const current = openVersions.get(unit);
+      if (current) {
+        await txDb
+          .update(productPriceVersions)
+          .set({ effectiveTo: now })
+          .where(eq(productPriceVersions.id, current.id));
+      }
+      await txDb.insert(productPriceVersions).values({
+        productId: product.id,
+        unit,
+        priceAmount: price,
+        reason: data.reason,
+        effectiveFrom: now,
+        createdBy: actor.id,
+      });
+      summaryParts.push(
+        current
+          ? `${current.priceAmount} → ${price} FCFA/${unitLabel(unit)}`
+          : `nouveau tarif ${price} FCFA/${unitLabel(unit)}`
+      );
     }
 
-    await txDb.insert(productPriceVersions).values({
-      productId: product.id,
-      unit: product.stockUnit,
-      priceAmount: parsed.data.priceAmountFcfa,
-      reason: parsed.data.reason,
-      effectiveFrom: now,
-      createdBy: actor.id,
-    });
+    if (weightChange) {
+      await txDb
+        .update(products)
+        .set({ referenceWeightGramsPerPiece: data.referenceWeightGramsPerPiece, updatedAt: now })
+        .where(eq(products.id, product.id));
+      summaryParts.push(
+        `poids de référence ${product.referenceWeightGramsPerPiece} → ${data.referenceWeightGramsPerPiece} g/pièce`
+      );
+    }
 
     await recordAudit(
       {
@@ -88,7 +178,7 @@ export async function updatePrice(actor: Actor, input: unknown): Promise<Result<
         action: 'PRICE_UPDATED',
         entityType: 'product',
         entityId: product.id,
-        summary: `Nouveau tarif ${parsed.data.priceAmountFcfa} FCFA / ${product.stockUnit === 'KG' ? 'kg' : 'pièce'} pour ${product.name} (motif : ${parsed.data.reason}).`,
+        summary: `Tarification ${product.name} : ${summaryParts.join(' ; ')} (motif : ${data.reason}).`,
       },
       txDb
     );
@@ -188,13 +278,24 @@ export async function updateThreshold(actor: Actor, input: unknown): Promise<Res
   return ok(null);
 }
 
-export async function getApplicablePrice(db: Database, productId: string, at = new Date()): Promise<number> {
+/**
+ * Tarif applicable pour UNE unité de vente (PIECE = FCFA/pièce, KG =
+ * FCFA/kg). Le filtre par unité est impératif depuis la double tarification :
+ * les deux versions ouvertes d'un produit coexistent.
+ */
+export async function getApplicablePrice(
+  db: Database,
+  productId: string,
+  unit: 'PIECE' | 'KG',
+  at = new Date()
+): Promise<number> {
   const [row] = await db
     .select({ priceAmount: productPriceVersions.priceAmount })
     .from(productPriceVersions)
     .where(
       and(
         eq(productPriceVersions.productId, productId),
+        eq(productPriceVersions.unit, unit),
         sql`${productPriceVersions.effectiveFrom} <= ${at}`,
         sql`(${productPriceVersions.effectiveTo} IS NULL OR ${productPriceVersions.effectiveTo} > ${at})`
       )
@@ -202,6 +303,18 @@ export async function getApplicablePrice(db: Database, productId: string, at = n
     .orderBy(sql`${productPriceVersions.effectiveFrom} desc`)
     .limit(1);
   return row?.priceAmount ?? 0;
+}
+
+/** Les deux tarifs actifs d'un produit (0 = absent/non configuré). */
+export async function getActivePrices(
+  db: Database,
+  productId: string,
+  at = new Date()
+): Promise<{ PIECE: number; KG: number }> {
+  return {
+    PIECE: await getApplicablePrice(db, productId, 'PIECE', at),
+    KG: await getApplicablePrice(db, productId, 'KG', at),
+  };
 }
 
 export async function getApplicablePackaging(

@@ -15,7 +15,7 @@ import {
 } from '../db/schema';
 import type { Actor } from '../policies/permissions';
 import { assertPermission, BusinessRuleError } from '../policies/permissions';
-import { computeCogs, computeLineAmounts } from '@/lib/money';
+import { computeCogs, computeLineAmounts, convertSaleQtyToStockQty, validateSaleQty } from '@/lib/money';
 import { recordAudit } from './audit.service';
 import { getApplicablePrice } from './pricing.service';
 import {
@@ -43,7 +43,12 @@ const saleSchema = z.object({
     .array(
       z.object({
         productId: z.uuid(),
+        // Quantité dans l'unité de VENTE de la ligne : pièces entières si
+        // PIECE, grammes entiers si KG. `unit` absent = unité de stock du
+        // produit (compatibilité anciens clients) ; jamais devinée depuis
+        // une ligne précédente.
         qty: z.number().int().min(1, 'Quantité invalide.').max(50_000_000),
+        unit: z.enum(['PIECE', 'KG']).optional(),
       })
     )
     .min(1, 'Au moins un produit est requis.'),
@@ -156,15 +161,34 @@ export async function createSale(actor: Actor, input: unknown): Promise<Result<C
         if (!product) throw new BusinessRuleError('Produit introuvable.');
         if (!product.isActive) throw new BusinessRuleError(`Le produit ${product.name} est désactivé.`);
 
-        const normalUnitPrice = await getApplicablePrice(txDb, product.id);
+        // Unité de vente de CETTE ligne : choix explicite du vendeur, sinon
+        // l'unité de stock canonique du produit. Qty validée selon l'unité
+        // (pièces entières obligatoires en PIECE, grammes en KG).
+        const saleUnit = item.unit ?? product.stockUnit;
+        validateSaleQty(item.qty, saleUnit);
+
+        const normalUnitPrice = await getApplicablePrice(txDb, product.id, saleUnit);
         if (normalUnitPrice <= 0) {
-          throw new BusinessRuleError(`Aucun tarif applicable pour ${product.name} : contactez le propriétaire.`);
+          throw new BusinessRuleError(
+            `Aucun tarif ${saleUnit === 'KG' ? 'au kilogramme' : 'à la pièce'} applicable pour ${product.name} : contactez le propriétaire.`
+          );
         }
+
+        // Rapprochement physique : quantité de stock réellement décrémentée,
+        // dans l'unité de stock canonique (conversion cross-unit via le poids
+        // de référence mesuré ; refusée si ce poids n'est pas configuré).
+        const stockQty = convertSaleQtyToStockQty({
+          qty: item.qty,
+          saleUnit,
+          stockUnit: product.stockUnit,
+          referenceWeightGramsPerPiece: product.referenceWeightGramsPerPiece,
+        });
 
         const promotion = await findApplicablePromotion(txDb, {
           siteId: site.id,
           productId: product.id,
           categoryId: product.categoryId,
+          unit: saleUnit,
         });
         if (promotion && promotion.remainingQuota < item.qty) {
           throw new BusinessRuleError(
@@ -187,22 +211,23 @@ export async function createSale(actor: Actor, input: unknown): Promise<Result<C
 
         const amounts = computeLineAmounts({
           qty: item.qty,
-          unit: product.stockUnit,
+          unit: saleUnit,
           normalUnitPrice,
           discountPerUnit,
         });
 
-        // Stock : décrémentation réelle sur les lots, jamais de stock négatif.
+        // Stock physique : décrémentation de la quantité CONVERTIE sur les
+        // lots, jamais de stock négatif, jamais de double consommation.
         await applyBalanceDelta(txDb, actor.organizationId, {
           siteId: site.id,
           productId: product.id,
-          availableDelta: -item.qty,
+          availableDelta: -stockQty,
           touchOut: true,
         });
         const allocations = await allocateFromLots(txDb, {
           siteId: site.id,
           productId: product.id,
-          qty: item.qty,
+          qty: stockQty,
         });
         const cogs = computeCogs(allocations, product.stockUnit);
 
@@ -212,7 +237,7 @@ export async function createSale(actor: Actor, input: unknown): Promise<Result<C
             saleId: sale.id,
             productId: product.id,
             productNameSnapshot: product.name,
-            unit: product.stockUnit,
+            unit: saleUnit,
             qty: item.qty,
             normalUnitPrice,
             promotionId: promotion?.promotionId ?? null,
@@ -257,7 +282,7 @@ export async function createSale(actor: Actor, input: unknown): Promise<Result<C
             productId: product.id,
             siteId: site.id,
             qty: item.qty,
-            unit: product.stockUnit,
+            unit: saleUnit,
             discountAmount,
           });
         }
@@ -371,11 +396,20 @@ export async function refundSale(actor: Actor, input: unknown): Promise<Result<n
           txDb,
           allocations.map((allocation) => ({ lotId: allocation.lotId, qty: allocation.qty }))
         );
+        // Restauration dans l'unité de STOCK : somme des allocations réelles
+        // (la quantité vendue peut être dans l'autre unité de tarification).
+        const restoredStockQty = allocations.reduce((sum, allocation) => sum + allocation.qty, 0);
         await applyBalanceDelta(txDb, actor.organizationId, {
           siteId: sale.siteId,
           productId: line.productId,
-          availableDelta: line.qty,
+          availableDelta: restoredStockQty,
         });
+
+        const [lineProduct] = await txDb
+          .select({ stockUnit: products.stockUnit })
+          .from(products)
+          .where(eq(products.id, line.productId))
+          .limit(1);
 
         for (const allocation of allocations) {
           await recordMovement(txDb, {
@@ -384,7 +418,7 @@ export async function refundSale(actor: Actor, input: unknown): Promise<Result<n
             lotId: allocation.lotId,
             destinationSiteId: sale.siteId,
             qty: allocation.qty,
-            unit: line.unit,
+            unit: lineProduct?.stockUnit ?? line.unit,
             type: 'RETURN_ACCEPTED',
             businessRef: sale.reference,
             note: `Retour conforme — ${parsed.data.reason}`,
