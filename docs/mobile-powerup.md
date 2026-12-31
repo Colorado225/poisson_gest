@@ -14,10 +14,14 @@ tâches primordiales de l'espace courant — sans ouvrir le menu ni le tiroir.
   `bottom: calc(58px + env(safe-area-inset-bottom) + 12px)` sur téléphone —
   juste au-dessus de la barre d'onglets, dans la zone atteignable au pouce ;
   `right: 24 px` / `bottom: 24 px` sur desktop (`lg`).
-- **Déclencheur** : bouton rond de 56 px (`Zap`), dégradé lagune pour la
-  boutique, navy pour l'entrepôt et le propriétaire, halo pulsé discret.
-  En ouverture il devient une croix (`X`) et pivote.
-- **Panneau** : carte de `min(92vw, 21rem)`, grille **3 × 2** de tuiles de
+- **Déclencheur** : pastille de 56 px de haut (`Zap` + libellé **« Tâches »**),
+  dégradé lagune pour la boutique, navy pour l'entrepôt et le propriétaire, halo
+  pulsé discret. En ouverture elle devient `X` + **« Fermer »** et pivote.
+- **Découverte** : une bulle « Accès rapide aux tâches de votre espace »
+  s'affiche une seule fois par navigateur (`localStorage: pp_powerup_hint_seen`),
+  disparaît d'elle-même après 7 s, et se referme dès la première ouverture.
+- **Panneau** : carte de `min(92vw, 21rem)` bornée à `min(62dvh, 26rem)` avec
+  défilement interne (petits écrans et zoom texte), grille **3 × 2** de tuiles de
   78 px minimum (cible tactile confortable), en-tête « Tâches rapides » +
   nom de l'espace.
 - **Disparition après sélection** : un tap sur une tuile navigue

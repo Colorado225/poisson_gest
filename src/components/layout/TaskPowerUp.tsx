@@ -40,6 +40,9 @@ export function TaskPowerUp({
   onSelect: (key: NavKey) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Astuce de découverte : affichée une fois par navigateur, jamais sur un
+  // écran déjà ouvert (aucune régression pour les utilisateurs habitués).
+  const [hintVisible, setHintVisible] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const firstTaskRef = useRef<HTMLButtonElement>(null);
   const tasks = getPowerUpTasks(role);
@@ -61,6 +64,30 @@ export function TaskPowerUp({
   useEffect(() => {
     setOpen(false);
   }, [activeNav]);
+
+  useEffect(() => {
+    if (open) {
+      setHintVisible(false);
+      return;
+    }
+    try {
+      if (window.localStorage.getItem('pp_powerup_hint_seen') === '1') return;
+    } catch {
+      // Navigation privée : l'astuce reste purement visuelle, jamais bloquante.
+    }
+    setHintVisible(true);
+    const timer = window.setTimeout(() => setHintVisible(false), 7000);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  const dismissHint = useCallback(() => {
+    setHintVisible(false);
+    try {
+      window.localStorage.setItem('pp_powerup_hint_seen', '1');
+    } catch {
+      // sans stockage local, l'astuce ne revient simplement pas dans la session
+    }
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -111,7 +138,7 @@ export function TaskPowerUp({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.97 }}
               transition={SPRING_SNAPPY}
-              className="w-[min(92vw,21rem)] rounded-2xl border-[1.5px] border-[var(--border-card-strong)] bg-[var(--bg-surface)]/97 backdrop-blur-xl overflow-hidden"
+              className="w-[min(92vw,21rem)] max-h-[min(62dvh,26rem)] overflow-y-auto rounded-2xl border-[1.5px] border-[var(--border-card-strong)] bg-[var(--bg-surface)]/97 backdrop-blur-xl overflow-hidden"
               style={{ boxShadow: 'var(--shadow-modal)' }}
             >
               <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-[var(--border-subtle)]">
@@ -183,10 +210,38 @@ export function TaskPowerUp({
           )}
         </AnimatePresence>
 
+        <AnimatePresence>
+          {hintVisible && !open && (
+            <motion.div
+              key="powerup-hint"
+              initial={{ opacity: 0, y: 8, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.96 }}
+              transition={SPRING_SNAPPY}
+              data-testid="powerup-hint"
+              className="flex items-center gap-1 max-w-[15rem] rounded-xl border-[1.5px] border-[var(--border-card-strong)] bg-[var(--bg-surface)] pl-3 pr-1.5 py-2 text-[11px] font-semibold leading-tight text-slate-700 dark:text-slate-200"
+              style={{ boxShadow: 'var(--shadow-modal)' }}
+            >
+              <span className="min-w-0 flex-1">Accès rapide aux tâches de votre espace</span>
+              <button
+                type="button"
+                onClick={dismissHint}
+                aria-label="Masquer l’astuce"
+                className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <motion.button
           ref={triggerRef}
           type="button"
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => {
+            dismissHint();
+            setOpen((value) => !value);
+          }}
           aria-expanded={open}
           aria-haspopup="dialog"
           aria-controls="powerup-panel"
@@ -194,7 +249,7 @@ export function TaskPowerUp({
           data-testid="powerup-trigger"
           whileTap={{ scale: 0.92 }}
           whileHover={{ scale: 1.04 }}
-          className={`relative flex items-center justify-center w-14 h-14 rounded-full border-[1.5px] text-white shadow-xl transition-colors cursor-pointer ${
+          className={`relative flex items-center justify-center gap-2 h-14 px-4 min-w-14 rounded-full border-[1.5px] text-white shadow-xl transition-colors cursor-pointer ${
             boutique
               ? 'bg-gradient-to-br from-teal-600 to-emerald-500 border-teal-200/50 shadow-teal-950/30'
               : 'bg-gradient-to-br from-sky-600 to-sky-500 border-sky-300/40 shadow-sky-950/30'
@@ -216,9 +271,10 @@ export function TaskPowerUp({
                 animate={{ rotate: 0, opacity: 1 }}
                 exit={{ rotate: 90, opacity: 0 }}
                 transition={{ duration: 0.14 }}
-                className="relative z-10 flex items-center justify-center"
+                className="relative z-10 flex items-center justify-center gap-2"
               >
-                <X className="w-6 h-6" />
+                <X className="w-5 h-5" />
+                <span className="text-xs font-bold tracking-tight">Fermer</span>
               </motion.span>
             ) : (
               <motion.span
@@ -227,9 +283,10 @@ export function TaskPowerUp({
                 animate={{ rotate: 0, opacity: 1 }}
                 exit={{ rotate: -90, opacity: 0 }}
                 transition={{ duration: 0.14 }}
-                className="relative z-10 flex items-center justify-center"
+                className="relative z-10 flex items-center justify-center gap-2"
               >
-                <Zap className="w-6 h-6" />
+                <Zap className="w-5 h-5" />
+                <span className="text-xs font-bold tracking-tight">Tâches</span>
               </motion.span>
             )}
           </AnimatePresence>
