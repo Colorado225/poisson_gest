@@ -357,14 +357,15 @@ export type PortReceiptLine = {
   id: string;
   receiptId: string;
   productId: string;
+  packagingVariantId: string | null; // format carton (null = ancien circuit physique)
   cartonsReceived: number;
   packagingVersionId: string | null;
   piecesPerCartonSnapshot: number;
-  theoreticalQty: number; // pieces or grams
-  actualQty: number; // pieces or grams (ONLY this enters stock!)
+  theoreticalQty: number; // cartons déclarés (ancien circuit : pièces ou grammes)
+  actualQty: number; // cartons comptés (ancien circuit : pièces/grammes) — ONLY this enters stock!
   discrepancyQty: number; // actual - theoretical
   measuredWeightGrams: number | null;
-  unitCostFcfa: number; // cost per PIECE or per KG
+  unitCostFcfa: number; // cost per carton (ancien circuit : per PIECE or per KG)
   lotId: string;
   expiryDate: string | null;
 };

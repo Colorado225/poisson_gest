@@ -68,6 +68,10 @@ export const portReceiptLines = pgTable(
       .references(() => products.id, { onDelete: 'restrict' }),
     unit: stockUnitEnum('unit').notNull(),
     cartonsReceived: integer('cartons_received').notNull().default(0),
+    packagingVariantId: uuid('packaging_variant_id').references(
+      () => productPackagingVariants.id,
+      { onDelete: 'set null' }
+    ),
     packagingVersionId: uuid('packaging_version_id').references(
       () => productPackagingVersions.id,
       { onDelete: 'set null' }

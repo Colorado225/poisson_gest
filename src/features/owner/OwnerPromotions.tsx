@@ -24,6 +24,7 @@ export function OwnerPromotionsView() {
     targetSiteIds: shops[1] ? [shops[1].id] : [],
     quotaPieceDisplay: '30',
     quotaKgDisplay: '15',
+    quotaCartonDisplay: '20',
     includeFutureRestocks: false,
   });
 
@@ -63,6 +64,7 @@ export function OwnerPromotionsView() {
     e.preventDefault();
     const pieceQuota = Math.round(Number(form.quotaPieceDisplay.replace(',', '.')));
     const kgGramsQuota = Math.round(Number(form.quotaKgDisplay.replace(',', '.')) * 1000);
+    const cartonQuota = Math.round(Number(form.quotaCartonDisplay.replace(',', '.')) || 0);
 
     if (
       await createPromotion({
@@ -76,6 +78,7 @@ export function OwnerPromotionsView() {
         targetSiteIds: form.targetSiteIds,
         quotaPiecePerSite: hasPieceTargets ? pieceQuota : undefined,
         quotaKgGramsPerSite: hasKgTargets ? kgGramsQuota : undefined,
+        quotaCartonsPerSite: cartonQuota > 0 ? cartonQuota : undefined,
         includeFutureRestocks: form.includeFutureRestocks,
       })
     ) {
@@ -88,7 +91,7 @@ export function OwnerPromotionsView() {
     <div className="space-y-5 sm:space-y-6">
       <PageHeader
         title="Moteur de promotions"
-        description="Remises automatiques par produit, multi-produits ou catégorie entière. Quotas PIECE et KG séparés."
+        description="Remises automatiques par produit, multi-produits ou catégorie entière. Quotas pièces, kilogrammes et cartons séparés — les quotas cartons s’appliquent aux ventes par formats des boutiques activées."
         actions={
           <button onClick={() => setOpen(true)} className="erp-btn-primary w-full sm:w-auto">
             <Plus className="w-4 h-4" />
@@ -187,6 +190,26 @@ export function OwnerPromotionsView() {
                         <span className="font-bold text-slate-900 dark:text-slate-50">→ {formatFcfa(priceAfter(dualPrices.KG))}</span>
                       </span>
                     </div>
+                    {state.packagingVariants
+                      .filter((v) => v.productId === firstProduct.id && v.isActive)
+                      .map((v) => {
+                        const variantPrice =
+                          state.cartonPriceVersions.find(
+                            (pv) => pv.packagingVariantId === v.id && pv.effectiveTo === null
+                          )?.priceAmountFcfa ?? 0;
+                        if (variantPrice <= 0) return null;
+                        return (
+                          <div key={v.id} className="flex items-center justify-between gap-2">
+                            <span className="text-slate-500">
+                              Carton {v.label} <span className="font-mono-num">({v.sku})</span>
+                            </span>
+                            <span className="font-mono-num shrink-0">
+                              <span className="text-slate-500">{formatFcfa(variantPrice)}</span>{' '}
+                              <span className="font-bold text-slate-900 dark:text-slate-50">→ {formatFcfa(priceAfter(variantPrice))}</span>
+                            </span>
+                          </div>
+                        );
+                      })}
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2 py-3 border-y border-[var(--border-subtle)] text-xs">
@@ -206,7 +229,7 @@ export function OwnerPromotionsView() {
                         ? Math.round((alloc.consumedQuota / alloc.initialQuota) * 100)
                         : 0;
                     return (
-                      <div key={`${alloc.siteId}_${alloc.productId}`} className="space-y-1.5">
+                      <div key={`${alloc.siteId}_${alloc.productId}_${alloc.unit}`} className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs gap-2">
                           <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
                             {getSiteName(alloc.siteId)} · {getProductName(alloc.productId)}
@@ -328,7 +351,7 @@ export function OwnerPromotionsView() {
         open={open}
         onClose={() => setOpen(false)}
         title="Créer une promotion à quota"
-        description="Ciblez un ou plusieurs produits ou une catégorie entière. Les quotas PIECE et KG sont suivis séparément par produit."
+        description="Ciblez un ou plusieurs produits ou une catégorie entière. Les quotas pièces, kilogrammes et cartons sont suivis séparément par produit."
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <Field label="Nom de la promotion">
@@ -405,6 +428,9 @@ export function OwnerPromotionsView() {
                       <div className="truncate">{p.name}</div>
                       <div className="text-[11px] font-mono-num text-slate-500">
                         Pièce {formatFcfa(getActivePrices(p.id).PIECE)} · Kilo {formatFcfa(getActivePrices(p.id).KG)}
+                        {state.packagingVariants.some((v) => v.productId === p.id && v.isActive)
+                          ? ` · ${state.packagingVariants.filter((v) => v.productId === p.id && v.isActive).length} format(s) carton`
+                          : ''}
                       </div>
                     </button>
                   );
@@ -440,6 +466,13 @@ export function OwnerPromotionsView() {
             </div>
           )}
 
+          <Field
+            label="Quota par produit / boutique (cartons)"
+            hint="Boutiques activées : finance les remises sur les ventes par formats de cartons. 0 = aucun quota carton."
+          >
+            <input type="number" step="1" min="0" value={form.quotaCartonDisplay} onChange={(e) => setForm({ ...form, quotaCartonDisplay: e.target.value })} className="erp-input font-mono-num" />
+          </Field>
+
           {targetedProducts.length > 0 && (
             <div className="p-3.5 rounded-2xl bg-sky-50 dark:bg-sky-950/35 border-[1.5px] border-sky-300/70 dark:border-sky-800/50 space-y-1.5 text-xs">
               <div className="font-bold text-sky-900 dark:text-sky-200">
@@ -454,6 +487,10 @@ export function OwnerPromotionsView() {
                       : Math.min(valNum, unitPrice);
                   return Math.max(0, unitPrice - disc);
                 };
+                const formats = state.packagingVariants.filter((v) => v.productId === p.id && v.isActive);
+                const cartonPriceOf = (variantId: string) =>
+                  state.cartonPriceVersions.find((pv) => pv.packagingVariantId === variantId && pv.effectiveTo === null)
+                    ?.priceAmountFcfa ?? 0;
                 return (
                   <div key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-sky-900 dark:text-sky-100">
                     <span className="truncate">{p.name}</span>
@@ -461,6 +498,17 @@ export function OwnerPromotionsView() {
                       pièce {formatFcfa(prices.PIECE)} → <strong>{formatFcfa(after(prices.PIECE))}</strong>
                       {' · '}
                       kg {formatFcfa(prices.KG)} → <strong>{formatFcfa(after(prices.KG))}</strong>
+                      {formats.length > 0 && (
+                        <>
+                          <br />
+                          {formats
+                            .map(
+                              (v) =>
+                                `carton ${v.label} ${formatFcfa(cartonPriceOf(v.id))} → ${formatFcfa(after(cartonPriceOf(v.id)))}`
+                            )
+                            .join(' · ')}
+                        </>
+                      )}
                     </span>
                   </div>
                 );

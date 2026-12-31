@@ -1,4 +1,4 @@
-import type { ErpDatabaseState, Promotion } from './types';
+import type { ErpDatabaseState, Promotion, StockUnit } from './types';
 
 /**
  * Projection d'affichage du moteur de promotions.
@@ -13,7 +13,7 @@ export function findApplicablePromotion(
   productId: string,
   normalUnitPriceFcfa: number,
   /** Unité de la ligne de vente : seul un quota de cette unité finance la remise. */
-  unit?: 'PIECE' | 'KG'
+  unit?: StockUnit
 ): {
   promotion: Promotion;
   allocationIndex: number;

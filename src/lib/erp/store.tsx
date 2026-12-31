@@ -104,14 +104,13 @@ type ErpContextValue = {
     priceAmount: number;
     reason?: string;
   }) => Promise<boolean>;
-  updateThreshold: (input: { siteId: string; productId: string; minQty: number }) => Promise<boolean>;
+  updateThreshold: (input: { siteId: string; productId: string; packagingVariantId?: string | null; minQty: number }) => Promise<boolean>;
   recordPortReceipt: (input: {
     supplierName: string;
     origin: string;
-    productId: string;
+    packagingVariantId: string;
     cartonsReceived: number;
-    actualQty: number;
-    theoreticalQtyOverride?: number;
+    cartonsCounted: number;
     unitCostFcfa: number;
     expiryDate?: string | null;
     notes?: string;
@@ -137,6 +136,7 @@ type ErpContextValue = {
   proposeReplenishment: (input: {
     targetSiteId: string;
     productId: string;
+    packagingVariantId?: string | null;
     proposedQty: number;
     alertId?: string | null;
     reason: string;
@@ -170,6 +170,7 @@ type ErpContextValue = {
     quotaPerSite?: number;
     quotaPiecePerSite?: number;
     quotaKgGramsPerSite?: number;
+    quotaCartonsPerSite?: number;
     includeFutureRestocks: boolean;
     endsAt?: string | null;
   }) => Promise<boolean>;

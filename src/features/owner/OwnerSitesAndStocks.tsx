@@ -6,7 +6,7 @@ import { formatDateTime, formatFcfa, formatMovementType, formatQty, SPRING_SNAPP
 import { downloadCsv } from '../../lib/erp/csv';
 import { Modal, MotionCard, MotionGrid, PageHeader, ProductThumb, StatusText, Field } from '../../components/ui/Primitives';
 import { ReceiptDocuments } from '../../components/SupplierDocumentControls';
-import type { Site } from '../../lib/erp/types';
+import type { Site, StockUnit } from '../../lib/erp/types';
 
 type SiteFormState = {
   type: 'CENTRAL_WAREHOUSE' | 'SHOP';
@@ -202,6 +202,8 @@ export function OwnerSitesView() {
       <MotionGrid className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
         {state.sites.map((site) => {
           const balances = state.balances.filter((b) => b.siteId === site.id);
+          const showVariants =
+            Boolean(site.cartonSalesActivatedAt) || balances.some((b) => b.packagingVariantId !== null);
           const sales = state.sales.filter((s) => s.siteId === site.id && s.status === 'COMPLETED');
           const revenue = sales.reduce((sum, s) => sum + s.netTotalFcfa, 0);
           const team = state.users.filter((u) => u.assignedSiteId === site.id);
@@ -262,21 +264,60 @@ export function OwnerSitesView() {
                   Stocks disponibles
                 </div>
                 <div className="space-y-2">
-                  {state.products.map((prod) => {
-                    const bal = balances.find((b) => b.productId === prod.id);
-                    const thr = state.thresholds.find((t) => t.siteId === site.id && t.productId === prod.id)?.minQty ?? 0;
-                    const qty = bal?.availableQty ?? 0;
-                    const low = qty <= thr;
-                    return (
-                      <div key={prod.id} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="text-slate-700 dark:text-slate-300 truncate">{prod.name}</span>
-                        <span className={`font-mono-num font-semibold shrink-0 ${low ? 'text-amber-700 dark:text-amber-300' : 'text-slate-900 dark:text-slate-100'}`}>
-                          {formatQty(qty, prod.stockUnit)}
-                          {bal && bal.inTransitQty > 0 ? ` (+${formatQty(bal.inTransitQty, prod.stockUnit)} transit)` : ''}
-                        </span>
-                      </div>
-                    );
-                  })}
+                  {state.products
+                    .flatMap((prod) => {
+                      const lines: {
+                        key: string;
+                        label: string;
+                        qty: number;
+                        unit: StockUnit;
+                        inTransit: number;
+                        threshold: number;
+                      }[] = [];
+                      const physBal = balances.find((b) => b.productId === prod.id && b.packagingVariantId === null);
+                      const physThr =
+                        state.thresholds.find(
+                          (t) => t.siteId === site.id && t.productId === prod.id && (t.packagingVariantId ?? null) === null
+                        )?.minQty ?? 0;
+                      lines.push({
+                        key: `${prod.id}-phys`,
+                        label: prod.name,
+                        qty: physBal?.availableQty ?? 0,
+                        unit: prod.stockUnit,
+                        inTransit: physBal?.inTransitQty ?? 0,
+                        threshold: physThr,
+                      });
+                      if (showVariants) {
+                        for (const v of state.packagingVariants.filter(
+                          (item) => item.productId === prod.id && item.isActive
+                        )) {
+                          const vb = balances.find((b) => b.productId === prod.id && b.packagingVariantId === v.id);
+                          const vt =
+                            state.thresholds.find((t) => t.siteId === site.id && t.packagingVariantId === v.id)?.minQty ?? 0;
+                          lines.push({
+                            key: v.id,
+                            label: `${prod.name} — ${v.label}`,
+                            qty: vb?.availableQty ?? 0,
+                            unit: 'CARTON',
+                            inTransit: vb?.inTransitQty ?? 0,
+                            threshold: vt,
+                          });
+                        }
+                      }
+                      return lines;
+                    })
+                    .map((line) => {
+                      const low = line.qty <= line.threshold;
+                      return (
+                        <div key={line.key} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="text-slate-700 dark:text-slate-300 truncate">{line.label}</span>
+                          <span className={`font-mono-num font-semibold shrink-0 ${low ? 'text-amber-700 dark:text-amber-300' : 'text-slate-900 dark:text-slate-100'}`}>
+                            {formatQty(line.qty, line.unit)}
+                            {line.inTransit > 0 ? ` (+${formatQty(line.inTransit, line.unit)} transit)` : ''}
+                          </span>
+                        </div>
+                      );
+                    })}
                 </div>
               </div>
 
@@ -622,12 +663,21 @@ export function OwnerSitesView() {
 
 export function OwnerStocksAndAnomaliesView() {
   const { state, getSiteName, getProductName, getUserName, resolveAnomaly, updateThreshold, validateSupplierReceipt, createSupplier } = useErp();
+  const unitOfBalance = (packagingVariantId: string | null, stockUnit: StockUnit): StockUnit =>
+    packagingVariantId ? 'CARTON' : stockUnit;
+
   const [tab, setTab] = useState<'balances' | 'anomalies' | 'receipts' | 'movements'>('balances');
   const [movSiteFilter, setMovSiteFilter] = useState<string>('ALL');
   const [movTypeFilter, setMovTypeFilter] = useState<string>('ALL');
   const [selectedAnomalyId, setSelectedAnomalyId] = useState<string | null>(null);
   const [resolutionNote, setResolutionNote] = useState('');
-  const [thresholdModal, setThresholdModal] = useState<{ siteId: string; productId: string; unit: 'PIECE' | 'KG'; current: number } | null>(null);
+  const [thresholdModal, setThresholdModal] = useState<{
+    siteId: string;
+    productId: string;
+    packagingVariantId: string | null;
+    unit: StockUnit;
+    current: number;
+  } | null>(null);
   const [newThresholdDisplay, setNewThresholdDisplay] = useState('');
   const [receiptNotes, setReceiptNotes] = useState<Record<string, string>>({});
   const [supplierForm, setSupplierForm] = useState({ name: '', code: '', origin: '' });
@@ -657,7 +707,14 @@ export function OwnerStocksAndAnomaliesView() {
     const val = Number(newThresholdDisplay.replace(',', '.'));
     if (!Number.isFinite(val) || val < 0) return;
     const stored = thresholdModal.unit === 'KG' ? Math.round(val * 1000) : Math.round(val);
-    if (await updateThreshold({ siteId: thresholdModal.siteId, productId: thresholdModal.productId, minQty: stored })) {
+    if (
+      await updateThreshold({
+        siteId: thresholdModal.siteId,
+        productId: thresholdModal.productId,
+        packagingVariantId: thresholdModal.packagingVariantId,
+        minQty: stored,
+      })
+    ) {
       setThresholdModal(null);
     }
   };
@@ -734,43 +791,63 @@ export function OwnerStocksAndAnomaliesView() {
             {state.balances.map((b) => {
               const prod = state.products.find((p) => p.id === b.productId);
               if (!prod) return null;
-              const thr = state.thresholds.find((t) => t.siteId === b.siteId && t.productId === b.productId)?.minQty ?? 0;
+              const variant = b.packagingVariantId
+                ? state.packagingVariants.find((v) => v.id === b.packagingVariantId)
+                : null;
+              const thr =
+                state.thresholds.find(
+                  (th) =>
+                    th.siteId === b.siteId &&
+                    th.productId === b.productId &&
+                    (th.packagingVariantId ?? null) === (b.packagingVariantId ?? null)
+                )?.minQty ?? 0;
               const low = b.availableQty <= thr;
               return (
-                <MotionCard key={`${b.siteId}_${b.productId}`} className="p-4 space-y-3 text-xs">
+                <MotionCard key={`${b.siteId}_${b.productId}_${b.packagingVariantId ?? 'phys'}`} className="p-4 space-y-3 text-xs">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <ProductThumb src={prod.imageUrl} alt={prod.name} className="w-10 h-10 rounded-xl shrink-0" />
                       <div className="min-w-0">
                         <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{prod.name}</div>
                         <div className="text-[11px] text-slate-500 truncate">{getSiteName(b.siteId)}</div>
+                        {variant && (
+                          <div className="text-[11px] font-mono-num text-slate-500 truncate">
+                            {variant.label} · {variant.sku}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-[10px] text-slate-500">Disponible</div>
                       <div className={`font-mono-num text-sm font-bold ${low ? 'text-amber-700 dark:text-amber-300' : 'text-slate-900 dark:text-slate-100'}`}>
-                        {formatQty(b.availableQty, prod.stockUnit)}
+                        {formatQty(b.availableQty, unitOfBalance(b.packagingVariantId, prod.stockUnit))}
                       </div>
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-[var(--border-subtle)] p-2.5 text-center font-mono-num">
                     <div>
                       <div className="text-[10px] font-sans text-slate-500">Transit</div>
-                      <div className="font-semibold text-slate-700 dark:text-slate-300">{formatQty(b.inTransitQty, prod.stockUnit)}</div>
+                      <div className="font-semibold text-slate-700 dark:text-slate-300">{formatQty(b.inTransitQty, unitOfBalance(b.packagingVariantId, prod.stockUnit))}</div>
                     </div>
                     <div>
                       <div className="text-[10px] font-sans text-slate-500">Réservé</div>
-                      <div className="font-semibold text-slate-700 dark:text-slate-300">{formatQty(b.reservedQty, prod.stockUnit)}</div>
+                      <div className="font-semibold text-slate-700 dark:text-slate-300">{formatQty(b.reservedQty, unitOfBalance(b.packagingVariantId, prod.stockUnit))}</div>
                     </div>
                     <div>
                       <div className="text-[10px] font-sans text-slate-500">Seuil</div>
-                      <div className="font-bold text-slate-900 dark:text-slate-100">{formatQty(thr, prod.stockUnit)}</div>
+                      <div className="font-bold text-slate-900 dark:text-slate-100">{formatQty(thr, unitOfBalance(b.packagingVariantId, prod.stockUnit))}</div>
                     </div>
                   </div>
                   <button
                     onClick={() => {
-                      setThresholdModal({ siteId: b.siteId, productId: b.productId, unit: prod.stockUnit, current: thr });
-                      setNewThresholdDisplay(prod.stockUnit === 'KG' ? String(thr / 1000) : String(thr));
+                      setThresholdModal({
+                        siteId: b.siteId,
+                        productId: b.productId,
+                        packagingVariantId: b.packagingVariantId,
+                        unit: unitOfBalance(b.packagingVariantId, prod.stockUnit),
+                        current: thr,
+                      });
+                      setNewThresholdDisplay(unitOfBalance(b.packagingVariantId, prod.stockUnit) === 'KG' ? String(thr / 1000) : String(thr));
                     }}
                     className="erp-btn-secondary w-full"
                   >
@@ -799,37 +876,54 @@ export function OwnerStocksAndAnomaliesView() {
                   {state.balances.map((b) => {
                     const prod = state.products.find((p) => p.id === b.productId);
                     if (!prod) return null;
-                    const thr = state.thresholds.find((t) => t.siteId === b.siteId && t.productId === b.productId)?.minQty ?? 0;
+                    const variant = b.packagingVariantId
+                      ? state.packagingVariants.find((v) => v.id === b.packagingVariantId)
+                      : null;
+                    const thr =
+                      state.thresholds.find(
+                        (th) =>
+                          th.siteId === b.siteId &&
+                          th.productId === b.productId &&
+                          (th.packagingVariantId ?? null) === (b.packagingVariantId ?? null)
+                      )?.minQty ?? 0;
                     const low = b.availableQty <= thr;
                     return (
-                      <tr key={`${b.siteId}_${b.productId}`} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                      <tr key={`${b.siteId}_${b.productId}_${b.packagingVariantId ?? 'phys'}`} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-2.5">
                             <ProductThumb src={prod.imageUrl} alt={prod.name} className="w-8 h-8 rounded-lg" />
                             <div>
                               <div className="font-semibold text-slate-900 dark:text-slate-100">{prod.name}</div>
-                              <div className="text-[11px] text-slate-500">{prod.sku} · {prod.stockUnit === 'KG' ? 'Au kg' : 'À la pièce'}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {variant ? `${variant.label} · ${variant.sku}` : `${prod.sku} · ${prod.stockUnit === 'KG' ? 'Au kg' : 'À la pièce'}`}
+                              </div>
                             </div>
                           </div>
                         </td>
                         <td className="py-3 px-4 text-slate-700 dark:text-slate-300">{getSiteName(b.siteId)}</td>
                         <td className={`py-3 px-4 text-right font-mono-num font-semibold ${low ? 'text-amber-700 dark:text-amber-300' : 'text-slate-900 dark:text-slate-100'}`}>
-                          {formatQty(b.availableQty, prod.stockUnit)}
+                          {formatQty(b.availableQty, unitOfBalance(b.packagingVariantId, prod.stockUnit))}
                         </td>
                         <td className="py-3 px-4 text-right font-mono-num text-slate-600 dark:text-slate-400">
-                          {formatQty(b.inTransitQty, prod.stockUnit)}
+                          {formatQty(b.inTransitQty, unitOfBalance(b.packagingVariantId, prod.stockUnit))}
                         </td>
                         <td className="py-3 px-4 text-right font-mono-num text-slate-600 dark:text-slate-400">
-                          {formatQty(b.reservedQty, prod.stockUnit)}
+                          {formatQty(b.reservedQty, unitOfBalance(b.packagingVariantId, prod.stockUnit))}
                         </td>
                         <td className="py-3 px-4 text-right font-mono-num text-slate-700 dark:text-slate-300">
-                          {formatQty(thr, prod.stockUnit)}
+                          {formatQty(thr, unitOfBalance(b.packagingVariantId, prod.stockUnit))}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <button
                             onClick={() => {
-                              setThresholdModal({ siteId: b.siteId, productId: b.productId, unit: prod.stockUnit, current: thr });
-                              setNewThresholdDisplay(prod.stockUnit === 'KG' ? String(thr / 1000) : String(thr));
+                              setThresholdModal({
+                        siteId: b.siteId,
+                        productId: b.productId,
+                        packagingVariantId: b.packagingVariantId,
+                        unit: unitOfBalance(b.packagingVariantId, prod.stockUnit),
+                        current: thr,
+                      });
+                              setNewThresholdDisplay(unitOfBalance(b.packagingVariantId, prod.stockUnit) === 'KG' ? String(thr / 1000) : String(thr));
                             }}
                             className="text-sky-700 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
                           >
@@ -1207,11 +1301,11 @@ export function OwnerStocksAndAnomaliesView() {
         open={Boolean(thresholdModal)}
         onClose={() => setThresholdModal(null)}
         title="Configurer le seuil d’alerte"
-        description={thresholdModal ? `${getProductName(thresholdModal.productId)} · ${getSiteName(thresholdModal.siteId)}` : ''}
+        description={thresholdModal ? `${getProductName(thresholdModal.productId)}${thresholdModal.packagingVariantId ? ` · format ${state.packagingVariants.find((v) => v.id === thresholdModal.packagingVariantId)?.label ?? ''}` : ''} · ${getSiteName(thresholdModal.siteId)}` : ''}
       >
         {thresholdModal && (
           <form onSubmit={handleSaveThreshold} className="space-y-4">
-            <Field label={`Seuil minimum (${thresholdModal.unit === 'KG' ? 'en kilogrammes' : 'en pièces'})`}>
+            <Field label={`Seuil minimum (${thresholdModal.unit === 'KG' ? 'en kilogrammes' : thresholdModal.unit === 'CARTON' ? 'en cartons' : 'en pièces'})`}>
               <input
                 type="number"
                 step={thresholdModal.unit === 'KG' ? '0.1' : '1'}

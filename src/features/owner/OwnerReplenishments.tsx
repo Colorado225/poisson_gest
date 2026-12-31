@@ -23,6 +23,11 @@ export function OwnerReplenishmentsView() {
   const [ownerNote, setOwnerNote] = useState('');
 
   const central = state.sites.find((s) => s.type === 'CENTRAL_WAREHOUSE');
+  const variantShortLabel = (variantId: string | null) => {
+    if (!variantId) return null;
+    const v = state.packagingVariants.find((item) => item.id === variantId);
+    return v ? `${v.label} (${v.sku})` : null;
+  };
   const pendingCount = state.replenishmentRequests.filter((r) => r.status === 'PENDING_OWNER_APPROVAL').length;
   const visibleRequests =
     reqFilter === 'PENDING'
@@ -107,9 +112,14 @@ export function OwnerReplenishmentsView() {
       <MotionGrid className="space-y-4">
         {visibleRequests.map((req) => {
           const centralBal =
-            state.balances.find((b) => b.siteId === central?.id && b.productId === req.productId)?.availableQty ?? 0;
+            state.balances.find(
+              (b) => b.siteId === central?.id && b.productId === req.productId && b.packagingVariantId === req.packagingVariantId
+            )?.availableQty ?? 0;
           const shopBal =
-            state.balances.find((b) => b.siteId === req.targetSiteId && b.productId === req.productId)?.availableQty ?? 0;
+            state.balances.find(
+              (b) =>
+                b.siteId === req.targetSiteId && b.productId === req.productId && b.packagingVariantId === req.packagingVariantId
+            )?.availableQty ?? 0;
 
           return (
             <MotionCard key={req.id} className="p-4 sm:p-5 space-y-4">
@@ -123,7 +133,9 @@ export function OwnerReplenishmentsView() {
                     <span>Par {getUserName(req.proposedBy)}</span>
                   </div>
                   <h3 className="text-base font-bold text-slate-900 dark:text-slate-50 mt-1">
-                    {getProductName(req.productId)} → {getSiteName(req.targetSiteId)}
+                    {getProductName(req.productId)}
+                    {req.packagingVariantId ? ` — ${variantShortLabel(req.packagingVariantId) ?? 'Format'}` : ''} →{' '}
+                    {getSiteName(req.targetSiteId)}
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
                     {req.reason} {req.centralNote ? `· Note central : ${req.centralNote}` : ''}
@@ -296,7 +308,7 @@ export function OwnerReplenishmentsView() {
       >
         {decisionReq && (
           <div className="space-y-4">
-            <Field label={`Quantité autorisée (${decisionReq.unit === 'KG' ? 'kg' : 'pièces'})`} hint={`Proposée par le central : ${formatQty(decisionReq.proposedQty, decisionReq.unit)}`}>
+            <Field label={`Quantité autorisée (${decisionReq.unit === 'KG' ? 'kg' : decisionReq.unit === 'CARTON' ? 'cartons' : 'pièces'})`} hint={`Proposée par le central : ${formatQty(decisionReq.proposedQty, decisionReq.unit)}${decisionReq.packagingVariantId ? ` · format ${variantShortLabel(decisionReq.packagingVariantId) ?? ''}` : ''}`}>
               <input
                 type="number"
                 step={decisionReq.unit === 'KG' ? '0.5' : '1'}

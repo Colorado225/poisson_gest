@@ -902,16 +902,30 @@ function CartonPosView() {
 
   const lines = state.packagingVariants
     .filter((v) => v.isActive)
-    .map((variant) => ({
-      variant,
-      productName: productNameFor(variant.productId),
-      price: priceByVariant.get(variant.id) ?? 0,
-      available: balanceFor(variant.id),
-      qty: cart[variant.id] ?? 0,
-    }));
+    .map((variant) => {
+      const qty = cart[variant.id] ?? 0;
+      const price = priceByVariant.get(variant.id) ?? 0;
+      // Aperçu promotionnel uniquement : le serveur recalcule et revalide
+      // le quota CARTON à l'encaissement.
+      const promoPreview =
+        price > 0 ? findApplicablePromotion(state, siteId, variant.productId, price, 'CARTON') : null;
+      const promoApplicable =
+        promoPreview && qty > 0 && qty <= promoPreview.remainingQuota ? promoPreview : null;
+      return {
+        variant,
+        productName: productNameFor(variant.productId),
+        price,
+        available: balanceFor(variant.id),
+        qty,
+        finalUnitPrice: promoApplicable ? promoApplicable.finalUnitPriceFcfa : price,
+        promoName: promoApplicable?.promotion.name ?? null,
+        promoQuotaShort: Boolean(promoPreview && qty > promoPreview.remainingQuota),
+      };
+    });
 
   const totalCartons = lines.reduce((sum, l) => sum + l.qty, 0);
-  const totalFcfa = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
+  const totalFcfa = lines.reduce((sum, l) => sum + l.qty * l.finalUnitPrice, 0);
+  const totalDiscount = lines.reduce((sum, l) => sum + l.qty * (l.price - l.finalUnitPrice), 0);
 
   const adjust = (variantId: string, delta: number, available: number) => {
     setCart((prev) => {
@@ -967,7 +981,7 @@ function CartonPosView() {
       ) : (
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:col-span-8">
-            {lines.map(({ variant, productName, price, available, qty }) => (
+            {lines.map(({ variant, productName, price, finalUnitPrice, promoName, promoQuotaShort, available, qty }) => (
               <div
                 key={variant.id}
                 className="space-y-3 rounded-3xl border border-[var(--shop-line)] bg-[var(--shop-card)] p-4 shadow-sm"
@@ -978,6 +992,16 @@ function CartonPosView() {
                     <p className="text-sm font-semibold text-teal-700 dark:text-teal-300">
                       {variant.label} · {formatFcfa(price)} / carton
                     </p>
+                    {promoName && (
+                      <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
+                        Promo {promoName} : {formatFcfa(finalUnitPrice)} / carton
+                      </p>
+                    )}
+                    {promoQuotaShort && (
+                      <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                        Quota promotionnel insuffisant pour {qty} carton(s) — tarif normal appliqué.
+                      </p>
+                    )}
                     <p className="font-mono-num text-xs text-[var(--shop-muted)]">
                       {variant.sku} · {available} carton(s) en boutique
                     </p>
@@ -1012,7 +1036,7 @@ function CartonPosView() {
                       </button>
                     </div>
                     <span className="font-mono-num text-sm font-bold text-[var(--shop-ink)]">
-                      {qty > 0 ? formatFcfa(qty * price) : ''}
+                      {qty > 0 ? formatFcfa(qty * finalUnitPrice) : ''}
                     </span>
                   </div>
                 )}
@@ -1033,7 +1057,14 @@ function CartonPosView() {
                       <span>
                         {l.productName} — {l.variant.label} × {l.qty}
                       </span>
-                      <span className="font-mono-num font-bold">{formatFcfa(l.qty * l.price)}</span>
+                      <span className="text-right shrink-0">
+                        <span className="font-mono-num font-bold">{formatFcfa(l.qty * l.finalUnitPrice)}</span>
+                        {l.finalUnitPrice < l.price && (
+                          <span className="block text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                            −{formatFcfa(l.qty * (l.price - l.finalUnitPrice))} ({l.promoName})
+                          </span>
+                        )}
+                      </span>
                     </div>
                   ))}
               </div>
@@ -1054,6 +1085,12 @@ function CartonPosView() {
                 <Smartphone className="h-4 w-4" /> Mobile Money
               </button>
             </div>
+            {totalDiscount > 0 && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-semibold text-teal-700 dark:text-teal-300">Remise promotionnelle</span>
+                <span className="font-mono-num font-bold text-teal-700 dark:text-teal-300">−{formatFcfa(totalDiscount)}</span>
+              </div>
+            )}
             <div className="flex items-center justify-between border-t border-[var(--shop-line)] pt-3">
               <span className="font-bold text-[var(--shop-ink)]">Total net</span>
               <span className="font-mono-num text-xl font-extrabold text-[var(--shop-ink)]">{formatFcfa(totalFcfa)}</span>

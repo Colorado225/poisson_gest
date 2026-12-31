@@ -151,12 +151,49 @@ export function CentralDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => 
 }
 
 export function CentralReceiptsView() {
-  const { state, getProductName, recordSupplierReceipt } = useErp();
+  const { state, getProductName, recordSupplierReceipt, recordPortReceipt } = useErp();
   const [open, setOpen] = useState(false);
   const centralSiteId = state.sites.find((site) => site.type === 'CENTRAL_WAREHOUSE')?.id ?? '';
   const activeVariants = state.packagingVariants.filter((v) => v.isActive);
 
   const [supplierId, setSupplierId] = useState('');
+  const [portOpen, setPortOpen] = useState(false);
+  const [portForm, setPortForm] = useState({
+    supplierName: '',
+    origin: '',
+    variantId: '',
+    cartonsReceived: '10',
+    cartonsCounted: '10',
+    unitCostFcfa: '20000',
+    expiryDate: '',
+  });
+
+  const handlePortSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!portForm.variantId) return;
+    if (
+      await recordPortReceipt({
+        supplierName: portForm.supplierName,
+        origin: portForm.origin,
+        packagingVariantId: portForm.variantId,
+        cartonsReceived: Math.round(Number(portForm.cartonsReceived) || 0),
+        cartonsCounted: Math.round(Number(portForm.cartonsCounted) || 0),
+        unitCostFcfa: Math.round(Number(portForm.unitCostFcfa) || 0),
+        expiryDate: portForm.expiryDate || null,
+      })
+    ) {
+      setPortOpen(false);
+      setPortForm({
+        supplierName: '',
+        origin: '',
+        variantId: '',
+        cartonsReceived: '10',
+        cartonsCounted: '10',
+        unitCostFcfa: '20000',
+        expiryDate: '',
+      });
+    }
+  };
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState([{ variantId: '', qtyCartons: '10', unitCostFcfa: '20000', expiryDate: '' }]);
 
@@ -256,10 +293,22 @@ export function CentralReceiptsView() {
         )}
       </div>
 
-      {state.portReceipts.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Arrivages du port (historique)</h3>
-          <p className="text-xs text-slate-500">Circuit historique en lecture seule — les nouvelles réceptions utilisent le formulaire ci-dessus.</p>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Arrivages du port</h3>
+          <button onClick={() => setPortOpen(true)} className="erp-btn-secondary">
+            <PackagePlus className="w-4 h-4" />
+            Nouvel arrivage port
+          </button>
+        </div>
+        <p className="text-xs text-slate-500">
+          Arrivages directs au port, en cartons entiers par format : le stock compté est créé immédiatement, tout
+          écart avec la quantité déclarée est soumis au propriétaire. Les anciens arrivages en lots physiques
+          restent affichés ci-dessous.
+        </p>
+        {state.portReceipts.length === 0 ? (
+          <p className="text-xs text-slate-500">Aucun arrivage enregistré.</p>
+        ) : (
           <div className="space-y-4">
             {state.portReceipts.map((rcpt) => (
               <div key={rcpt.id} className="erp-card p-4 text-xs text-slate-600 dark:text-slate-300">
@@ -269,12 +318,18 @@ export function CentralReceiptsView() {
                 {' · '}
                 {rcpt.supplierName}
                 {' · '}
-                {rcpt.lines.map((line) => `${getProductName(line.productId)} : ${line.cartonsReceived} cartons`).join(', ')}
+                {rcpt.lines
+                  .map((line) =>
+                    line.packagingVariantId
+                      ? `${variantLabel(line.packagingVariantId)} : ${line.cartonsReceived} carton(s) déclarés, ${line.actualQty} comptés`
+                      : `${getProductName(line.productId)} : ${line.cartonsReceived} cartons (ancien circuit)`
+                  )
+                  .join(', ')}
               </div>
             ))}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Nouvelle réception fournisseur" description="Quantités en cartons entiers par format. Le stock n’entrera qu’après validation du propriétaire.">
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -337,6 +392,95 @@ export function CentralReceiptsView() {
           <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
             <button type="button" onClick={() => setOpen(false)} className="erp-btn-secondary">Annuler</button>
             <button type="submit" className="erp-btn-primary">Enregistrer (validation requise)</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={portOpen}
+        onClose={() => setPortOpen(false)}
+        title="Nouvel arrivage au port"
+        description="Cartons entiers par format : seuls les cartons comptés entrent en stock, immédiatement. Un écart avec la quantité déclarée crée une anomalie soumise au propriétaire."
+      >
+        <form onSubmit={handlePortSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Fournisseur (débarquement)">
+              <input
+                required
+                value={portForm.supplierName}
+                onChange={(e) => setPortForm({ ...portForm, supplierName: e.target.value })}
+                className="erp-input"
+                placeholder="Ex : Pêche Atlantique SARL"
+              />
+            </Field>
+            <Field label="Provenance">
+              <input
+                required
+                value={portForm.origin}
+                onChange={(e) => setPortForm({ ...portForm, origin: e.target.value })}
+                className="erp-input"
+                placeholder="Ex : Port de pêche d’Abidjan"
+              />
+            </Field>
+          </div>
+          <Field label="Format de carton réceptionné">
+            <select
+              required
+              value={portForm.variantId}
+              onChange={(e) => setPortForm({ ...portForm, variantId: e.target.value })}
+              className="erp-input"
+            >
+              <option value="">Sélectionnez un format…</option>
+              {activeVariants.map((variant) => (
+                <option key={variant.id} value={variant.id}>
+                  {variantLabel(variant.id)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Field label="Cartons déclarés">
+              <input
+                type="number"
+                min="1"
+                required
+                value={portForm.cartonsReceived}
+                onChange={(e) => setPortForm({ ...portForm, cartonsReceived: e.target.value })}
+                className="erp-input font-mono-num"
+              />
+            </Field>
+            <Field label="Cartons comptés">
+              <input
+                type="number"
+                min="1"
+                required
+                value={portForm.cartonsCounted}
+                onChange={(e) => setPortForm({ ...portForm, cartonsCounted: e.target.value })}
+                className="erp-input font-mono-num"
+              />
+            </Field>
+            <Field label="Coût d’achat / carton (FCFA)">
+              <input
+                type="number"
+                min="0"
+                required
+                value={portForm.unitCostFcfa}
+                onChange={(e) => setPortForm({ ...portForm, unitCostFcfa: e.target.value })}
+                className="erp-input font-mono-num"
+              />
+            </Field>
+          </div>
+          <Field label="Conservation (FEFO)">
+            <input
+              type="date"
+              value={portForm.expiryDate}
+              onChange={(e) => setPortForm({ ...portForm, expiryDate: e.target.value })}
+              className="erp-input"
+            />
+          </Field>
+          <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
+            <button type="button" onClick={() => setPortOpen(false)} className="erp-btn-secondary">Annuler</button>
+            <button type="submit" className="erp-btn-primary">Enregistrer l’arrivage</button>
           </div>
         </form>
       </Modal>
@@ -535,22 +679,32 @@ export function CentralRequestsView() {
     alertId: null as string | null,
     targetSiteId: shops[0]?.id ?? '',
     productId: state.products[0]?.id ?? '',
+    packagingVariantId: '',
     proposedQtyDisplay: '20',
     reason: '',
     centralNote: '',
   });
 
   const prod = state.products.find((p) => p.id === form.productId);
+  const targetSite = state.sites.find((s) => s.id === form.targetSiteId);
+  const cartonMode = Boolean(targetSite?.cartonSalesActivatedAt);
+  const productVariants = state.packagingVariants.filter((v) => v.productId === form.productId && v.isActive);
+  const variantShortLabel = (variantId: string | null) => {
+    if (!variantId) return null;
+    const v = state.packagingVariants.find((item) => item.id === variantId);
+    return v ? `${v.label} (${v.sku})` : null;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!prod) return;
     const raw = Number(form.proposedQtyDisplay.replace(',', '.'));
-    const stored = prod.stockUnit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
+    const stored = !cartonMode && prod.stockUnit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
     if (
       await proposeReplenishment({
         targetSiteId: form.targetSiteId,
         productId: prod.id,
+        packagingVariantId: cartonMode ? form.packagingVariantId || null : null,
         proposedQty: stored,
         alertId: form.alertId,
         reason: form.reason,
@@ -569,7 +723,7 @@ export function CentralRequestsView() {
         actions={
           <button
             onClick={() => {
-              setForm({ alertId: null, targetSiteId: shops[0]?.id ?? '', productId: state.products[0]?.id ?? '', proposedQtyDisplay: '20', reason: '', centralNote: '' });
+              setForm({ alertId: null, targetSiteId: shops[0]?.id ?? '', productId: state.products[0]?.id ?? '', packagingVariantId: '', proposedQtyDisplay: '20', reason: '', centralNote: '' });
               setOpen(true);
             }}
             className="erp-btn-primary w-full sm:w-auto"
@@ -594,6 +748,7 @@ export function CentralRequestsView() {
                   <div>
                     <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                       {getProductName(a.productId)} · {getSiteName(a.siteId)}
+                      {a.packagingVariantId ? ` · ${variantShortLabel(a.packagingVariantId) ?? 'Format'}` : ''}
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5">{a.note}</div>
                   </div>
@@ -603,7 +758,12 @@ export function CentralRequestsView() {
                         alertId: a.id,
                         targetSiteId: a.siteId,
                         productId: a.productId,
-                        proposedQtyDisplay: p && a.indicatedQty ? String(p.stockUnit === 'KG' ? a.indicatedQty / 1000 : a.indicatedQty) : '20',
+                        packagingVariantId: a.packagingVariantId ?? '',
+                        proposedQtyDisplay: a.packagingVariantId
+                          ? String(a.indicatedQty ?? 10)
+                          : p && a.indicatedQty
+                            ? String(p.stockUnit === 'KG' ? a.indicatedQty / 1000 : a.indicatedQty)
+                            : '20',
                         reason: a.note,
                         centralNote: '',
                       });
@@ -632,7 +792,7 @@ export function CentralRequestsView() {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="font-mono-num font-bold text-slate-900 dark:text-slate-100">{r.reference}</div>
-                  <div className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 truncate">{getProductName(r.productId)}</div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 truncate">{getProductName(r.productId)}{r.packagingVariantId ? ` — ${variantShortLabel(r.packagingVariantId) ?? 'Format'}` : ''}</div>
                   <div className="text-[11px] text-slate-500">{getSiteName(r.targetSiteId)}</div>
                 </div>
                 <StatusText tone={r.status === 'PENDING_OWNER_APPROVAL' ? 'warning' : r.status === 'REJECTED' ? 'danger' : 'success'}>
@@ -669,7 +829,7 @@ export function CentralRequestsView() {
                 <tr key={r.id}>
                   <td className="py-3 px-4 font-mono-num font-semibold">{r.reference}</td>
                   <td className="py-3 px-4">
-                    <div className="font-semibold text-slate-900 dark:text-slate-100">{getProductName(r.productId)}</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100">{getProductName(r.productId)}{r.packagingVariantId ? ` — ${variantShortLabel(r.packagingVariantId) ?? 'Format'}` : ''}</div>
                     <div className="text-[11px] text-slate-500">{getSiteName(r.targetSiteId)}</div>
                   </td>
                   <td className="py-3 px-4 text-right font-mono-num">{formatQty(r.proposedQty, r.unit)}</td>
@@ -697,15 +857,27 @@ export function CentralRequestsView() {
               </select>
             </Field>
             <Field label="Produit">
-              <select value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} className="erp-input">
+              <select value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value, packagingVariantId: '' })} className="erp-input">
                 {state.products.map((p) => (
                   <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
             </Field>
           </div>
-          <Field label={`Quantité proposée (${prod?.stockUnit === 'KG' ? 'kg' : 'pièces'})`}>
-            <input type="number" step={prod?.stockUnit === 'KG' ? '0.5' : '1'} min="1" required value={form.proposedQtyDisplay} onChange={(e) => setForm({ ...form, proposedQtyDisplay: e.target.value })} className="erp-input font-mono-num" />
+          {cartonMode && (
+            <Field label="Format de carton" hint="Boutique activée aux ventes cartons : la proposition porte sur ce format précis.">
+              <select required value={form.packagingVariantId} onChange={(e) => setForm({ ...form, packagingVariantId: e.target.value })} className="erp-input">
+                <option value="">Sélectionnez un format…</option>
+                {productVariants.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label} ({v.sku}) · {(v.netWeightGrams / 1000).toString().replace('.', ',')} kg
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <Field label={`Quantité proposée (${cartonMode ? 'cartons' : prod?.stockUnit === 'KG' ? 'kg' : 'pièces'})`}>
+            <input type="number" step={!cartonMode && prod?.stockUnit === 'KG' ? '0.5' : '1'} min="1" required value={form.proposedQtyDisplay} onChange={(e) => setForm({ ...form, proposedQtyDisplay: e.target.value })} className="erp-input font-mono-num" />
           </Field>
           <Field label="Motif">
             <input required value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} className="erp-input" placeholder="Ex : Stock boutique sous le seuil" />
@@ -728,6 +900,11 @@ export function CentralTransfersView() {
   const [dispatching, setDispatching] = useState<StockTransfer | null>(null);
   const [slipTransfer, setSlipTransfer] = useState<StockTransfer | null>(null);
   const [qtyDisplay, setQtyDisplay] = useState('');
+  const variantShortLabel = (variantId: string | null) => {
+    if (!variantId) return null;
+    const v = state.packagingVariants.find((item) => item.id === variantId);
+    return v ? `${v.label} (${v.sku})` : null;
+  };
 
   const handleDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -757,7 +934,7 @@ export function CentralTransfersView() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-mono-num font-bold text-slate-900 dark:text-slate-100">{tr.reference}</div>
-                    <div className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 truncate">{getProductName(tr.productId)}</div>
+                    <div className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 truncate">{getProductName(tr.productId)}{tr.packagingVariantId ? ` — ${variantShortLabel(tr.packagingVariantId) ?? 'Format'}` : ''}</div>
                     <div className="text-[11px] text-slate-500">{getSiteName(tr.destinationSiteId)}</div>
                   </div>
                   <StatusText tone={tr.status === 'PREPARING' ? 'warning' : tr.status === 'DISCREPANCY' ? 'danger' : 'success'}>
@@ -824,7 +1001,7 @@ export function CentralTransfersView() {
                     <tr key={tr.id}>
                       <td className="py-3 px-4 font-mono-num font-semibold">{tr.reference}</td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100">{getProductName(tr.productId)}</div>
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">{getProductName(tr.productId)}{tr.packagingVariantId ? ` — ${variantShortLabel(tr.packagingVariantId) ?? 'Format'}` : ''}</div>
                         <div className="text-[11px] text-slate-500">{getSiteName(tr.destinationSiteId)}</div>
                       </td>
                       <td className="py-3 px-4 text-right font-mono-num">{formatQty(tr.approvedQty, tr.unit)}</td>
@@ -873,10 +1050,10 @@ export function CentralTransfersView() {
         </>
       )}
 
-      <Modal open={Boolean(dispatching)} onClose={() => setDispatching(null)} title="Confirmer l’expédition" description={dispatching ? `Plafond approuvé par le propriétaire : ${formatQty(dispatching.approvedQty, dispatching.unit)}` : ''}>
+      <Modal open={Boolean(dispatching)} onClose={() => setDispatching(null)} title="Confirmer l’expédition" description={dispatching ? `${dispatching.reference} · ${getProductName(dispatching.productId)}${dispatching.packagingVariantId ? ` — ${variantShortLabel(dispatching.packagingVariantId) ?? 'Format'}` : ''} · plafond approuvé : ${formatQty(dispatching.approvedQty, dispatching.unit)}` : ''}>
         {dispatching && (
           <form onSubmit={handleDispatch} className="space-y-4">
-            <Field label={`Quantité à expédier (${dispatching.unit === 'KG' ? 'kg' : 'pièces'})`}>
+            <Field label={`Quantité à expédier (${dispatching.unit === 'KG' ? 'kg' : dispatching.unit === 'CARTON' ? 'cartons' : 'pièces'})`}>
               <input type="number" step={dispatching.unit === 'KG' ? '0.5' : '1'} min="0.5" required value={qtyDisplay} onChange={(e) => setQtyDisplay(e.target.value)} className="erp-input font-mono-num" />
             </Field>
             <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
@@ -900,6 +1077,12 @@ export function CentralTransfersView() {
                 <span className="text-slate-500">Produit</span>
                 <span className="font-semibold text-slate-900 dark:text-slate-100">{getProductName(slipTransfer.productId)}</span>
               </div>
+              {slipTransfer.packagingVariantId && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Format</span>
+                  <span className="font-semibold">{variantShortLabel(slipTransfer.packagingVariantId) ?? '—'}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-slate-500">Destination</span>
                 <span className="font-semibold">{getSiteName(slipTransfer.destinationSiteId)}</span>
