@@ -1,8 +1,9 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import { LoginView, type DemoAccount } from '@/components/auth/LoginView';
+import { LoginView, type DemoAccount, type PublicSite } from '@/components/auth/LoginView';
 import { redirectIfAuthenticated } from '@/server/auth/guards';
 import { isDemoMode } from '@/server/auth/session';
+import { listPublicSites } from '@/server/services/organization.service';
 import { getDb } from '@/server/db/client';
 import { sites, users } from '@/server/db/schema';
 import { and, eq } from 'drizzle-orm';
@@ -37,6 +38,20 @@ async function listDemoAccounts(): Promise<DemoAccount[]> {
   }));
 }
 
+/**
+ * Établissements réels affichés sur l'écran de connexion (aucun libellé codé
+ * en dur) : la liste suit automatiquement les créations du propriétaire.
+ */
+async function listLoginSites(): Promise<PublicSite[]> {
+  try {
+    const rows = await listPublicSites();
+    return rows.map((s) => ({ code: s.code, name: s.name, type: s.type }));
+  } catch (error) {
+    console.warn('[connexion] établissements publics indisponibles :', (error as Error).message);
+    return [];
+  }
+}
+
 export default async function LoginPage() {
   await redirectIfAuthenticated();
   let demoAccounts: DemoAccount[] = [];
@@ -48,5 +63,6 @@ export default async function LoginPage() {
     console.warn('[connexion] comptes de démonstration indisponibles :', (error as Error).message);
     demoAccounts = [];
   }
-  return <LoginView demoAccounts={demoAccounts} />;
+  const loginSites = await listLoginSites();
+  return <LoginView demoAccounts={demoAccounts} sites={loginSites} />;
 }

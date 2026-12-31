@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createSite, listSites } from '@/server/services/organization.service';
+import { createSite, listPublicSites, listSites } from '@/server/services/organization.service';
 import { verifyPassword } from '@/server/auth/password';
 import { auditLogs, siteUserAssignments, sites, users } from '@/server/db/schema';
 import { bootstrap, type TestContext } from './helpers/context';
@@ -133,5 +133,13 @@ describe('P. Création atomique établissement + responsable', () => {
       .from(auditLogs)
       .where(eq(auditLogs.entityId, result.data.managerUserId));
     expect(userAudits.some((row) => row.action === 'USER_CREATED')).toBe(true);
+  });
+
+  it('P8 — listPublicSites reflète la base : actifs uniquement, entrepôt d’abord', async () => {
+    const rows = await listPublicSites();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((s) => s.isActive)).toBe(true);
+    expect(rows[0]?.type).toBe('CENTRAL_WAREHOUSE');
+    expect(rows.map((s) => s.code)).toContain('SHOP_C');
   });
 });
