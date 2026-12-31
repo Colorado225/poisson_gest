@@ -30,6 +30,14 @@ export const organizations = pgTable(
     address: text('address').notNull().default(''),
     vatRatePercent: integer('vat_rate_percent').notNull().default(0),
     receiptFooter: text('receipt_footer').notNull().default(''),
+    /**
+     * Bascule du modèle carton : tant que cette date est NULL, le nouveau POS
+     * carton ne peut pas être utilisé en production ; une fois renseignée
+     * (validation propriétaire, Phase 8), les nouvelles ventes KG/PIECE sont
+     * rejetées par le serveur. Posée dès la Phase 1 pour éviter une migration
+     * ultérieure dédiée.
+     */
+    cartonSalesActivatedAt: timestamp('carton_sales_activated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

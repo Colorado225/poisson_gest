@@ -30,7 +30,11 @@ const receiptSchema = z.object({
   notes: z.string().trim().max(400).default(''),
 });
 
-const UNIT_LABEL: Record<'PIECE' | 'KG', string> = { PIECE: 'pièces', KG: 'grammes' };
+const UNIT_LABEL: Record<'PIECE' | 'KG' | 'CARTON', string> = {
+  PIECE: 'pièces',
+  KG: 'grammes',
+  CARTON: 'cartons',
+};
 
 /**
  * Enregistrement d'un arrivage au port.

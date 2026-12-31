@@ -12,7 +12,7 @@ import {
   promotions,
   sites,
 } from '../db/schema';
-import type { DiscountType, PromotionStatus } from '@/lib/erp/types';
+import type { DiscountType, PromotionStatus, StockUnit } from '@/lib/erp/types';
 import type { Actor } from '../policies/permissions';
 import { assertPermission, BusinessRuleError } from '../policies/permissions';
 import { computeDiscountPerUnit } from '@/lib/money';
@@ -77,7 +77,7 @@ export async function createPromotion(actor: Actor, input: unknown): Promise<Res
       }
 
       // Périmètre catalogue.
-      let targetProducts: { id: string; stockUnit: 'PIECE' | 'KG'; categoryId: string; name: string }[] = [];
+      let targetProducts: { id: string; stockUnit: StockUnit; categoryId: string; name: string }[] = [];
       let categoryId: string | null = null;
 
       if (parsed.data.targetScope === 'CATEGORY') {
@@ -130,8 +130,8 @@ export async function createPromotion(actor: Actor, input: unknown): Promise<Res
        * les deux modes de vente, chaque quota conservant son unité. Sans
        * quota spécifique, l'ancien `quotaPerSite` vise l'unité de stock.
        */
-      const quotaAllocationsFor = (product: { stockUnit: 'PIECE' | 'KG' }): { unit: 'PIECE' | 'KG'; quota: number }[] => {
-        const allocations: { unit: 'PIECE' | 'KG'; quota: number }[] = [];
+      const quotaAllocationsFor = (product: { stockUnit: StockUnit }): { unit: StockUnit; quota: number }[] => {
+        const allocations: { unit: StockUnit; quota: number }[] = [];
         if (parsed.data.quotaPiecePerSite !== undefined) {
           allocations.push({ unit: 'PIECE', quota: parsed.data.quotaPiecePerSite });
         }
@@ -279,7 +279,7 @@ export type ApplicablePromotion = {
   discountValue: number;
   allocationId: string;
   remainingQuota: number;
-  unit: 'PIECE' | 'KG';
+  unit: StockUnit;
 };
 
 /**

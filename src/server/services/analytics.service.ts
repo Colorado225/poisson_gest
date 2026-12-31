@@ -19,6 +19,7 @@ import {
   stockBalances,
 } from '../db/schema';
 import type { Actor } from '../policies/permissions';
+import type { StockUnit } from '@/lib/erp/types';
 import { assertPermission } from '../policies/permissions';
 import { computeCoverageDays, computeSellThroughRate } from '@/lib/money';
 import { fail, ok, type Result } from './result';
@@ -28,7 +29,7 @@ export type AnalyticsPeriod = { from: Date; to: Date };
 export type ProductPerformance = {
   productId: string;
   productName: string;
-  unit: 'PIECE' | 'KG';
+  unit: StockUnit;
   quantitySold: number;
   revenueFcfa: number;
   cogsFcfa: number;
@@ -54,7 +55,7 @@ export type SitePerformance = {
 export type SellThroughRow = {
   productId: string;
   productName: string;
-  unit: 'PIECE' | 'KG';
+  unit: StockUnit;
   soldQty: number;
   availableQty: number;
   ratePercent: number | null;

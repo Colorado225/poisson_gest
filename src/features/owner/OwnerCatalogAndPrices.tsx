@@ -526,6 +526,258 @@ export function OwnerCatalogView() {
   );
 }
 
+/**
+ * Formats de cartons & prix par carton (Phase 1 de la migration cartons).
+ * Le propriétaire configure chaque format (référence, poids net nominal) et
+ * publie son prix de vente par carton. Les anciens tarifs pièce/kg ci-dessus
+ * restent affichés pour l'historique ; les nouvelles ventes cartons
+ * (Phase 3) utiliseront exclusivement ces prix par format.
+ */
+function OwnerCartonFormatsSection() {
+  const {
+    state,
+    createPackagingVariant,
+    updateCartonPrice,
+    togglePackagingVariant,
+    notifyToast,
+  } = useErp();
+  const [form, setForm] = useState({
+    productId: state.products[0]?.id ?? '',
+    sku: '',
+    label: '',
+    weightKg: '',
+    pieces: '',
+    description: '',
+  });
+  const [priceVariantId, setPriceVariantId] = useState<string | null>(null);
+  const [priceAmount, setPriceAmount] = useState('');
+  const [priceReason, setPriceReason] = useState('');
+
+  const formatWeight = (grams: number) =>
+    `${(grams / 1000).toString().replace('.', ',')} kg`;
+
+  const openPrice = (variantId: string, currentPrice: number) => {
+    setPriceVariantId(variantId);
+    setPriceAmount(currentPrice > 0 ? String(currentPrice) : '');
+    setPriceReason('');
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const weightGrams = Math.round(Number(form.weightKg.replace(',', '.')) * 1000);
+    if (!Number.isFinite(weightGrams) || weightGrams <= 0) {
+      notifyToast('error', 'Indiquez un poids net strictement positif.');
+      return;
+    }
+    if (
+      await createPackagingVariant({
+        productId: form.productId,
+        sku: form.sku,
+        label: form.label,
+        netWeightGrams: weightGrams,
+        piecesCount: form.pieces.trim() === '' ? null : Number(form.pieces),
+        description: form.description,
+      })
+    ) {
+      setForm({ ...form, sku: '', label: '', weightKg: '', pieces: '', description: '' });
+    }
+  };
+
+  const handlePrice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!priceVariantId) return;
+    if (
+      await updateCartonPrice({
+        packagingVariantId: priceVariantId,
+        priceAmount: Number(priceAmount),
+        reason: priceReason,
+      })
+    ) {
+      setPriceVariantId(null);
+      setPriceAmount('');
+      setPriceReason('');
+    }
+  };
+
+  return (
+    <div className="erp-card overflow-hidden">
+      <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-2">
+        <Package className="w-4 h-4 text-slate-500" />
+        <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          Formats de cartons &amp; prix par carton
+        </h2>
+      </div>
+
+      <form onSubmit={handleCreate} className="px-5 py-4 border-b border-[var(--border-subtle)] space-y-3">
+        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+          Nouveau format pour un produit
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <Field label="Produit">
+            <select
+              required
+              value={form.productId}
+              onChange={(e) => setForm({ ...form, productId: e.target.value })}
+              className="erp-input"
+            >
+              {state.products.map((prod) => (
+                <option key={prod.id} value={prod.id}>
+                  {prod.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Référence du format (SKU)">
+            <input
+              required
+              value={form.sku}
+              onChange={(e) => setForm({ ...form, sku: e.target.value })}
+              className="erp-input"
+              placeholder="Ex : TIL-12KG"
+            />
+          </Field>
+          <Field label="Libellé du format">
+            <input
+              required
+              value={form.label}
+              onChange={(e) => setForm({ ...form, label: e.target.value })}
+              className="erp-input"
+              placeholder="Ex : Carton 12 kg"
+            />
+          </Field>
+          <Field label="Poids net nominal (kg)">
+            <input
+              required
+              type="number"
+              min="0.1"
+              step="0.1"
+              value={form.weightKg}
+              onChange={(e) => setForm({ ...form, weightKg: e.target.value })}
+              className="erp-input font-mono-num"
+              placeholder="12"
+            />
+          </Field>
+          <Field label="Poissons indicatifs par carton (optionnel)">
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={form.pieces}
+              onChange={(e) => setForm({ ...form, pieces: e.target.value })}
+              className="erp-input font-mono-num"
+              placeholder="Sans objet"
+            />
+          </Field>
+          <Field label="Description (optionnel)">
+            <input
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              className="erp-input"
+              placeholder="Précision éventuelle"
+            />
+          </Field>
+        </div>
+        <button type="submit" className="erp-btn-primary inline-flex items-center gap-1">
+          <Plus className="w-3.5 h-3.5" /> Créer le format
+        </button>
+      </form>
+
+      <div className="divide-y divide-[var(--border-subtle)]">
+        {state.products.map((prod) => {
+          const variants = state.packagingVariants.filter((v) => v.productId === prod.id);
+          if (variants.length === 0) return null;
+          return (
+            <div key={prod.id} className="px-5 py-4 space-y-2">
+              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{prod.name}</div>
+              {variants.map((variant) => {
+                const current = state.cartonPriceVersions.find(
+                  (pv) => pv.packagingVariantId === variant.id && pv.effectiveTo === null
+                );
+                const historyCount = state.cartonPriceVersions.filter(
+                  (pv) => pv.packagingVariantId === variant.id
+                ).length;
+                return (
+                  <div key={variant.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {variant.label} · <span className="font-mono-num">{variant.sku}</span> ·{' '}
+                      {formatWeight(variant.netWeightGrams)}
+                      {variant.piecesCount ? ` · ~${variant.piecesCount} poissons` : ''}
+                    </span>
+                    <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
+                      {current ? formatFcfa(current.priceAmountFcfa) : 'Prix non défini'}
+                    </span>
+                    <span className="text-slate-500">
+                      {variant.isActive ? 'Actif' : 'Inactif'}
+                      {historyCount > 0 ? ` · ${historyCount} version(s) de prix` : ''}
+                    </span>
+                    <span className="inline-flex items-center gap-3">
+                      <button
+                        onClick={() => openPrice(variant.id, current?.priceAmountFcfa ?? 0)}
+                        className="text-sky-700 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+                      >
+                        {current ? 'Modifier le prix' : 'Définir le prix'}
+                      </button>
+                      <button
+                        onClick={() => togglePackagingVariant(variant.id)}
+                        className="text-sky-700 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+                      >
+                        {variant.isActive ? 'Désactiver' : 'Réactiver'}
+                      </button>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+        {state.packagingVariants.length === 0 && (
+          <div className="px-5 py-4 text-xs text-slate-500">
+            Aucun format de carton configuré pour le moment. Créez un premier format ci-dessus
+            (ex. carton 12 kg), puis définissez son prix par carton.
+          </div>
+        )}
+      </div>
+
+      <Modal
+        open={Boolean(priceVariantId)}
+        onClose={() => setPriceVariantId(null)}
+        title="Prix du carton"
+        description="Le nouveau prix s'applique aux ventes futures de ce format uniquement. Les versions précédentes restent archivées et les anciennes ventes ne changent jamais."
+      >
+        <form onSubmit={handlePrice} className="space-y-4">
+          <Field label="Nouveau prix par carton (FCFA)">
+            <input
+              required
+              type="number"
+              min="1"
+              step="1"
+              value={priceAmount}
+              onChange={(e) => setPriceAmount(e.target.value)}
+              className="erp-input font-mono-num"
+            />
+          </Field>
+          <Field label="Motif (optionnel)">
+            <input
+              value={priceReason}
+              onChange={(e) => setPriceReason(e.target.value)}
+              className="erp-input"
+              placeholder="Ex : Revalorisation trimestrielle"
+            />
+          </Field>
+          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setPriceVariantId(null)} className="erp-btn-secondary">
+              Annuler
+            </button>
+            <button type="submit" className="erp-btn-primary">
+              Publier le prix
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
 export function OwnerPricesView() {
   const { state, getActivePrices, getUserName, updatePrice, notifyToast } = useErp();
   const [editProdId, setEditProdId] = useState<string | null>(null);
@@ -768,6 +1020,8 @@ export function OwnerPricesView() {
           </table>
         </div>
       </div>
+
+      <OwnerCartonFormatsSection />
 
       <Modal
         open={Boolean(editProdId)}

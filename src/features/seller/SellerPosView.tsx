@@ -293,8 +293,8 @@ function PosProductTile({
   available: number;
   threshold: number;
   prices: { PIECE: number; KG: number };
-  modeUnit: StockUnit;
-  onModeUnitChange: (unit: StockUnit) => void;
+  modeUnit: 'PIECE' | 'KG';
+  onModeUnitChange: (unit: 'PIECE' | 'KG') => void;
   normalPrice: number;
   promo: Promo | null;
   inCartQty: number;
@@ -450,7 +450,7 @@ function PosProductTile({
 
         {/* Choix du mode de vente par ligne : à la pièce ou au kilo. */}
         <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[var(--shop-surface-2)] p-1" role="radiogroup" aria-label={`Mode de vente pour ${prod.name}`}>
-          {(['PIECE', 'KG'] as StockUnit[]).map((unit) => {
+          {(['PIECE', 'KG'] as const).map((unit) => {
             const selected = modeUnit === unit;
             const unitPrice = prices[unit];
             return (
@@ -875,7 +875,7 @@ export function SellerPosView() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
   const [weightInputs, setWeightInputs] = useState<Record<string, string>>({});
-  const [saleModes, setSaleModes] = useState<Record<string, StockUnit>>({});
+  const [saleModes, setSaleModes] = useState<Record<string, 'PIECE' | 'KG'>>({});
   const [receiptSale, setReceiptSale] = useState<Sale | null>(null);
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState<string>('ALL');
@@ -969,7 +969,8 @@ export function SellerPosView() {
       cart.flatMap((item) => {
         const prod = state.products.find((p) => p.id === item.productId);
         if (!prod) return [];
-        const saleUnit = item.unit ?? prod.stockUnit;
+        // Produits historiques PIECE/KG (le POS carton arrive en Phase 3).
+        const saleUnit = (item.unit ?? prod.stockUnit) as 'PIECE' | 'KG';
         const normalPrice = getActivePrices(prod.id)[saleUnit];
         const promo = findApplicablePromotion(state, siteId, prod.id, normalPrice, saleUnit);
         const unitMult = saleUnit === 'KG' ? item.qty / 1000 : item.qty;

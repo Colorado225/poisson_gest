@@ -5,6 +5,8 @@ import type { Result } from './result';
 import { fail, ok } from './result';
 import * as catalog from './catalog.service';
 import * as pricing from './pricing.service';
+import * as cartonCatalog from './carton-catalog.service';
+import * as cartonPricing from './carton-pricing.service';
 import * as receipts from './port-receipt.service';
 import * as stockCounts from './stock-count.service';
 import * as replenishment from './replenishment.service';
@@ -35,6 +37,10 @@ const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('UPDATE_PRICE'), input: z.unknown() }),
   z.object({ type: z.literal('UPDATE_PACKAGING'), input: z.unknown() }),
   z.object({ type: z.literal('UPDATE_THRESHOLD'), input: z.unknown() }),
+  z.object({ type: z.literal('CREATE_PACKAGING_VARIANT'), input: z.unknown() }),
+  z.object({ type: z.literal('UPDATE_PACKAGING_VARIANT'), input: z.unknown() }),
+  z.object({ type: z.literal('TOGGLE_PACKAGING_VARIANT'), input: z.object({ variantId: z.uuid() }) }),
+  z.object({ type: z.literal('UPDATE_CARTON_PRICE'), input: z.unknown() }),
   z.object({ type: z.literal('RECORD_PORT_RECEIPT'), input: z.unknown() }),
   z.object({ type: z.literal('RECORD_DAILY_COUNT'), input: z.unknown() }),
   z.object({ type: z.literal('RESOLVE_ANOMALY'), input: z.unknown() }),
@@ -95,6 +101,14 @@ export async function runCommand(actor: Actor, raw: unknown): Promise<Result<Com
         return pricing.updatePackaging(actor, command.input);
       case 'UPDATE_THRESHOLD':
         return pricing.updateThreshold(actor, command.input);
+      case 'CREATE_PACKAGING_VARIANT':
+        return cartonCatalog.createPackagingVariant(actor, command.input);
+      case 'UPDATE_PACKAGING_VARIANT':
+        return cartonCatalog.updatePackagingVariant(actor, command.input);
+      case 'TOGGLE_PACKAGING_VARIANT':
+        return cartonCatalog.togglePackagingVariant(actor, command.input.variantId);
+      case 'UPDATE_CARTON_PRICE':
+        return cartonPricing.updateCartonPrice(actor, command.input);
       case 'RECORD_PORT_RECEIPT':
         return receipts.recordPortReceipt(actor, command.input);
       case 'RECORD_DAILY_COUNT':

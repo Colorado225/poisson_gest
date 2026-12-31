@@ -113,7 +113,8 @@ export async function updatePrice(actor: Actor, input: unknown): Promise<Result<
     if (data.priceByPieceFcfa !== undefined) desired.set('PIECE', data.priceByPieceFcfa);
     if (data.priceByKgFcfa !== undefined) desired.set('KG', data.priceByKgFcfa);
     if (data.priceAmountFcfa !== undefined) {
-      const legacyUnit: PriceUnit = data.unit ?? product.stockUnit;
+      const legacyUnit: PriceUnit =
+        data.unit ?? (product.stockUnit === 'KG' ? 'KG' : 'PIECE');
       const existing = desired.get(legacyUnit);
       if (existing !== undefined && existing !== data.priceAmountFcfa) {
         return fail('Montants contradictoires pour la même unité de tarif.');

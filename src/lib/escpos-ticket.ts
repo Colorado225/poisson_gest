@@ -30,7 +30,7 @@ export type EscPosSourceTicket = {
   };
   lines: {
     productName: string;
-    unit: 'PIECE' | 'KG';
+    unit: 'PIECE' | 'KG' | 'CARTON';
     qty: number;
     finalUnitPriceFcfa: number;
     lineDiscountTotalFcfa: number;
