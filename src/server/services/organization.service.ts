@@ -140,6 +140,7 @@ export async function listSites(organizationId: string): Promise<Site[]> {
     type: row.type,
     location: row.location,
     isActive: row.isActive,
+    cartonSalesActivatedAt: row.cartonSalesActivatedAt?.toISOString() ?? null,
   }));
 }
 
@@ -315,5 +316,92 @@ export async function createSite(
       return fail('Cette adresse email est déjà utilisée.');
     }
     return fail((error as Error).message);
+  }
+}
+
+const cartonActivationSchema = z.object({
+  siteId: z.uuid(),
+  activated: z.boolean(),
+  reason: z.string().trim().max(300).default(''),
+});
+
+/**
+ * Phase 8 — bascule POS carton boutique par boutique (propriétaire seul).
+ *
+ * Activer une boutique : createCartonSale y devient autorisé et les
+ * NOUVELLES ventes legacy PIECE/KG y sont refusées (createSale) ; le stock
+ * initial ne peut plus y être ouvert. Désactiver = retour arrière documenté
+ * de l'audit : la boutique rouvre les ventes legacy et referme le POS carton.
+ * L'historique des deux modes reste toujours consultable. Idempotent.
+ */
+export async function setSiteCartonSalesActivation(
+  actor: Actor,
+  input: unknown
+): Promise<Result<{ siteId: string; activated: boolean; activatedAt: string | null }>> {
+  try {
+    assertPermission(actor, 'CARTON_SALES_ACTIVATE');
+  } catch (error) {
+    return fail((error as Error).message);
+  }
+  const parsed = cartonActivationSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Activation invalide.');
+
+  const db = await getDb();
+  try {
+    return await db.transaction(async (tx) => {
+      const txDb = tx as unknown as Database;
+      const [site] = await txDb
+        .select()
+        .from(sites)
+        .where(and(eq(sites.id, parsed.data.siteId), eq(sites.organizationId, actor.organizationId)))
+        .limit(1);
+      if (!site) throw new BusinessRuleError('Établissement introuvable dans votre organisation.');
+      if (site.type !== 'SHOP') {
+        throw new BusinessRuleError(
+          'L’entrepôt central n’a pas de caisse : seules les boutiques peuvent basculer vers les ventes en cartons.'
+        );
+      }
+
+      const currentlyActivated = site.cartonSalesActivatedAt !== null;
+      if (parsed.data.activated === currentlyActivated) {
+        return ok({
+          siteId: site.id,
+          activated: currentlyActivated,
+          activatedAt: site.cartonSalesActivatedAt?.toISOString() ?? null,
+        });
+      }
+      if (parsed.data.activated && !site.isActive) {
+        throw new BusinessRuleError(
+          `La boutique ${site.name} est inactive : réactivez-la avant d’activer les ventes en cartons.`
+        );
+      }
+
+      const nextDate = parsed.data.activated ? new Date() : null;
+      await txDb
+        .update(sites)
+        .set({ cartonSalesActivatedAt: nextDate })
+        .where(eq(sites.id, site.id));
+
+      const reasonSuffix = parsed.data.reason ? ` Motif : ${parsed.data.reason}` : '';
+      await recordAudit(
+        {
+          actor,
+          action: parsed.data.activated ? 'SITE_CARTON_SALES_ACTIVATED' : 'SITE_CARTON_SALES_DEACTIVATED',
+          entityType: 'site',
+          entityId: site.id,
+          summary: parsed.data.activated
+            ? `Ventes en cartons activées pour la boutique ${site.name} (${site.code}) : POS carton ouvert, nouvelles ventes pièce/kilo fermées.${reasonSuffix}`
+            : `Ventes en cartons désactivées pour la boutique ${site.name} (${site.code}) : retour aux ventes pièce/kilo, POS carton fermé.${reasonSuffix}`,
+        },
+        txDb
+      );
+      return ok({
+        siteId: site.id,
+        activated: parsed.data.activated,
+        activatedAt: nextDate?.toISOString() ?? null,
+      });
+    });
+  } catch (error) {
+    return fail(toUserMessage(error));
   }
 }

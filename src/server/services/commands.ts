@@ -90,6 +90,7 @@ const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('MARK_MESSAGE_READ'), input: z.object({ messageId: z.uuid() }) }),
   z.object({ type: z.literal('CREATE_USER'), input: z.unknown() }),
   z.object({ type: z.literal('CREATE_SITE'), input: z.unknown() }),
+  z.object({ type: z.literal('SET_SITE_CARTON_ACTIVATION'), input: z.unknown() }),
   z.object({ type: z.literal('TOGGLE_USER_ACTIVE'), input: z.object({ userId: z.uuid() }) }),
   z.object({ type: z.literal('UPDATE_ORGANIZATION_SETTINGS'), input: z.unknown() }),
 ]);
@@ -219,6 +220,8 @@ export async function runCommand(actor: Actor, raw: unknown): Promise<Result<Com
         return usersService.createUser(actor, command.input);
       case 'CREATE_SITE':
         return organization.createSite(actor, command.input);
+      case 'SET_SITE_CARTON_ACTIVATION':
+        return organization.setSiteCartonSalesActivation(actor, command.input);
       case 'TOGGLE_USER_ACTIVE':
         return usersService.toggleUserActive(actor, command.input.userId);
       case 'UPDATE_ORGANIZATION_SETTINGS':

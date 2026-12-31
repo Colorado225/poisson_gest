@@ -127,6 +127,20 @@
       "when": 1798718755012,
       "tag": "0017_supplier_costing",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798725328239,
+      "tag": "0018_site_carton_activation",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798725452559,
+      "tag": "0019_messaging_scope_text",
+      "breakpoints": true
     }
   ]
 }

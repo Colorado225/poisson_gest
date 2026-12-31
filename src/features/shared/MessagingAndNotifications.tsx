@@ -5,7 +5,7 @@ import { useErp } from '../../lib/erp/store';
 import { formatDateTime, SPRING_SNAPPY, STAGGER_CONTAINER } from '../../lib/erp/format';
 import { EmptyState, Field, MotionCard, MotionGrid, PageHeader } from '../../components/ui/Primitives';
 
-function getScopeLabel(scope: string): string {
+function getScopeLabel(scope: string, sites: { code: string; name: string }[]): string {
   switch (scope) {
     case 'ALL':
       return 'Tous';
@@ -13,12 +13,11 @@ function getScopeLabel(scope: string): string {
       return 'Direction (propriétaire)';
     case 'CENTRAL':
       return 'Entrepôt central';
-    case 'SHOP_A':
-      return 'Boutique A — Cocody';
-    case 'SHOP_B':
-      return 'Boutique B — Yopougon';
-    default:
-      return scope;
+    default: {
+      // Phase 8 (R10) : le scope d'une boutique est son code fonctionnel réel.
+      const site = sites.find((s) => s.code === scope);
+      return site ? site.name : scope;
+    }
   }
 }
 
@@ -28,34 +27,38 @@ export function MessagesView() {
   const [body, setBody] = useState('');
   const [filterMode, setFilterMode] = useState<'ALL' | 'UNREAD'>('ALL');
 
-  const mySiteCode = state.sites.find((s) => s.id === currentUser?.assignedSiteId)?.code;
+  const mySite = state.sites.find((s) => s.id === currentUser?.assignedSiteId);
 
   const recipientOptions = useMemo(() => {
     if (!currentUser) return [];
+    // Phase 8 (R10) : options boutiques dérivées des établissements réels
+    // (leur scope est leur code fonctionnel), plus de SHOP_A/SHOP_B en dur.
+    const shopOptions = state.sites
+      .filter((site) => site.type === 'SHOP')
+      .map((site) => ({ value: site.code, label: site.name }));
     if (currentUser.role === 'OWNER') {
       return [
         { value: 'ALL', label: 'Annonce globale (tous)' },
         { value: 'CENTRAL', label: 'Entrepôt central' },
-        { value: 'SHOP_A', label: 'Boutique A — Cocody' },
-        { value: 'SHOP_B', label: 'Boutique B — Yopougon' },
+        ...shopOptions,
       ];
     }
     if (currentUser.role === 'CENTRAL_MANAGER') {
       return [
         { value: 'ALL', label: 'Annonce globale (tous)' },
         { value: 'OWNER', label: 'Direction (propriétaire)' },
-        { value: 'SHOP_A', label: 'Boutique A — Cocody' },
-        { value: 'SHOP_B', label: 'Boutique B — Yopougon' },
+        ...shopOptions,
       ];
     }
     const opts = [
       { value: 'CENTRAL', label: 'Entrepôt central' },
       { value: 'OWNER', label: 'Direction (propriétaire)' },
     ];
-    if (mySiteCode === 'SHOP_A') opts.push({ value: 'SHOP_A', label: 'Ma boutique (Boutique A)' });
-    if (mySiteCode === 'SHOP_B') opts.push({ value: 'SHOP_B', label: 'Ma boutique (Boutique B)' });
+    if (mySite && mySite.type === 'SHOP') {
+      opts.push({ value: mySite.code, label: `Ma boutique (${mySite.name})` });
+    }
     return opts;
-  }, [currentUser, mySiteCode]);
+  }, [currentUser, state.sites, mySite]);
 
   const [recipientScope, setRecipientScope] = useState(() =>
     currentUser?.role === 'SELLER' ? 'CENTRAL' : 'ALL'
@@ -72,7 +75,7 @@ export function MessagesView() {
     if (m.senderId === currentUser.id) return true;
     if (m.recipientScope === 'ALL') return true;
     if (currentUser.role === 'CENTRAL_MANAGER' && m.recipientScope === 'CENTRAL') return true;
-    if (mySiteCode && m.recipientScope === mySiteCode) return true;
+    if (mySite && m.recipientScope === mySite.code) return true;
     return false;
   });
 
@@ -179,7 +182,7 @@ export function MessagesView() {
                           {getUserName(msg.senderId)}
                         </span>
                         <span className="mx-1.5">·</span>
-                        <span>{getScopeLabel(msg.recipientScope)}</span>
+                        <span>{getScopeLabel(msg.recipientScope, state.sites)}</span>
                         <span className="mx-1.5">·</span>
                         <span>{formatDateTime(msg.createdAt)}</span>
                       </div>

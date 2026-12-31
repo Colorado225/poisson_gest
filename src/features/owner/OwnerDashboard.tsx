@@ -38,8 +38,13 @@ export function OwnerDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => vo
   const [period, setPeriod] = useState<'TODAY' | '7D' | '30D' | 'ALL'>('7D');
   const [siteFilter, setSiteFilter] = useState<string>('ALL');
 
-  const shopA = state.sites.find((s) => s.code === 'SHOP_A');
-  const shopB = state.sites.find((s) => s.code === 'SHOP_B');
+  // Phase 8 (R10) : les comparatifs portent sur les boutiques réelles
+  // (triées par nom), plus de codes SHOP_A/SHOP_B en dur.
+  const shopSites = [...state.sites]
+    .filter((s) => s.type === 'SHOP')
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const shopA = shopSites[0];
+  const shopB = shopSites[1];
   const todayIso = new Date().toISOString();
 
   const periodLabel =
@@ -179,8 +184,8 @@ export function OwnerDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => vo
       .filter((s) => s.siteId === shopB?.id)
       .reduce((s, x) => s + x.totalCogsFcfa, 0);
     return [
-      { name: 'Boutique A', ca: revA, marge: revA - cogsA },
-      { name: 'Boutique B', ca: revB, marge: revB - cogsB },
+      { name: shopA?.name ?? 'Boutique 1', ca: revA, marge: revA - cogsA },
+      { name: shopB?.name ?? 'Boutique 2', ca: revB, marge: revB - cogsB },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.sales, period, shopA?.id, shopB?.id]);
@@ -318,7 +323,11 @@ export function OwnerDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => vo
                 <Tooltip
                   formatter={(value: unknown, name: unknown) => [
                     formatFcfa(Number(value)),
-                    name === 'boutiqueA' ? 'Boutique A' : name === 'boutiqueB' ? 'Boutique B' : 'Marge brute',
+                    name === 'boutiqueA'
+                      ? (shopA?.name ?? 'Boutique 1')
+                      : name === 'boutiqueB'
+                        ? (shopB?.name ?? 'Boutique 2')
+                        : 'Marge brute',
                   ]}
                   contentStyle={{
                     borderRadius: 14,
@@ -335,11 +344,11 @@ export function OwnerDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => vo
           <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-600 dark:text-slate-400">
             <span className="flex items-center gap-1.5">
               <span className="w-3 h-1.5 rounded-full bg-sky-700" />
-              Boutique A — Cocody
+              {shopA?.name ?? 'Boutique 1'}
             </span>
             <span className="flex items-center gap-1.5">
               <span className="w-3 h-1.5 rounded-full bg-teal-600" />
-              Boutique B — Yopougon
+              {shopB?.name ?? 'Boutique 2'}
             </span>
           </div>
         </MotionCard>

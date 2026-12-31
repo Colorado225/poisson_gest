@@ -8,7 +8,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { conversationScopeEnum, notificationTypeEnum } from './enums';
+import { notificationTypeEnum } from './enums';
 import { organizations, sites, users } from './organization';
 
 /** Conversations internes (annonces globales, entrepôt, boutiques, direct). */
@@ -20,7 +20,9 @@ export const conversations = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'restrict' }),
     title: text('title').notNull(),
-    scope: conversationScopeEnum('scope').notNull(),
+    // Phase 8 (R10) : texte libre (ALL, CENTRAL, DIRECT, ou code d'une boutique) —
+    // l'ancien enum figeait les codes SHOP_A/SHOP_B en dur.
+    scope: text('scope').notNull(),
     siteId: uuid('site_id').references(() => sites.id, { onDelete: 'cascade' }),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

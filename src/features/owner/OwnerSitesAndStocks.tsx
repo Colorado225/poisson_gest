@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Check, Copy, Download, MapPin, Plus, ShieldAlert, Store, UserPlus, Warehouse, X } from 'lucide-react';
+import { Check, Copy, Download, MapPin, Package, Plus, ShieldAlert, Store, UserPlus, Warehouse, X } from 'lucide-react';
 import { useErp } from '../../lib/erp/store';
 import { formatDateTime, formatFcfa, formatMovementType, formatQty, SPRING_SNAPPY } from '../../lib/erp/format';
 import { downloadCsv } from '../../lib/erp/csv';
@@ -85,7 +85,8 @@ function TemporaryPasswordPanel({
 }
 
 export function OwnerSitesView() {
-  const { state, getActivePrices, createSite, createUser, pending } = useErp();
+  const { state, getActivePrices, createSite, createUser, setSiteCartonSalesActivation, pending } = useErp();
+  const [confirmDeactivationSiteId, setConfirmDeactivationSiteId] = useState<string | null>(null);
   const [siteModalOpen, setSiteModalOpen] = useState(false);
   const [siteForm, setSiteForm] = useState<SiteFormState>({
     type: 'SHOP',
@@ -317,6 +318,69 @@ export function OwnerSitesView() {
                 <p>
                   Tarifs ({state.products[0]?.name ?? 'Catalogue'} : pièce {formatFcfa(getActivePrices(state.products[0]?.id ?? '').PIECE)} · kg {formatFcfa(getActivePrices(state.products[0]?.id ?? '').KG)})
                 </p>
+                {site.type === 'SHOP' && (
+                  <div className="pt-2.5 mt-1 border-t border-[var(--border-subtle)] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5">
+                        <Package className="w-3.5 h-3.5" />
+                        Vente de cartons (POS)
+                      </span>
+                      {site.cartonSalesActivatedAt ? (
+                        <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                          Activées le {formatDateTime(site.cartonSalesActivatedAt)}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">Pièce/kilo — bascule non faite</span>
+                      )}
+                    </div>
+                    {site.cartonSalesActivatedAt ? (
+                      confirmDeactivationSiteId === site.id ? (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-red-600 dark:text-red-400 font-semibold">
+                            Désactiver rouvre les ventes pièce/kilo et ferme le POS carton.
+                          </span>
+                          <button
+                            type="button"
+                            disabled={pending !== null}
+                            onClick={() => {
+                              setConfirmDeactivationSiteId(null);
+                              void setSiteCartonSalesActivation({ siteId: site.id, activated: false });
+                            }}
+                            className="erp-btn-danger px-2.5 py-1.5 text-xs"
+                          >
+                            Confirmer la désactivation
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeactivationSiteId(null)}
+                            className="erp-btn-secondary px-2.5 py-1.5 text-xs"
+                          >
+                            Annuler
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeactivationSiteId(site.id)}
+                          className="erp-btn-secondary px-2.5 py-1.5 text-xs"
+                        >
+                          Désactiver (retour arrière)
+                        </button>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={pending !== null || !site.isActive}
+                        onClick={() =>
+                          void setSiteCartonSalesActivation({ siteId: site.id, activated: true })
+                        }
+                        className="erp-btn-primary px-2.5 py-1.5 text-xs"
+                      >
+                        Activer les ventes cartons sur cette boutique
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </MotionCard>
           );

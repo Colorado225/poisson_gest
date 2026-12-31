@@ -22,7 +22,9 @@ const sendSchema = z.object({
   body: z.string().trim().min(2, 'Message requis.').max(4000),
 });
 
-type ConversationKey = { scope: 'ALL' | 'CENTRAL' | 'SHOP_A' | 'SHOP_B' | 'DIRECT'; siteId?: string | null; title: string };
+// Scope libre (Phase 8, R10) : ALL, CENTRAL, DIRECT, ou code fonctionnel
+// d'une boutique de l'organisation (résolu dynamiquement, plus de codes en dur).
+type ConversationKey = { scope: string; siteId?: string | null; title: string };
 
 async function resolveTarget(actor: Actor, recipientScope: string): Promise<ConversationKey> {
   if (recipientScope === 'ALL') {
@@ -31,15 +33,24 @@ async function resolveTarget(actor: Actor, recipientScope: string): Promise<Conv
   if (recipientScope === 'CENTRAL') {
     return { scope: 'CENTRAL', title: 'Entrepôt central' };
   }
-  if (recipientScope === 'SHOP_A' || recipientScope === 'SHOP_B') {
+  // Boutique ciblée : le scope est le code fonctionnel d'une boutique SHOP
+  // de l'organisation (Phase 8 : tout code réel, plus seulement SHOP_A/B).
+  {
     const db = await getDb();
     const [site] = await db
       .select()
       .from(sites)
-      .where(and(eq(sites.organizationId, actor.organizationId), eq(sites.code, recipientScope)))
+      .where(
+        and(
+          eq(sites.organizationId, actor.organizationId),
+          eq(sites.code, recipientScope),
+          eq(sites.type, 'SHOP')
+        )
+      )
       .limit(1);
-    if (!site) throw new Error('Établissement destinataire introuvable.');
-    return { scope: recipientScope, siteId: site.id, title: site.name };
+    if (site) {
+      return { scope: site.code, siteId: site.id, title: site.name };
+    }
   }
   // Message direct : l'identifiant fourni doit être un utilisateur de l'organisation.
   const db = await getDb();
@@ -98,7 +109,8 @@ async function findOrCreateConversation(
       .from(users)
       .where(and(eq(users.organizationId, actor.organizationId), eq(users.isActive, true)));
     everyone.forEach((row) => memberIds.add(row.id));
-  } else if (key.scope === 'CENTRAL' || key.scope === 'SHOP_A' || key.scope === 'SHOP_B') {
+  } else if (key.scope !== 'ALL' && key.scope !== 'DIRECT') {
+    // Portée entrepôt (CENTRAL) ou boutique (code d'un site SHOP).
     const scoped = await db
       .select({ id: users.id })
       .from(users)

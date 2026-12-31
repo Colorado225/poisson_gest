@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, type Database } from '../db/client';
-import { idempotencyKeys, inventoryLots, organizations, sites } from '../db/schema';
+import { idempotencyKeys, inventoryLots, sites } from '../db/schema';
 import type { Actor } from '../policies/permissions';
 import { assertPermission, BusinessRuleError } from '../policies/permissions';
 import { recordAudit } from './audit.service';
@@ -102,24 +102,22 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
         return ok({ lotId: lot.id, lotCode: lot.lotCode, reference: lot.lotCode, duplicate: true });
       }
 
-      const [org] = await txDb
-        .select({ cartonSalesActivatedAt: organizations.cartonSalesActivatedAt })
-        .from(organizations)
-        .where(eq(organizations.id, actor.organizationId))
-        .limit(1);
-      if (!org) throw new BusinessRuleError('Organisation introuvable.');
-      if (org.cartonSalesActivatedAt) {
-        throw new BusinessRuleError(
-          'Les ventes en cartons sont déjà activées : le stock initial ne peut plus être ouvert (utilisez les réceptions fournisseurs).'
-        );
-      }
-
       const [site] = await txDb
         .select()
         .from(sites)
         .where(and(eq(sites.id, data.siteId), eq(sites.organizationId, actor.organizationId)))
         .limit(1);
       if (!site) throw new BusinessRuleError('Établissement introuvable.');
+
+      // Phase 8 : l'ouverture de stock reste possible sur toute boutique non
+      // encore activée (et à l'entrepôt central, jamais activé) même si une
+      // autre boutique est déjà basculée. Sur la boutique activée, seules
+      // les réceptions fournisseurs alimentent le stock.
+      if (site.cartonSalesActivatedAt) {
+        throw new BusinessRuleError(
+          'Les ventes en cartons sont déjà activées pour cette boutique : le stock initial ne peut plus y être ouvert (utilisez les réceptions fournisseurs).'
+        );
+      }
 
       const variant = await findVariantForOrg(txDb, actor, data.packagingVariantId);
       if (!variant) throw new BusinessRuleError('Format de carton introuvable dans votre organisation.');

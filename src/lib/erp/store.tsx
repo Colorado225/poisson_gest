@@ -299,6 +299,11 @@ type ErpContextValue = {
     location: string;
     manager?: { name: string; email: string };
   }) => Promise<{ ok: boolean; temporaryPassword?: string }>;
+  setSiteCartonSalesActivation: (input: {
+    siteId: string;
+    activated: boolean;
+    reason?: string;
+  }) => Promise<boolean>;
   updateOrganizationSettings: (input: {
     legalName: string;
     taxId: string;
@@ -644,6 +649,16 @@ export function ErpProvider({
       if (!response.ok) return { ok: false };
       const data = response.data as { temporaryPassword?: string } | null;
       return { ok: true, temporaryPassword: data?.temporaryPassword };
+    },
+    setSiteCartonSalesActivation: async (input) => {
+      const response = await dispatch(
+        'SET_SITE_CARTON_ACTIVATION',
+        input,
+        input.activated
+          ? 'Ventes en cartons activées pour cette boutique.'
+          : 'Ventes en cartons désactivées pour cette boutique.'
+      );
+      return response.ok;
     },
   };
 

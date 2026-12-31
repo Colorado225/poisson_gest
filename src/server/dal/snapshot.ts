@@ -930,6 +930,9 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         type: site.type,
         location: site.location,
         isActive: site.isActive,
+        cartonSalesActivatedAt: site.cartonSalesActivatedAt
+          ? site.cartonSalesActivatedAt.toISOString()
+          : null,
       })),
     users: mappedUsers,
     categories: categoryRows.map((category) => ({
