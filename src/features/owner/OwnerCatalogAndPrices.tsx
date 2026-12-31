@@ -9,7 +9,6 @@ export function OwnerCatalogView() {
   const {
     state,
     getActivePrices,
-    getActivePackaging,
     getUserName,
     createCategory,
     updateCategory,
@@ -17,11 +16,9 @@ export function OwnerCatalogView() {
     createProduct,
     updateProduct,
     toggleProductActive,
-    updatePackaging,
   } = useErp();
   const [catOpen, setCatOpen] = useState(false);
   const [prodOpen, setProdOpen] = useState(false);
-  const [pkgProductId, setPkgProductId] = useState<string | null>(null);
   const [editCatId, setEditCatId] = useState<string | null>(null);
   const [editProdId, setEditProdId] = useState<string | null>(null);
 
@@ -48,7 +45,6 @@ export function OwnerCatalogView() {
     priceByKgFcfa: '3000',
     referenceWeightGramsPerPiece: '0',
   });
-  const [pkgPieces, setPkgPieces] = useState('');
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,14 +85,6 @@ export function OwnerCatalogView() {
     }
   };
 
-  const handleUpdatePkg = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pkgProductId) return;
-    if (await updatePackaging({ productId: pkgProductId, piecesPerCarton: Number(pkgPieces) })) {
-      setPkgProductId(null);
-    }
-  };
-
   const handleEditCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editCatId) return;
@@ -125,7 +113,7 @@ export function OwnerCatalogView() {
     <div className="space-y-6">
       <PageHeader
         title="Catalogue partagé"
-        description="Règle absolue : seuls les poissons d’origine entiers existent (unités PIECE ou KG, jamais de stock découpé ni de carton vendu comme produit). Chaque poisson possède deux tarifs — pièce et kilogramme — configurés produit par produit ; l’unité de stock reste la référence physique des lots."
+        description="Catalogue partagé des poissons et de leurs formats de cartons. Dans les boutiques activées, le poisson entier se vend par formats de cartons — chaque format a son poids nominal et son prix par carton, administrés dans l’onglet Tarifs. L’unité de stock (PIECE ou KG) reste la référence physique des lots ; les tarifs pièce/kilogramme ne servent plus qu’aux boutiques legacy non activées."
         actions={
           <>
             <button onClick={() => setCatOpen(true)} className="erp-btn-secondary">
@@ -184,7 +172,10 @@ export function OwnerCatalogView() {
         {state.products.map((prod) => {
           const cat = state.categories.find((c) => c.id === prod.categoryId);
           const prices = getActivePrices(prod.id);
-          const pkg = getActivePackaging(prod.id);
+          const variants = state.packagingVariants.filter((v) => v.productId === prod.id);
+          const activeCartonPrice = (variantId: string) =>
+            state.cartonPriceVersions.find((pv) => pv.packagingVariantId === variantId && pv.effectiveTo === null)
+              ?.priceAmountFcfa ?? 0;
           return (
             <MotionCard key={prod.id} className="overflow-hidden flex flex-col group">
               <div className="aspect-[16/10] sm:aspect-[4/3] w-full bg-slate-100 dark:bg-slate-800 relative overflow-hidden">
@@ -203,47 +194,65 @@ export function OwnerCatalogView() {
                   </p>
                 </div>
 
-                <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Prix à la pièce</span>
-                    <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
-                      {prices.PIECE > 0 ? formatFcfa(prices.PIECE) : '—'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Prix au kilogramme</span>
-                    <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
-                      {prices.KG > 0 ? formatFcfa(prices.KG) : '—'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Unité stock</span>
-                    <span className="font-semibold text-sky-700 dark:text-sky-300">
-                      {prod.stockUnit === 'KG' ? 'Kilogramme (grammes)' : 'Pièce entière'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Poids de référence</span>
-                    {prod.referenceWeightGramsPerPiece > 0 ? (
-                      <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-300">
-                        {prod.referenceWeightGramsPerPiece} g/pièce
-                      </span>
+                <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] space-y-2 text-xs">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                      <Package className="w-3.5 h-3.5" />
+                      Formats cartons
+                    </div>
+                    {variants.length === 0 ? (
+                      <p className="mt-1 text-slate-400">Aucun format configuré — voir Tarifs.</p>
                     ) : (
-                      <StatusText tone="danger">Non configuré</StatusText>
+                      <ul className="mt-1 space-y-1">
+                        {variants.map((variant) => {
+                          const price = activeCartonPrice(variant.id);
+                          return (
+                            <li key={variant.id} className="flex items-center justify-between gap-2">
+                              <span className={variant.isActive ? 'font-semibold text-slate-800 dark:text-slate-200' : 'text-slate-400'}>
+                                {variant.label} · <span className="font-mono-num">{variant.sku}</span> ·{' '}
+                                {(variant.netWeightGrams / 1000).toString().replace('.', ',')} kg
+                              </span>
+                              <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
+                                {price > 0 ? formatFcfa(price) : 'Prix non défini'}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
                     )}
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Carton (logistique)</span>
-                    <button
-                      onClick={() => {
-                        setPkgProductId(prod.id);
-                        setPkgPieces(String(pkg));
-                      }}
-                      className="font-mono-num font-semibold text-teal-700 dark:text-teal-300 hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Package className="w-3.5 h-3.5" />
-                      {pkg} pcs/carton
-                    </button>
+                  <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5 opacity-80">
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                      Legacy — boutiques non activées
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Prix à la pièce</span>
+                      <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
+                        {prices.PIECE > 0 ? formatFcfa(prices.PIECE) : '—'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Prix au kilogramme</span>
+                      <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
+                        {prices.KG > 0 ? formatFcfa(prices.KG) : '—'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Unité stock</span>
+                      <span className="font-semibold text-sky-700 dark:text-sky-300">
+                        {prod.stockUnit === 'KG' ? 'Kilogramme (grammes)' : 'Pièce entière'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Poids de référence</span>
+                      {prod.referenceWeightGramsPerPiece > 0 ? (
+                        <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-300">
+                          {prod.referenceWeightGramsPerPiece} g/pièce
+                        </span>
+                      ) : (
+                        <StatusText tone="danger">Non configuré</StatusText>
+                      )}
+                    </div>
                   </div>
                   <div className="flex items-center justify-between pt-1.5 border-t border-[var(--border-subtle)]">
                     <StatusText tone={prod.isActive ? 'success' : 'neutral'}>
@@ -281,70 +290,6 @@ export function OwnerCatalogView() {
         })}
       </MotionGrid>
 
-      {/* Packaging Version History (MAJ.md 4.2) */}
-      <div className="erp-card overflow-hidden">
-        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-2">
-          <History className="w-4 h-4 text-slate-500" />
-          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            Historique des versions de conditionnement carton
-          </h2>
-        </div>
-        {/* Mobile packaging history */}
-        <div className="md:hidden divide-y divide-[var(--border-subtle)]">
-          {state.packagingVersions.map((pv) => {
-            const prod = state.products.find((p) => p.id === pv.productId);
-            return (
-              <div key={pv.id} className="p-4 flex items-start justify-between gap-3 text-xs">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{prod?.name ?? pv.productId}</div>
-                  <div className="text-[11px] text-slate-500">{formatDateTime(pv.effectiveFrom)} · {getUserName(pv.createdBy)}</div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="font-mono-num font-bold text-slate-900 dark:text-slate-100">{pv.piecesPerCarton} pcs</div>
-                  <div className={`text-[11px] font-semibold ${pv.effectiveTo === null ? 'text-teal-700 dark:text-teal-300' : 'text-slate-400'}`}>
-                    {pv.effectiveTo === null ? 'Active' : 'Archivée'}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {/* Desktop table */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900/40 text-slate-500">
-                <th className="py-2.5 px-4 font-semibold">Produit</th>
-                <th className="py-2.5 px-4 font-semibold text-right">Pièces théor. / carton</th>
-                <th className="py-2.5 px-4 font-semibold">Date d'effet</th>
-                <th className="py-2.5 px-4 font-semibold">Statut</th>
-                <th className="py-2.5 px-4 font-semibold">Auteur</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {state.packagingVersions.map((pv) => {
-                const prod = state.products.find((p) => p.id === pv.productId);
-                return (
-                  <tr key={pv.id}>
-                    <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-slate-100">{prod?.name ?? pv.productId}</td>
-                    <td className="py-2.5 px-4 text-right font-mono-num font-bold">{pv.piecesPerCarton} pcs</td>
-                    <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">{formatDateTime(pv.effectiveFrom)}</td>
-                    <td className="py-2.5 px-4 font-semibold">
-                      {pv.effectiveTo === null ? (
-                        <span className="text-teal-700 dark:text-teal-300">Active</span>
-                      ) : (
-                        <span className="text-slate-400">Archivée</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{getUserName(pv.createdBy)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
       {/* Category Modal */}
       <Modal open={catOpen} onClose={() => setCatOpen(false)} title="Nouvelle catégorie">
         <form onSubmit={handleAddCategory} className="space-y-4">
@@ -362,7 +307,7 @@ export function OwnerCatalogView() {
       </Modal>
 
       {/* Product Modal */}
-      <Modal open={prodOpen} onClose={() => setProdOpen(false)} title="Créer un produit entier" description="Seules les unités PIECE et KG sont autorisées. Aucun produit découpé.">
+      <Modal open={prodOpen} onClose={() => setProdOpen(false)} title="Créer un produit entier" description="Le produit est un poisson entier ; son unité de stock (PIECE ou KG) reste la référence physique des lots. Ses formats de cartons et prix par carton se configurent ensuite dans l’onglet Tarifs.">
         <form onSubmit={handleAddProduct} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Nom commercial">
@@ -387,6 +332,7 @@ export function OwnerCatalogView() {
               </select>
             </Field>
           </div>
+          <div className="text-xs font-bold text-slate-900 dark:text-slate-100">Tarifs legacy — boutiques non activées uniquement</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Prix initial à la pièce (FCFA)">
               <input type="number" min="100" step="50" required value={prodForm.priceByPieceFcfa} onChange={(e) => setProdForm({ ...prodForm, priceByPieceFcfa: e.target.value })} className="erp-input font-mono-num" />
@@ -396,7 +342,10 @@ export function OwnerCatalogView() {
             </Field>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="Pièces théoriques / carton">
+            <Field
+              label="Pièces théoriques / carton"
+              hint="Conditionnement logistique historique (boutiques legacy) : les formats de cartons réels et leurs prix se configurent dans l’onglet Tarifs."
+            >
               <input type="number" min="1" required value={prodForm.piecesPerCarton} onChange={(e) => setProdForm({ ...prodForm, piecesPerCarton: e.target.value })} className="erp-input font-mono-num" />
             </Field>
             <Field
@@ -412,24 +361,6 @@ export function OwnerCatalogView() {
           <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
             <button type="button" onClick={() => setProdOpen(false)} className="erp-btn-secondary">Annuler</button>
             <button type="submit" className="erp-btn-primary">Ajouter au catalogue</button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Packaging version Modal */}
-      <Modal
-        open={Boolean(pkgProductId)}
-        onClose={() => setPkgProductId(null)}
-        title="Conditionnement carton"
-        description="Crée une nouvelle version datée sans jamais modifier rétroactivement les réceptions passées."
-      >
-        <form onSubmit={handleUpdatePkg} className="space-y-4">
-          <Field label="Pièces théoriques par carton">
-            <input type="number" min="1" required value={pkgPieces} onChange={(e) => setPkgPieces(e.target.value)} className="erp-input font-mono-num" />
-          </Field>
-          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
-            <button type="button" onClick={() => setPkgProductId(null)} className="erp-btn-secondary">Annuler</button>
-            <button type="submit" className="erp-btn-primary">Enregistrer nouvelle version</button>
           </div>
         </form>
       </Modal>
@@ -529,7 +460,7 @@ export function OwnerCatalogView() {
 /**
  * Formats de cartons & prix par carton (Phase 1 de la migration cartons).
  * Le propriétaire configure chaque format (référence, poids net nominal) et
- * publie son prix de vente par carton. Les anciens tarifs pièce/kg ci-dessus
+ * publie son prix de vente par carton. Les anciens tarifs pièce/kg, affichés plus bas pour
  * restent affichés pour l'historique ; les nouvelles ventes cartons
  * (Phase 3) utiliseront exclusivement ces prix par format.
  */
@@ -836,10 +767,15 @@ export function OwnerPricesView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Catalogue et tarification des poissons"
-        description="Le propriétaire est l’unique autorité tarifaire. Chaque poisson possède deux tarifs commercialisables — prix à la pièce et prix au kilogramme — administrables indépendamment. Chaque modification crée une nouvelle version datée et motivée ; les ventes passées conservent le prix appliqué à l’instant T."
+        title="Tarifs — prix par carton & tarifs legacy"
+        description="Le propriétaire est l’unique autorité tarifaire. Dans les boutiques activées, chaque format de carton a son prix par carton, versionné et motivé ; les ventes passées conservent leur prix. Les tarifs pièce/kilogramme, ci-dessous, ne concernent que les boutiques legacy non activées."
       />
 
+      <OwnerCartonFormatsSection />
+
+      <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+        Tarifs legacy — boutiques non activées uniquement
+      </h2>
       {/* Mobile tariff cards */}
       <MotionGrid className="md:hidden grid grid-cols-1 gap-3.5">
         {state.products.map((prod) => {
@@ -1021,7 +957,6 @@ export function OwnerPricesView() {
         </div>
       </div>
 
-      <OwnerCartonFormatsSection />
 
       <Modal
         open={Boolean(editProdId)}
