@@ -187,6 +187,12 @@ type ErpContextValue = {
     idempotencyKey: string;
     items: { productId: string; qty: number; unit?: StockUnit }[];
   }) => Promise<Sale | null>;
+  createCartonSale: (input: {
+    siteId: string;
+    paymentMethod: PaymentMethod;
+    idempotencyKey: string;
+    items: { packagingVariantId: string; qty: number }[];
+  }) => Promise<Sale | null>;
   refundSale: (input: { saleId: string; reason: string }) => Promise<boolean>;
   createExpense: (input: {
     title: string;
@@ -488,6 +494,12 @@ export function ErpProvider({
     closeCashSession: (input) => mutate('CLOSE_CASH_SESSION', input, 'Caisse clôturée et verrouillée.'),
     createSale: async (input) => {
       const response = await dispatch('CREATE_SALE', input);
+      if (!response.ok) return null;
+      const results = response.state.sales.filter((sale) => sale.idempotencyKey === input.idempotencyKey);
+      return results[0] ?? null;
+    },
+    createCartonSale: async (input) => {
+      const response = await dispatch('CREATE_CARTON_SALE', input);
       if (!response.ok) return null;
       const results = response.state.sales.filter((sale) => sale.idempotencyKey === input.idempotencyKey);
       return results[0] ?? null;

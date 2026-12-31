@@ -5,6 +5,7 @@ import { getDb, type Database } from '../db/client';
 import {
   cashMovements,
   cashSessions,
+  organizations,
   payments,
   products,
   refunds,
@@ -25,6 +26,8 @@ import {
   reversePromotionUsages,
 } from './promotion.service';
 import { findOpenSessionForSeller } from './cash.service';
+import { findVariantForOrg } from './carton-catalog.service';
+import { getApplicableCartonPriceVersion } from './carton-pricing.service';
 import { fail, ok, type Result } from './result';
 import {
   allocateFromLots,
@@ -113,6 +116,20 @@ export async function createSale(actor: Actor, input: unknown): Promise<Result<C
           netTotalFcfa: existing.netTotal,
           duplicate: true,
         });
+      }
+
+      // Bascule Phase 3/8 : dès que les ventes cartons sont activées, toute
+      // NOUVELLE vente à la pièce/au kilo est refusée. L'historique reste
+      // intact et consultable ; seul le circuit legacy est fermé.
+      const [org] = await txDb
+        .select({ cartonSalesActivatedAt: organizations.cartonSalesActivatedAt })
+        .from(organizations)
+        .where(eq(organizations.id, actor.organizationId))
+        .limit(1);
+      if (org?.cartonSalesActivatedAt) {
+        throw new BusinessRuleError(
+          'Les ventes en cartons sont activées : les ventes à la pièce ou au kilogramme sont fermées. Utilisez le POS carton.'
+        );
       }
 
       const session = await findOpenSessionForSeller(txDb, actor.id);
@@ -352,6 +369,290 @@ export async function createSale(actor: Actor, input: unknown): Promise<Result<C
   }
 }
 
+const cartonSaleSchema = z.object({
+  siteId: z.uuid(),
+  paymentMethod: z.enum(['CASH', 'MOBILE_MONEY']),
+  idempotencyKey: z.string().trim().min(8, 'Clé d’idempotence requise.').max(120),
+  items: z
+    .array(
+      z.object({
+        packagingVariantId: z.uuid('Format de carton requis.'),
+        // Cartons ENTIERS uniquement : aucun demi-carton, aucune conversion.
+        qty: z.number().int('Quantité en cartons entiers requise.').min(1, 'Quantité invalide.').max(50_000_000),
+      })
+    )
+    .min(1, 'Au moins un format est requis.'),
+});
+
+/**
+ * Vente de cartons entiers (Phase 3) — fonction spécialisée, construite sur
+ * les mêmes primitives transactionnelles que `createSale`, sans conversion
+ * d'unité ni promotion (les promotions par format seront additives).
+ *
+ * Dans une seule transaction : bascule vérifiée (`carton_sales_activated_at`),
+ * idempotence, prix central de la version tarifaire applicable du format,
+ * allocation FEFO/FIFO dans les lots du seul format, décrémentation du solde
+ * du format, ligne de vente avec instantanés immuables du format (SKU,
+ * libellé, poids net, version de prix), COGS calculé sur les lots réellement
+ * consommés, paiement et mouvement de caisse, seuil d'alerte du format.
+ * Le prix fourni par le client n'existe pas dans ce schéma : il est toujours
+ * relu côté serveur.
+ */
+export async function createCartonSale(actor: Actor, input: unknown): Promise<Result<CreateSaleResult>> {
+  const parsed = cartonSaleSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Vente carton invalide.');
+
+  try {
+    assertPermission(actor, 'SALE_CREATE', parsed.data.siteId);
+  } catch (error) {
+    return fail((error as Error).message);
+  }
+
+  const db = await getDb();
+  try {
+    return await db.transaction(async (tx) => {
+      const txDb = tx as unknown as Database;
+
+      const [site] = await txDb
+        .select()
+        .from(sites)
+        .where(and(eq(sites.id, parsed.data.siteId), eq(sites.organizationId, actor.organizationId)))
+        .limit(1);
+      if (!site) throw new BusinessRuleError('Établissement introuvable.');
+      if (site.type !== 'SHOP') throw new BusinessRuleError('L’entrepôt central n’a pas de caisse commerciale.');
+
+      const [existing] = await txDb
+        .select()
+        .from(sales)
+        .where(
+          and(
+            eq(sales.organizationId, actor.organizationId),
+            eq(sales.idempotencyKey, parsed.data.idempotencyKey)
+          )
+        )
+        .limit(1);
+      if (existing) {
+        return ok({
+          saleId: existing.id,
+          reference: existing.reference,
+          netTotalFcfa: existing.netTotal,
+          duplicate: true,
+        });
+      }
+
+      const [org] = await txDb
+        .select({ cartonSalesActivatedAt: organizations.cartonSalesActivatedAt })
+        .from(organizations)
+        .where(eq(organizations.id, actor.organizationId))
+        .limit(1);
+      if (!org?.cartonSalesActivatedAt) {
+        throw new BusinessRuleError(
+          'Les ventes en cartons ne sont pas encore activées pour votre organisation : terminez la préparation (Phase 8) avant de vendre des cartons.'
+        );
+      }
+
+      const session = await findOpenSessionForSeller(txDb, actor.id);
+      if (!session) throw new BusinessRuleError('Ouvrez votre caisse avant d’enregistrer une vente.');
+      if (session.siteId !== site.id) {
+        throw new BusinessRuleError('Votre caisse ouverte appartient à un autre établissement.');
+      }
+
+      const reference = await nextReference(txDb, {
+        table: 'sales',
+        prefix: 'VTE',
+        organizationId: actor.organizationId,
+      });
+
+      const [sale] = await txDb
+        .insert(sales)
+        .values({
+          organizationId: actor.organizationId,
+          reference,
+          siteId: site.id,
+          sellerId: actor.id,
+          cashSessionId: session.id,
+          paymentMethod: parsed.data.paymentMethod,
+          subtotalNormal: 0,
+          discountTotal: 0,
+          netTotal: 0,
+          totalCogs: 0,
+          idempotencyKey: parsed.data.idempotencyKey,
+          createdBy: actor.id,
+        })
+        .returning({ id: sales.id });
+      if (!sale) throw new BusinessRuleError('Création de la vente impossible.');
+
+      let subtotalNormal = 0;
+      let discountTotal = 0;
+      let netTotal = 0;
+      let totalCogs = 0;
+      let totalCartons = 0;
+      const soldFormats: { productId: string; packagingVariantId: string }[] = [];
+
+      for (const item of parsed.data.items) {
+        const variant = await findVariantForOrg(txDb, actor, item.packagingVariantId);
+        if (!variant) throw new BusinessRuleError('Format de carton introuvable.');
+        if (!variant.isActive) {
+          throw new BusinessRuleError(`Le format ${variant.label} (${variant.sku}) est désactivé et ne peut pas être vendu.`);
+        }
+
+        const [product] = await txDb
+          .select()
+          .from(products)
+          .where(and(eq(products.id, variant.productId), eq(products.organizationId, actor.organizationId)))
+          .limit(1);
+        if (!product) throw new BusinessRuleError('Produit introuvable.');
+        if (!product.isActive) throw new BusinessRuleError(`Le produit ${product.name} est désactivé.`);
+
+        const priceVersion = await getApplicableCartonPriceVersion(txDb, variant.id);
+        if (!priceVersion) {
+          throw new BusinessRuleError(
+            `Aucun tarif publié pour ${variant.label} (${variant.sku}) : contactez le propriétaire.`
+          );
+        }
+
+        const amounts = computeLineAmounts({
+          qty: item.qty,
+          unit: 'CARTON',
+          normalUnitPrice: priceVersion.priceAmount,
+          discountPerUnit: 0,
+        });
+
+        await applyBalanceDelta(txDb, actor.organizationId, {
+          siteId: site.id,
+          productId: product.id,
+          packagingVariantId: variant.id,
+          availableDelta: -item.qty,
+          touchOut: true,
+        });
+        const allocations = await allocateFromLots(txDb, {
+          siteId: site.id,
+          productId: product.id,
+          qty: item.qty,
+          packagingVariantId: variant.id,
+        });
+        const cogs = computeCogs(allocations, 'CARTON');
+
+        const [line] = await txDb
+          .insert(saleLines)
+          .values({
+            saleId: sale.id,
+            productId: product.id,
+            productNameSnapshot: product.name,
+            packagingVariantId: variant.id,
+            packagingSkuSnapshot: variant.sku,
+            packagingLabelSnapshot: variant.label,
+            netWeightGramsSnapshot: variant.netWeightGrams,
+            packagingPriceVersionId: priceVersion.id,
+            unit: 'CARTON',
+            qty: item.qty,
+            normalUnitPrice: priceVersion.priceAmount,
+            promotionId: null,
+            promotionNameSnapshot: null,
+            discountPerUnit: 0,
+            finalUnitPrice: amounts.finalUnitPrice,
+            lineTotalNormal: amounts.lineTotalNormal,
+            lineDiscountTotal: 0,
+            lineTotal: amounts.lineTotal,
+            cogs,
+          })
+          .returning({ id: saleLines.id });
+        if (!line) throw new BusinessRuleError('Création de la ligne de vente impossible.');
+
+        for (const allocation of allocations) {
+          await txDb.insert(saleAllocations).values({
+            saleLineId: line.id,
+            lotId: allocation.lotId,
+            lotCode: allocation.lotCode,
+            qty: allocation.qty,
+            unitCost: allocation.unitCost,
+          });
+          await recordMovement(txDb, {
+            organizationId: actor.organizationId,
+            productId: product.id,
+            packagingVariantId: variant.id,
+            lotId: allocation.lotId,
+            sourceSiteId: site.id,
+            qty: allocation.qty,
+            unit: 'CARTON',
+            type: 'SALE',
+            businessRef: reference,
+            note: `Vente carton ${reference} — lot ${allocation.lotCode}.`,
+            createdBy: actor.id,
+          });
+        }
+
+        subtotalNormal += amounts.lineTotalNormal;
+        discountTotal += amounts.lineDiscountTotal;
+        netTotal += amounts.lineTotal;
+        totalCogs += cogs;
+        totalCartons += item.qty;
+        soldFormats.push({ productId: product.id, packagingVariantId: variant.id });
+      }
+
+      await txDb
+        .update(sales)
+        .set({ subtotalNormal, discountTotal, netTotal, totalCogs })
+        .where(eq(sales.id, sale.id));
+
+      await txDb.insert(payments).values({
+        saleId: sale.id,
+        cashSessionId: session.id,
+        method: parsed.data.paymentMethod,
+        amount: netTotal,
+        createdBy: actor.id,
+      });
+
+      await txDb.insert(cashMovements).values({
+        sessionId: session.id,
+        type: parsed.data.paymentMethod === 'CASH' ? 'CASH_SALE' : 'MOBILE_MONEY_SALE',
+        amount: netTotal,
+        reference,
+        note: `Vente carton ${reference}`,
+        createdBy: actor.id,
+      });
+
+      await txDb
+        .update(cashSessions)
+        .set(
+          parsed.data.paymentMethod === 'CASH'
+            ? { expectedCash: session.expectedCash + netTotal }
+            : { mobileMoneyTotal: session.mobileMoneyTotal + netTotal }
+        )
+        .where(eq(cashSessions.id, session.id));
+
+      const seen = new Set<string>();
+      for (const format of soldFormats) {
+        const key = `${format.productId}:${format.packagingVariantId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        await checkLowStock(txDb, {
+          organizationId: actor.organizationId,
+          siteId: site.id,
+          productId: format.productId,
+          packagingVariantId: format.packagingVariantId,
+        });
+      }
+
+      await recordAudit(
+        {
+          actor,
+          action: 'CARTON_SALE_COMPLETED',
+          entityType: 'sale',
+          entityId: sale.id,
+          summary: `Vente carton ${reference} : ${totalCartons} carton(s), ${netTotal} FCFA (${parsed.data.paymentMethod}).`,
+          siteId: site.id,
+        },
+        txDb
+      );
+
+      return ok({ saleId: sale.id, reference, netTotalFcfa: netTotal, duplicate: false });
+    });
+  } catch (error) {
+    return fail((error as Error).message);
+  }
+}
+
 const refundSchema = z.object({
   saleId: z.uuid(),
   reason: z.string().trim().min(3, 'Motif du remboursement requis.').max(300),
@@ -402,6 +703,7 @@ export async function refundSale(actor: Actor, input: unknown): Promise<Result<n
         await applyBalanceDelta(txDb, actor.organizationId, {
           siteId: sale.siteId,
           productId: line.productId,
+          packagingVariantId: line.packagingVariantId,
           availableDelta: restoredStockQty,
         });
 
@@ -415,10 +717,11 @@ export async function refundSale(actor: Actor, input: unknown): Promise<Result<n
           await recordMovement(txDb, {
             organizationId: actor.organizationId,
             productId: line.productId,
+            packagingVariantId: line.packagingVariantId,
             lotId: allocation.lotId,
             destinationSiteId: sale.siteId,
             qty: allocation.qty,
-            unit: lineProduct?.stockUnit ?? line.unit,
+            unit: line.packagingVariantId ? 'CARTON' : (lineProduct?.stockUnit ?? line.unit),
             type: 'RETURN_ACCEPTED',
             businessRef: sale.reference,
             note: `Retour conforme — ${parsed.data.reason}`,

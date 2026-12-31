@@ -141,8 +141,25 @@ export async function getApplicableCartonPrice(
   packagingVariantId: string,
   at = new Date()
 ): Promise<number> {
+  const version = await getApplicableCartonPriceVersion(db, packagingVariantId, at);
+  return version?.priceAmount ?? 0;
+}
+
+/**
+ * Version tarifaire applicable d'un format (id + montant), ou null si aucun
+ * tarif n'est publié. La vente carton (Phase 3) fige cet id sur la ligne :
+ * le snapshot reste traçable même après une republication de prix.
+ */
+export async function getApplicableCartonPriceVersion(
+  db: Database,
+  packagingVariantId: string,
+  at = new Date()
+): Promise<{ id: string; priceAmount: number } | null> {
   const [row] = await db
-    .select({ priceAmount: productPackagingPriceVersions.priceAmount })
+    .select({
+      id: productPackagingPriceVersions.id,
+      priceAmount: productPackagingPriceVersions.priceAmount,
+    })
     .from(productPackagingPriceVersions)
     .where(
       and(
@@ -153,7 +170,7 @@ export async function getApplicableCartonPrice(
     )
     .orderBy(desc(productPackagingPriceVersions.effectiveFrom))
     .limit(1);
-  return row?.priceAmount ?? 0;
+  return row ?? null;
 }
 
 export type ActiveCartonPrice = {

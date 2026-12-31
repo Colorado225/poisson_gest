@@ -448,6 +448,12 @@ export type SaleLine = {
   id: string;
   productId: string;
   productNameSnapshot: string;
+  // Phase 3 : format de carton vendu et ses instantanés (null = ligne legacy).
+  packagingVariantId: string | null;
+  packagingSkuSnapshot: string;
+  packagingLabelSnapshot: string;
+  netWeightGramsSnapshot: number | null;
+  packagingPriceVersionId: string | null;
   unit: StockUnit;
   qty: number; // pieces or grams
   normalUnitPriceFcfa: number;

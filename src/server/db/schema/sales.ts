@@ -11,7 +11,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { paymentMethodEnum, saleStatusEnum, stockUnitEnum } from './enums';
 import { organizations, sites, users } from './organization';
-import { products } from './catalog';
+import { productPackagingPriceVersions, productPackagingVariants, products } from './catalog';
 import { inventoryLots } from './procurement';
 import { promotions } from './promotions';
 import { cashSessions } from './cash';
@@ -66,6 +66,19 @@ export const saleLines = pgTable(
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
     productNameSnapshot: text('product_name_snapshot').notNull(),
+    // Phase 3 (ventes cartons) : format vendu + instantanés immuables. NULL
+    // sur les lignes legacy PIECE/KG ; sur une ligne carton, la référence et
+    // le libellé du format sont figés tels qu'ils étaient à la vente.
+    packagingVariantId: uuid('packaging_variant_id').references(() => productPackagingVariants.id, {
+      onDelete: 'restrict',
+    }),
+    packagingSkuSnapshot: text('packaging_sku_snapshot').notNull().default(''),
+    packagingLabelSnapshot: text('packaging_label_snapshot').notNull().default(''),
+    netWeightGramsSnapshot: integer('net_weight_grams_snapshot'),
+    packagingPriceVersionId: uuid('packaging_price_version_id').references(
+      () => productPackagingPriceVersions.id,
+      { onDelete: 'set null' }
+    ),
     unit: stockUnitEnum('unit').notNull(),
     qty: integer('qty').notNull(),
     normalUnitPrice: integer('normal_unit_price').notNull(),
@@ -82,6 +95,11 @@ export const saleLines = pgTable(
   (table) => [
     check('sale_line_qty_positive', sql`${table.qty} > 0`),
     check('sale_line_amounts_non_negative', sql`${table.lineTotal} >= 0 AND ${table.finalUnitPrice} >= 0`),
+    // Une ligne carton est toujours en cartons entiers, jamais en PIECE/KG.
+    check(
+      'sale_line_carton_consistency',
+      sql`${table.packagingVariantId} IS NULL OR (${table.unit} = 'CARTON' AND ${table.packagingSkuSnapshot} <> '')`
+    ),
     index('sale_lines_sale_idx').on(table.saleId),
     index('sale_lines_product_idx').on(table.productId),
   ]
