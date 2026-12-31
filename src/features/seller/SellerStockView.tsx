@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowLeftRight, CheckCircle2, PackageX, Scale, Warehouse
 import { useErp } from '../../lib/erp/store';
 import { formatFcfa, formatQty } from '../../lib/erp/format';
 import { ProductThumb } from '../../components/ui/Primitives';
-import type { Product } from '../../lib/erp/types';
+import type { Product, StockUnit } from '../../lib/erp/types';
 import {
   ShopCard,
   ShopEmpty,
@@ -18,6 +18,20 @@ import {
 } from './boutique-ui';
 
 type StockStateKey = 'ALL' | 'OK' | 'LOW' | 'OUT' | 'IN_TRANSIT';
+
+type StockRow = {
+  key: string;
+  product: Product;
+  title: string;
+  subtitle: string;
+  priceLine: string;
+  available: number;
+  threshold: number;
+  inTransit: number;
+  stateKey: 'OK' | 'LOW' | 'OUT';
+  unit: StockUnit;
+  searchText: string;
+};
 
 function stockStateFor(available: number, threshold: number): 'OK' | 'LOW' | 'OUT' {
   if (available <= 0) return 'OUT';
@@ -58,17 +72,83 @@ export function SellerStockView() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StockStateKey>('ALL');
 
-  const rows = useMemo(
-    () =>
-      state.products.map((p: Product) => {
-        const bal = state.balances.find((b) => b.siteId === siteId && b.productId === p.id);
-        const threshold = state.thresholds.find((t) => t.siteId === siteId && t.productId === p.id)?.minQty ?? 0;
-        const available = bal?.availableQty ?? 0;
-        const inTransit = bal?.inTransitQty ?? 0;
-        return { product: p, available, threshold, inTransit, stateKey: stockStateFor(available, threshold) };
-      }),
-    [state.products, state.balances, state.thresholds, siteId]
-  );
+  const site = state.sites.find((s) => s.id === siteId);
+  const cartonMode = Boolean(site?.cartonSalesActivatedAt);
+  const priceByVariant = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const version of state.cartonPriceVersions) {
+      if (version.effectiveTo === null) map.set(version.packagingVariantId, version.priceAmountFcfa);
+    }
+    return map;
+  }, [state.cartonPriceVersions]);
+
+  const rows = useMemo<StockRow[]>(() => {
+    if (cartonMode) {
+      // Boutique activée : le stock se lit en cartons, par format.
+      return state.packagingVariants
+        .filter((v) => v.isActive)
+        .flatMap((variant) => {
+          const product = state.products.find((p) => p.id === variant.productId);
+          if (!product) return [];
+          const bal = state.balances.find((b) => b.siteId === siteId && b.packagingVariantId === variant.id);
+          const threshold =
+            state.thresholds.find((t) => t.siteId === siteId && t.packagingVariantId === variant.id)?.minQty ?? 0;
+          const available = bal?.availableQty ?? 0;
+          const price = priceByVariant.get(variant.id) ?? 0;
+          const category = state.categories.find((c) => c.id === product.categoryId)?.name;
+          return [
+            {
+              key: variant.id,
+              product,
+              title: product.name,
+              subtitle: [category, variant.label, variant.sku].filter(Boolean).join(' · '),
+              priceLine: price > 0 ? `${formatFcfa(price)} / carton` : 'Tarif non publié',
+              available,
+              threshold,
+              inTransit: bal?.inTransitQty ?? 0,
+              stateKey: stockStateFor(available, threshold),
+              unit: 'CARTON' as StockUnit,
+              searchText: `${product.name} ${product.sku} ${variant.label} ${variant.sku}`,
+            },
+          ];
+        });
+    }
+    return state.products.map((p: Product) => {
+      const bal = state.balances.find(
+        (b) => b.siteId === siteId && b.productId === p.id && b.packagingVariantId === null
+      );
+      const threshold =
+        state.thresholds.find(
+          (t) => t.siteId === siteId && t.productId === p.id && (t.packagingVariantId ?? null) === null
+        )?.minQty ?? 0;
+      const available = bal?.availableQty ?? 0;
+      const category = state.categories.find((c) => c.id === p.categoryId)?.name;
+      const prices = getActivePrices(p.id);
+      return {
+        key: p.id,
+        product: p,
+        title: p.name,
+        subtitle: [category, p.sku].filter(Boolean).join(' · '),
+        priceLine: `${prices.PIECE > 0 ? `${formatFcfa(prices.PIECE)} / pièce` : '—'} · ${prices.KG > 0 ? `${formatFcfa(prices.KG)} / kg` : '—'}`,
+        available,
+        threshold,
+        inTransit: bal?.inTransitQty ?? 0,
+        stateKey: stockStateFor(available, threshold),
+        unit: p.stockUnit,
+        searchText: `${p.name} ${p.sku} ${p.description ?? ''}`,
+      };
+    });
+  }, [
+    cartonMode,
+    state.packagingVariants,
+    state.products,
+    state.balances,
+    state.thresholds,
+    state.categories,
+    siteId,
+    priceByVariant,
+    getActivePrices,
+  ]);
 
   const counts = useMemo(
     () => ({
@@ -85,7 +165,7 @@ export function SellerStockView() {
     const q = query.trim().toLowerCase();
     return rows.filter((r) => {
       if (filter === 'IN_TRANSIT' ? r.inTransit <= 0 : filter !== 'ALL' && r.stateKey !== filter) return false;
-      if (q && !`${r.product.name} ${r.product.sku} ${r.product.description}`.toLowerCase().includes(q)) return false;
+      if (q && !r.searchText.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [rows, filter, query]);
@@ -103,12 +183,12 @@ export function SellerStockView() {
       <ShopHeader
         eyebrow="Boutique · Stock"
         title={`Stock boutique — ${getSiteName(siteId)}`}
-        description="Lecture seule. Le stock ne peut jamais être modifié manuellement par un vendeur : il bouge uniquement par les ventes et les réceptions."
+        description={`Lecture seule. Le stock ne peut jamais être modifié manuellement par un vendeur : il bouge uniquement par les ventes et les réceptions.${cartonMode ? ' Boutique activée aux ventes cartons : le stock est lu en cartons, par format.' : ''}`}
         icon={<Warehouse className="h-5 w-5" />}
       />
 
       <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4 sm:gap-4">
-        <ShopStat label="Produits au catalogue" value={String(counts.total)} icon={<Warehouse className="h-4 w-4" />} />
+        <ShopStat label={cartonMode ? 'Formats au catalogue' : 'Produits au catalogue'} value={String(counts.total)} icon={<Warehouse className="h-4 w-4" />} />
         <ShopStat label="Disponibles" value={String(counts.ok)} icon={<CheckCircle2 className="h-4 w-4" />} />
         <ShopStat label="Stock bas" value={String(counts.low)} icon={<AlertTriangle className="h-4 w-4" />} accent="gold" />
         <ShopStat label={counts.inTransit ? 'En réception en transit' : 'Ruptures'} value={String(counts.inTransit ? counts.inTransit : counts.out)} icon={counts.inTransit ? <ArrowLeftRight className="h-4 w-4" /> : <PackageX className="h-4 w-4" />} accent={counts.inTransit ? 'neutral' : 'coral'} />
@@ -150,12 +230,12 @@ export function SellerStockView() {
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {visible.map(({ product: p, available, threshold, inTransit, stateKey }) => {
+          {visible.map((row) => {
+            const { product: p, available, threshold, inTransit, stateKey } = row;
             const meta = stateMeta[stateKey];
-            const category = state.categories.find((c) => c.id === p.categoryId)?.name;
             return (
               <motion.article
-                key={p.id}
+                key={row.key}
                 layout
                 initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -165,14 +245,14 @@ export function SellerStockView() {
                   <ProductThumb src={p.imageUrl} alt={p.name} className="h-14 w-14 rounded-2xl shadow-sm" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="truncate text-sm font-extrabold text-[var(--shop-ink)]">{p.name}</h3>
+                      <h3 className="truncate text-sm font-extrabold text-[var(--shop-ink)]">{row.title}</h3>
                       <ShopPill tone={meta.tone}>{meta.label}</ShopPill>
                     </div>
                     <p className="mt-0.5 truncate text-[11px] text-[var(--shop-muted)]">
-                      {[category, p.sku].filter(Boolean).join(' · ')}
+                      {row.subtitle}
                     </p>
                     <p className="font-mono-num mt-1 text-xs font-bold text-teal-700 dark:text-teal-300">
-                      {getActivePrices(p.id).PIECE > 0 ? `${formatFcfa(getActivePrices(p.id).PIECE)} / pièce` : '—'} · {getActivePrices(p.id).KG > 0 ? `${formatFcfa(getActivePrices(p.id).KG)} / kg` : '—'}
+                      {row.priceLine}
                     </p>
                   </div>
                 </div>
@@ -189,16 +269,16 @@ export function SellerStockView() {
                       Disponible
                     </div>
                     <div className="font-mono-num text-xl leading-tight font-extrabold text-[var(--shop-ink)]">
-                      {formatQty(available, p.stockUnit)}
+                      {formatQty(available, row.unit)}
                     </div>
                   </div>
                   {inTransit > 0 ? (
                     <ShopPill tone="violet" icon={<ArrowLeftRight className="h-3 w-3" />}>
-                      En transit : {formatQty(inTransit, p.stockUnit)}
+                      En transit : {formatQty(inTransit, row.unit)}
                     </ShopPill>
                   ) : (
                     <span className="font-mono-num text-[11px] text-[var(--shop-muted)]">
-                      Seuil : {formatQty(threshold, p.stockUnit)}
+                      Seuil : {formatQty(threshold, row.unit)}
                     </span>
                   )}
                 </div>

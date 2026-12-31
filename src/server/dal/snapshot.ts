@@ -625,6 +625,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         id: line.id,
         receiptId: line.receiptId,
         productId: line.productId,
+        packagingVariantId: line.packagingVariantId,
         cartonsReceived: line.cartonsReceived,
         packagingVersionId: line.packagingVersionId,
         piecesPerCartonSnapshot: line.piecesPerCartonSnapshot,

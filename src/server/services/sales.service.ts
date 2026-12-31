@@ -382,7 +382,8 @@ const cartonSaleSchema = z.object({
 /**
  * Vente de cartons entiers (Phase 3) — fonction spécialisée, construite sur
  * les mêmes primitives transactionnelles que `createSale`, sans conversion
- * d'unité ni promotion (les promotions par format seront additives).
+ * d'unité. Les promotions par format passent par le même moteur que les
+ * ventes legacy, avec des quotas `CARTON` (consommés atomiquement).
  *
  * Dans une seule transaction : bascule vérifiée (`carton_sales_activated_at`),
  * idempotence, prix central de la version tarifaire applicable du format,
@@ -503,11 +504,36 @@ export async function createCartonSale(actor: Actor, input: unknown): Promise<Re
           );
         }
 
+        const promotion = await findApplicablePromotion(txDb, {
+          siteId: site.id,
+          productId: product.id,
+          categoryId: product.categoryId,
+          unit: 'CARTON',
+        });
+        if (promotion && promotion.remainingQuota < item.qty) {
+          throw new BusinessRuleError(
+            `Quota promotionnel restant (${promotion.remainingQuota}) inférieur à la quantité demandée.`
+          );
+        }
+
+        let discountPerUnit = 0;
+        let discountAmount = 0;
+        if (promotion) {
+          const consumed = await consumePromotionQuota(txDb, {
+            actor,
+            promotion,
+            qty: item.qty,
+            normalUnitPrice: priceVersion.priceAmount,
+          });
+          discountPerUnit = consumed.discountPerUnit;
+          discountAmount = consumed.discountAmount;
+        }
+
         const amounts = computeLineAmounts({
           qty: item.qty,
           unit: 'CARTON',
           normalUnitPrice: priceVersion.priceAmount,
-          discountPerUnit: 0,
+          discountPerUnit,
         });
 
         await applyBalanceDelta(txDb, actor.organizationId, {
@@ -539,12 +565,12 @@ export async function createCartonSale(actor: Actor, input: unknown): Promise<Re
             unit: 'CARTON',
             qty: item.qty,
             normalUnitPrice: priceVersion.priceAmount,
-            promotionId: null,
-            promotionNameSnapshot: null,
-            discountPerUnit: 0,
+            promotionId: promotion?.promotionId ?? null,
+            promotionNameSnapshot: promotion?.name ?? null,
+            discountPerUnit,
             finalUnitPrice: amounts.finalUnitPrice,
             lineTotalNormal: amounts.lineTotalNormal,
-            lineDiscountTotal: 0,
+            lineDiscountTotal: amounts.lineDiscountTotal,
             lineTotal: amounts.lineTotal,
             cogs,
           })
@@ -571,6 +597,19 @@ export async function createCartonSale(actor: Actor, input: unknown): Promise<Re
             businessRef: reference,
             note: `Vente carton ${reference} — lot ${allocation.lotCode}.`,
             createdBy: actor.id,
+          });
+        }
+
+        if (promotion) {
+          await recordPromotionUsage(txDb, {
+            promotionId: promotion.promotionId,
+            saleId: sale.id,
+            saleLineId: line.id,
+            productId: product.id,
+            siteId: site.id,
+            qty: item.qty,
+            unit: 'CARTON',
+            discountAmount,
           });
         }
 

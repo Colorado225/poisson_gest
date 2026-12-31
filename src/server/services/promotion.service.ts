@@ -33,14 +33,16 @@ const createSchema = z.object({
   quotaPerSite: z.number().int().min(1).max(50_000_000).optional(),
   quotaPiecePerSite: z.number().int().min(1).max(50_000_000).optional(),
   quotaKgGramsPerSite: z.number().int().min(1).max(50_000_000).optional(),
+  quotaCartonsPerSite: z.number().int().min(1).max(50_000_000).optional(),
   includeFutureRestocks: z.boolean().default(false),
   endsAt: z.string().datetime().nullable().optional(),
 });
 
 /**
  * Création d'une promotion par le propriétaire.
- * Le quota est alloué par produit, par boutique et par unité : les kilogrammes
- * et les pièces ne sont jamais mélangés.
+ * Le quota est alloué par produit, par boutique et par unité : les kilogrammes,
+ * les pièces et les cartons ne sont jamais mélangés. Le quota CARTON finance
+ * les remises des ventes par formats des boutiques activées.
  */
 export async function createPromotion(actor: Actor, input: unknown): Promise<Result<{ promotionId: string }>> {
   try {
@@ -138,10 +140,13 @@ export async function createPromotion(actor: Actor, input: unknown): Promise<Res
         if (parsed.data.quotaKgGramsPerSite !== undefined) {
           allocations.push({ unit: 'KG', quota: parsed.data.quotaKgGramsPerSite });
         }
+        if (parsed.data.quotaCartonsPerSite !== undefined) {
+          allocations.push({ unit: 'CARTON', quota: parsed.data.quotaCartonsPerSite });
+        }
         if (allocations.length === 0) {
           if (defaultQuota === undefined || defaultQuota <= 0) {
             throw new BusinessRuleError(
-              `Quota promotionnel requis (${product.stockUnit === 'KG' ? 'grammes' : 'pièces'} par boutique).`
+              'Quota promotionnel requis (pièces, grammes ou cartons par boutique).'
             );
           }
           allocations.push({ unit: product.stockUnit, quota: defaultQuota });
@@ -288,7 +293,7 @@ export type ApplicablePromotion = {
  */
 export async function findApplicablePromotion(
   db: Database,
-  input: { siteId: string; productId: string; categoryId: string; unit?: 'PIECE' | 'KG'; at?: Date }
+  input: { siteId: string; productId: string; categoryId: string; unit?: StockUnit; at?: Date }
 ): Promise<ApplicablePromotion | null> {
   const at = input.at ?? new Date();
   const rows = await db
@@ -453,7 +458,7 @@ export async function recordPromotionUsage(
     productId: string;
     siteId: string;
     qty: number;
-    unit: 'PIECE' | 'KG';
+    unit: StockUnit;
     discountAmount: number;
   }
 ): Promise<void> {

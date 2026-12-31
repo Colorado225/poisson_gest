@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { recordPortReceipt } from '@/server/services/port-receipt.service';
+import { createPackagingVariant } from '@/server/services/carton-catalog.service';
 import { recordDailyCount, resolveAnomaly } from '@/server/services/stock-count.service';
 import { allocateFromLots } from '@/server/services/stock.service';
 import {
@@ -9,6 +10,7 @@ import {
   portReceipts,
   sites,
   stockAnomalies,
+  stockBalances,
   stockCountLines,
   stockCounts,
   stockMovements,
@@ -26,23 +28,28 @@ afterAll(async () => {
 });
 
 describe('C. Arrivages, lots FEFO/FIFO et point journalier', () => {
-  it('C1 — seul le physique constaté entre en stock (théorique conservé pour contrôle)', async () => {
-    const before = await stockOf(ctx.db, ctx.sites.central, ctx.products.tilapia.id);
+  it('C1 — arrivage port par format : seuls les cartons comptés entrent en stock (déclaré conservé pour contrôle)', async () => {
+    const variantResult = await createPackagingVariant(ctx.owner, {
+      productId: ctx.products.tilapia.id,
+      sku: `TEST-PORT-${Date.now()}`,
+      label: 'Carton test port',
+      netWeightGrams: 10_000,
+    });
+    expect(variantResult.ok).toBe(true);
+    if (!variantResult.ok) return;
+    const variantId = variantResult.data.variantId;
 
     const result = await recordPortReceipt(ctx.central, {
       supplierName: 'Pêche Atlantique SARL',
       origin: 'Port de pêche d’Abidjan',
-      productId: ctx.products.tilapia.id,
-      cartonsReceived: 2,
-      actualQty: 19,
-      unitCostFcfa: 3500,
-      notes: 'Une pièce manquante au débarquement.',
+      packagingVariantId: variantId,
+      cartonsReceived: 20,
+      cartonsCounted: 19,
+      unitCostFcfa: 35000,
+      notes: 'Un carton manquant au débarquement.',
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-
-    const after = await stockOf(ctx.db, ctx.sites.central, ctx.products.tilapia.id);
-    expect(after - before).toBe(19);
 
     const [line] = await ctx.db
       .select()
@@ -51,10 +58,22 @@ describe('C. Arrivages, lots FEFO/FIFO et point journalier', () => {
     expect(line?.theoreticalQty).toBe(20);
     expect(line?.actualQty).toBe(19);
     expect(line?.discrepancyQty).toBe(-1);
+    expect(line?.packagingVariantId).toBe(variantId);
+    expect(line?.unit).toBe('CARTON');
 
     const [lot] = await ctx.db.select().from(inventoryLots).where(eq(inventoryLots.id, line?.lotId ?? ''));
     expect(lot?.availableQty).toBe(19);
-    expect(lot?.unitCost).toBe(3500);
+    expect(lot?.unitCost).toBe(35000);
+    expect(lot?.packagingVariantId).toBe(variantId);
+    expect(lot?.unit).toBe('CARTON');
+
+    const [bal] = await ctx.db
+      .select()
+      .from(stockBalances)
+      .where(
+        and(eq(stockBalances.siteId, ctx.sites.central), eq(stockBalances.packagingVariantId, variantId))
+      );
+    expect(bal?.availableQty).toBe(19);
 
     const [receipt] = await ctx.db
       .select({ reference: portReceipts.reference })

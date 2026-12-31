@@ -321,6 +321,10 @@ export async function getAnalyticsSummary(
       .filter((row) => row.unit === 'KG')
       .sort((a, b) => b.quantitySold - a.quantitySold)
       .slice(0, 8),
+    CARTON: [...performance]
+      .filter((row) => row.unit === 'CARTON')
+      .sort((a, b) => b.quantitySold - a.quantitySold)
+      .slice(0, 8),
   };
 
   const topMoverIds = new Set(topByRevenue.map((row) => row.productId));

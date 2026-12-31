@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, isNull } from 'drizzle-orm';
 import { createPackagingVariant, togglePackagingVariant } from '@/server/services/carton-catalog.service';
 import { updateCartonPrice } from '@/server/services/carton-pricing.service';
+import { createPromotion } from '@/server/services/promotion.service';
 import { recordOpeningStock } from '@/server/services/opening-stock.service';
 import { createCartonSale, createSale, refundSale } from '@/server/services/sales.service';
 import { variantCondition } from '@/server/services/stock.service';
@@ -11,6 +12,8 @@ import {
   inventoryLots,
   sites,
   productPackagingPriceVersions,
+  promotionQuotaAllocations,
+  promotionUsages,
   saleAllocations,
   saleLines,
   sales,
@@ -324,5 +327,68 @@ describe('T. Vente de cartons au POS (Phase 3)', () => {
       .from(productPackagingPriceVersions)
       .where(and(eq(productPackagingPriceVersions.packagingVariantId, variant12Id), isNull(productPackagingPriceVersions.effectiveTo)));
     expect(version?.id).toBe(priceVersion12Id);
+  });
+
+  it('Promotion par format — le quota CARTON finance la remise d’une vente carton', async () => {
+    const priced = await updateCartonPrice(ctx.owner, {
+      packagingVariantId: variantNoPriceId,
+      priceAmount: 20_000,
+      reason: 'Tarif pour le test promotion carton.',
+    });
+    expect(priced.ok).toBe(true);
+
+    const promo = await createPromotion(ctx.owner, {
+      name: 'Promo cartons maquereau',
+      description: 'Test quota CARTON.',
+      discountType: 'PERCENTAGE',
+      discountValue: 10,
+      targetScope: 'PRODUCTS',
+      targetProductIds: [ctx.products.maquereau.id],
+      targetSiteIds: [ctx.sites.shopA],
+      quotaCartonsPerSite: 5,
+      includeFutureRestocks: false,
+    });
+    expect(promo.ok).toBe(true);
+    if (!promo.ok) return;
+
+    const sale = await createCartonSale(ctx.sellerA, {
+      siteId: ctx.sites.shopA,
+      paymentMethod: 'CASH',
+      idempotencyKey: uniqKey('carton-promo'),
+      items: [{ packagingVariantId: variantNoPriceId, qty: 2 }],
+    });
+    expect(sale.ok).toBe(true);
+    if (!sale.ok) return;
+    // 2 cartons × 20 000 FCFA − 10 % = 36 000 FCFA nets.
+    expect(sale.data.netTotalFcfa).toBe(36_000);
+
+    const [line] = await ctx.db.select().from(saleLines).where(eq(saleLines.saleId, sale.data.saleId));
+    expect(line?.promotionId).toBe(promo.data.promotionId);
+    expect(line?.promotionNameSnapshot).toBe('Promo cartons maquereau');
+    expect(line?.discountPerUnit).toBe(2_000);
+    expect(line?.lineDiscountTotal).toBe(4_000);
+    expect(line?.finalUnitPrice).toBe(18_000);
+    expect(line?.lineTotal).toBe(36_000);
+
+    const [alloc] = await ctx.db
+      .select()
+      .from(promotionQuotaAllocations)
+      .where(
+        and(
+          eq(promotionQuotaAllocations.promotionId, promo.data.promotionId),
+          eq(promotionQuotaAllocations.unit, 'CARTON')
+        )
+      );
+    expect(alloc?.consumedQuota).toBe(2);
+    expect(alloc?.remainingQuota).toBe(3);
+
+    const usages = await ctx.db
+      .select()
+      .from(promotionUsages)
+      .where(eq(promotionUsages.saleId, sale.data.saleId));
+    expect(usages).toHaveLength(1);
+    expect(usages[0]?.unit).toBe('CARTON');
+    expect(usages[0]?.qty).toBe(2);
+    expect(usages[0]?.discountAmount).toBe(4_000);
   });
 });

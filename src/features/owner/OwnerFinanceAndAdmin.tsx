@@ -874,13 +874,20 @@ export function OwnerReportsView() {
     const completed = state.sales.filter((s) => s.status === 'COMPLETED');
     return state.products.map((prod) => {
       let soldQty = 0;
+      let soldCartons = 0;
       let netRevenue = 0;
       let cogs = 0;
       let discount = 0;
       for (const s of completed) {
         for (const l of s.lines) {
           if (l.productId === prod.id) {
-            soldQty += l.qty;
+            // Séparation stricte des unités : une ligne CARTON compte des
+            // cartons, jamais des pièces ou des grammes (et inversement).
+            if (l.unit === 'CARTON') {
+              soldCartons += l.qty;
+            } else {
+              soldQty += l.qty;
+            }
             netRevenue += l.lineTotalFcfa;
             cogs += l.cogsFcfa;
             discount += l.lineDiscountTotalFcfa;
@@ -888,14 +895,19 @@ export function OwnerReportsView() {
         }
       }
       const totalStock = state.balances
-        .filter((b) => b.productId === prod.id)
+        .filter((b) => b.productId === prod.id && b.packagingVariantId === null)
+        .reduce((sum, b) => sum + b.availableQty, 0);
+      const cartonStock = state.balances
+        .filter((b) => b.productId === prod.id && b.packagingVariantId !== null)
         .reduce((sum, b) => sum + b.availableQty, 0);
       const sellThrough = computeSellThroughRate(soldQty, totalStock);
       const coverageDays = computeCoverageDays(totalStock, soldQty, 7);
       return {
         prod,
         soldQty,
+        soldCartons,
         totalStock,
+        cartonStock,
         netRevenue,
         grossMargin: netRevenue - cogs,
         discount,
@@ -974,7 +986,10 @@ export function OwnerReportsView() {
   const byRevenue = [...productMetrics].sort((a, b) => b.netRevenue - a.netRevenue);
   const byPiece = [...productMetrics].filter((m) => m.prod.stockUnit === 'PIECE').sort((a, b) => b.soldQty - a.soldQty);
   const byKg = [...productMetrics].filter((m) => m.prod.stockUnit === 'KG').sort((a, b) => b.soldQty - a.soldQty);
-  const slowOrNoSale = productMetrics.filter((m) => m.soldQty === 0 || m.sellThrough < 15);
+  const byCartons = [...productMetrics].filter((m) => m.soldCartons > 0).sort((a, b) => b.soldCartons - a.soldCartons);
+  const slowOrNoSale = productMetrics.filter(
+    (m) => (m.soldQty === 0 && m.soldCartons === 0) || (m.soldQty > 0 && m.sellThrough < 15)
+  );
 
   const totalRev = byRevenue.reduce((s, m) => s + m.netRevenue, 0);
   const totalMargin = byRevenue.reduce((s, m) => s + m.grossMargin, 0);
@@ -987,18 +1002,20 @@ export function OwnerReportsView() {
     <div className="space-y-6">
       <PageHeader
         title="Analyses commerciales & KPI"
-        description="Indicateurs calculés exclusivement à partir des ventes réelles et coûts de lots. Les classements en pièces et en kilogrammes sont strictement séparés."
+        description="Indicateurs calculés exclusivement à partir des ventes réelles et coûts de lots. Les classements en pièces, en kilogrammes et en cartons sont strictement séparés : aucune quantité n’est jamais mélangée entre unités."
         actions={
           <button
             onClick={() =>
               downloadCsv(
                 `poissonneriepro-analyses-${new Date().toISOString().slice(0, 10)}.csv`,
-                ['Produit', 'Unite', 'Stock total', 'Vendu (7j)', 'CA net FCFA', 'Marge brute FCFA', 'Taux ecoulement %', 'Couverture (jours)'],
+                ['Produit', 'Unite', 'Stock total', 'Vendu (7j)', 'Cartons vendus', 'Stock cartons', 'CA net FCFA', 'Marge brute FCFA', 'Taux ecoulement %', 'Couverture (jours)'],
                 byRevenue.map((m) => [
                   m.prod.name,
                   m.prod.stockUnit,
                   m.prod.stockUnit === 'KG' ? (m.totalStock / 1000).toFixed(2) : m.totalStock,
                   m.prod.stockUnit === 'KG' ? (m.soldQty / 1000).toFixed(2) : m.soldQty,
+                  m.soldCartons,
+                  m.cartonStock,
                   m.netRevenue,
                   m.grossMargin,
                   m.sellThrough.toFixed(1),
@@ -1128,6 +1145,7 @@ export function OwnerReportsView() {
                   <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{m.prod.name}</div>
                   <div className="text-[11px] text-slate-500">
                     Stock {formatQty(m.totalStock, m.prod.stockUnit)} · Vendu {formatQty(m.soldQty, m.prod.stockUnit)}
+                    {m.soldCartons > 0 ? ` · Cartons vendus ${formatQty(m.soldCartons, 'CARTON')}` : ''}
                   </div>
                 </div>
                 <div className="text-right shrink-0">
@@ -1162,6 +1180,8 @@ export function OwnerReportsView() {
                 <th className="py-3 px-4 font-semibold">Produit</th>
                 <th className="py-3 px-4 font-semibold text-right">Stock total</th>
                 <th className="py-3 px-4 font-semibold text-right">Vendu (7j)</th>
+                <th className="py-3 px-4 font-semibold text-right">Cartons vendus</th>
+                <th className="py-3 px-4 font-semibold text-right">Stock cartons</th>
                 <th className="py-3 px-4 font-semibold text-right">CA net</th>
                 <th className="py-3 px-4 font-semibold text-right">Marge brute</th>
                 <th className="py-3 px-4 font-semibold text-right">Taux d'écoulement</th>
@@ -1174,6 +1194,8 @@ export function OwnerReportsView() {
                   <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100">{m.prod.name}</td>
                   <td className="py-3 px-4 text-right font-mono-num">{formatQty(m.totalStock, m.prod.stockUnit)}</td>
                   <td className="py-3 px-4 text-right font-mono-num">{formatQty(m.soldQty, m.prod.stockUnit)}</td>
+                  <td className="py-3 px-4 text-right font-mono-num">{formatQty(m.soldCartons, 'CARTON')}</td>
+                  <td className="py-3 px-4 text-right font-mono-num">{formatQty(m.cartonStock, 'CARTON')}</td>
                   <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900 dark:text-slate-100">{formatFcfa(m.netRevenue)}</td>
                   <td className="py-3 px-4 text-right font-mono-num text-teal-700 dark:text-teal-300">{formatFcfa(m.grossMargin)}</td>
                   <td className="py-3 px-4 text-right font-mono-num">{formatNumberFr(m.sellThrough, 1)} %</td>
@@ -1262,7 +1284,7 @@ export function OwnerReportsView() {
       </div>
 
       {/* Separated rankings by unit */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         <div className="erp-card p-5 space-y-3">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             Top vendus à la pièce (PIECE)
@@ -1287,6 +1309,21 @@ export function OwnerReportsView() {
         </div>
         <div className="erp-card p-5 space-y-3">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+            Top vendus en cartons
+          </h3>
+          {byCartons.length === 0 ? (
+            <p className="text-xs text-slate-500">Aucune vente en cartons pour le moment.</p>
+          ) : (
+            byCartons.map((m, idx) => (
+              <div key={m.prod.id} className="flex items-center justify-between text-xs py-2 border-b border-[var(--border-subtle)] last:border-0">
+                <span className="font-semibold text-slate-800 dark:text-slate-200">{idx + 1}. {m.prod.name}</span>
+                <span className="font-mono-num font-bold">{formatQty(m.soldCartons, 'CARTON')}</span>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="erp-card p-5 space-y-3">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             Faible rotation / sans vente
           </h3>
           {slowOrNoSale.length === 0 ? (
@@ -1295,8 +1332,8 @@ export function OwnerReportsView() {
             slowOrNoSale.map((m) => (
               <div key={m.prod.id} className="flex items-center justify-between text-xs py-2 border-b border-[var(--border-subtle)] last:border-0 gap-2">
                 <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">{m.prod.name}</span>
-                <StatusText tone={m.soldQty === 0 ? 'warning' : 'neutral'}>
-                  {m.soldQty === 0 ? 'Sans vente' : `${formatNumberFr(m.sellThrough, 1)} %`}
+                <StatusText tone={m.soldQty === 0 && m.soldCartons === 0 ? 'warning' : 'neutral'}>
+                  {m.soldQty === 0 && m.soldCartons === 0 ? 'Sans vente' : m.soldQty === 0 ? `${formatQty(m.soldCartons, 'CARTON')}` : `${formatNumberFr(m.sellThrough, 1)} %`}
                 </StatusText>
               </div>
             ))

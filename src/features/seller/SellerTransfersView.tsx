@@ -308,7 +308,7 @@ export function SellerTransfersView() {
             </div>
 
             <ShopField
-              label={`Quantité physiquement reçue (${selected.unit === 'KG' ? 'kg' : 'pièces'})`}
+              label={`Quantité physiquement reçue (${selected.unit === 'KG' ? 'kg' : selected.unit === 'CARTON' ? 'cartons' : 'pièces'})`}
               hint={
                 liveDelta !== null && liveDelta < 0
                   ? 'Manquant détecté : l’observation ci-dessous devient indispensable pour tracer l’écart.'
