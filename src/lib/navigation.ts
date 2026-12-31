@@ -13,6 +13,7 @@ export const NAV_HREF: Record<NavKey, string> = {
   'owner-supplier-invoices': '/proprietaire/factures-fournisseurs',
   'owner-supplier-payments': '/proprietaire/paiements-fournisseurs',
   'owner-supplier-accounts': '/proprietaire/comptes-fournisseurs',
+  'owner-purchases-analytics': '/proprietaire/analyses-achats',
   'owner-cash': '/proprietaire/caisses',
   'owner-reports': '/proprietaire/rapports',
   'owner-users': '/proprietaire/utilisateurs',

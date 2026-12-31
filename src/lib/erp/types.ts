@@ -174,6 +174,46 @@ export type Supplier = {
   isActive: boolean;
 };
 
+export type SupplierCostKind = 'TRANSPORT' | 'CUSTOMS' | 'HANDLING' | 'COLD_STORAGE' | 'OTHER';
+export type SupplierCostTreatment = 'CAPITALIZE' | 'EXPENSE';
+export type SupplierCostAllocationMethod = 'BY_VALUE' | 'BY_CARTON' | 'EQUAL_LINES';
+
+export type ReceiptCostComponent = {
+  id: string;
+  receiptId: string;
+  kind: SupplierCostKind;
+  label: string;
+  amountFcfa: number;
+  treatment: SupplierCostTreatment;
+  documentId: string | null;
+  allocatedAt: string | null;
+  allocationMethod: SupplierCostAllocationMethod | null;
+  createdAt: string;
+};
+
+export type ReceiptLandedCost = {
+  receiptId: string;
+  purchaseFcfa: number;
+  capitalizedFcfa: number;
+  expensedFcfa: number;
+  landedFcfa: number;
+};
+
+export type StockValuationRow = {
+  packagingVariantId: string | null;
+  productId: string;
+  availableQty: number;
+  valueFcfa: number;
+};
+
+export type CartonMarginRow = {
+  packagingVariantId: string;
+  qty: number;
+  revenueFcfa: number;
+  cogsFcfa: number;
+  marginFcfa: number;
+};
+
 export type SupplierInvoiceStatus = 'DRAFT' | 'VALIDATED' | 'PAID' | 'CANCELLED';
 
 export type SupplierInvoiceLine = {
@@ -772,6 +812,10 @@ export type ErpDatabaseState = {
   supplierPayments: SupplierPayment[];
   supplierAccountEntries: SupplierAccountEntry[];
   supplierBalances: SupplierBalance[];
+  receiptCostComponents: ReceiptCostComponent[];
+  receiptLandedCosts: ReceiptLandedCost[];
+  stockValuation: StockValuationRow[];
+  cartonMargins: CartonMarginRow[];
   lots: InventoryLot[];
   balances: StockBalance[];
   movements: StockMovement[];

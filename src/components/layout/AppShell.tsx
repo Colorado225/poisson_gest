@@ -25,6 +25,7 @@ import {
   ShoppingCart,
   Sun,
   Tag,
+  TrendingUp,
   Users,
   Wallet,
   Warehouse,
@@ -48,6 +49,7 @@ export type NavKey =
   | 'owner-supplier-invoices'
   | 'owner-supplier-payments'
   | 'owner-supplier-accounts'
+  | 'owner-purchases-analytics'
   | 'owner-cash'
   | 'owner-reports'
   | 'owner-users'
@@ -269,6 +271,7 @@ export function AppShell({
     { key: 'owner-supplier-payments', label: 'Paiements fournisseurs', shortLabel: 'Paiements', icon: Banknote },
     { key: 'owner-supplier-accounts', label: 'Comptes fournisseurs', shortLabel: 'Comptes', icon: Scale },
     { key: 'owner-reports', label: 'Analyses & KPI', icon: BarChart3 },
+    { key: 'owner-purchases-analytics', label: 'Analyses achats & coûts', shortLabel: 'Achats', icon: TrendingUp },
     { key: 'owner-users', label: 'Utilisateurs', icon: Users },
     { key: 'messages', label: 'Messagerie', icon: MessageSquare, badge: unreadMessagesCount },
     { key: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotificationsCount },

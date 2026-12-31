@@ -252,6 +252,16 @@ type ErpContextValue = {
   }) => Promise<{ paymentId: string } | null>;
   cancelSupplierPayment: (input: { paymentId: string; reason: string }) => Promise<boolean>;
   recordSupplierAdjustment: (input: { supplierId: string; amountFcfa: number; reason: string }) => Promise<boolean>;
+  addReceiptCostComponent: (input: {
+    receiptId: string;
+    label: string;
+    kind: string;
+    treatment: string;
+    amountFcfa: number;
+    documentId?: string;
+  }) => Promise<{ componentId: string } | null>;
+  removeReceiptCostComponent: (input: { componentId: string }) => Promise<boolean>;
+  allocateReceiptCosts: (input: { receiptId: string; method: string }) => Promise<boolean>;
   createExpense: (input: {
     title: string;
     categoryId: string;
@@ -586,6 +596,15 @@ export function ErpProvider({
     },
     cancelSupplierPayment: (input) => mutate('CANCEL_SUPPLIER_PAYMENT', input, 'Paiement annulé.'),
     recordSupplierAdjustment: (input) => mutate('RECORD_SUPPLIER_ADJUSTMENT', input, 'Ajustement enregistré au journal.'),
+    addReceiptCostComponent: async (input) => {
+      const response = await dispatch('ADD_RECEIPT_COST_COMPONENT', input, 'Composante de coût ajoutée.');
+      if (!response.ok) return null;
+      return (response.data as { componentId?: string } | null)?.componentId
+        ? (response.data as { componentId: string })
+        : null;
+    },
+    removeReceiptCostComponent: (input) => mutate('REMOVE_RECEIPT_COST_COMPONENT', input, 'Composante supprimée.'),
+    allocateReceiptCosts: (input) => mutate('ALLOCATE_RECEIPT_COSTS', input, 'Frais ventilés dans les lots.'),
     voidSupplierDocument: (input) => mutate('VOID_SUPPLIER_DOCUMENT', input, 'Document annulé.'),
     createExpense: (input) => mutate('CREATE_EXPENSE', input, 'Dépense validée et imputée.'),
     createExpenseCategory: (input) =>

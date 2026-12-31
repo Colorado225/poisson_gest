@@ -581,3 +581,247 @@ export function OwnerSupplierAccountsView() {
     </div>
   );
 }
+
+/* ───────────────────── Analyses achats & costing (Phase 7) ───────────────────── */
+
+const COST_KIND_LABELS: Record<string, string> = {
+  TRANSPORT: 'Transport',
+  CUSTOMS: 'Douane',
+  HANDLING: 'Manutention',
+  COLD_STORAGE: 'Froid / entrepôt',
+  OTHER: 'Autres frais',
+};
+
+const ALLOCATION_METHOD_LABELS: Record<string, string> = {
+  BY_VALUE: 'Au prorata de la valeur',
+  BY_CARTON: 'Au prorata des cartons',
+  EQUAL_LINES: 'À parts égales par ligne',
+};
+
+type ComponentDraft = { label: string; kind: string; treatment: string; amount: string };
+const emptyDraft = (): ComponentDraft => ({ label: '', kind: 'TRANSPORT', treatment: 'CAPITALIZE', amount: '' });
+
+export function OwnerPurchasesAnalyticsView() {
+  const { state, addReceiptCostComponent, removeReceiptCostComponent, allocateReceiptCosts } = useErp();
+  const [drafts, setDrafts] = useState<Record<string, ComponentDraft>>({});
+
+  const draftOf = (receiptId: string) => drafts[receiptId] ?? emptyDraft();
+  const setDraft = (receiptId: string, patch: Partial<ComponentDraft>) =>
+    setDrafts((prev) => ({ ...prev, [receiptId]: { ...draftOf(receiptId), ...patch } }));
+
+  const variantLabel = (variantId: string | null) => {
+    if (!variantId) return 'Sans format (historique)';
+    const variant = state.packagingVariants.find((v) => v.id === variantId);
+    if (!variant) return 'Format';
+    const product = state.products.find((p) => p.id === variant.productId);
+    return `${product?.name ?? 'Produit'} — ${variant.label}`;
+  };
+
+  const supplierSummary = state.suppliers.map((supplier) => {
+    const invoiced = state.supplierInvoices
+      .filter((inv) => inv.supplierId === supplier.id && (inv.status === 'VALIDATED' || inv.status === 'PAID'))
+      .reduce((sum, inv) => sum + inv.totalFcfa, 0);
+    const paid = state.supplierPayments
+      .filter((payment) => payment.supplierId === supplier.id && payment.status === 'RECORDED')
+      .reduce((sum, payment) => sum + payment.amountFcfa, 0);
+    const balance = state.supplierBalances.find((b) => b.supplierId === supplier.id)?.balanceFcfa ?? 0;
+    return { supplier, invoiced, paid, balance };
+  });
+
+  const totalStockValue = state.stockValuation.reduce((sum, row) => sum + row.valueFcfa, 0);
+  const validatedReceipts = state.supplierReceipts.filter((receipt) => receipt.status === 'VALIDATED');
+
+  const handleAddComponent = async (receiptId: string) => {
+    const draft = draftOf(receiptId);
+    const created = await addReceiptCostComponent({
+      receiptId,
+      label: draft.label,
+      kind: draft.kind,
+      treatment: draft.treatment,
+      amountFcfa: Math.round(Number(draft.amount) || 0),
+    });
+    if (created) setDrafts((prev) => ({ ...prev, [receiptId]: emptyDraft() }));
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Analyses achats & coûts"
+        description="Coût complet des réceptions (achat + frais capitalisés), valorisation du stock au coût des lots et marge des ventes cartons par format — propriétaire uniquement."
+      />
+
+      <div className="erp-card p-5">
+        <h3 className="mb-3 text-sm font-bold text-slate-900 dark:text-slate-100">Synthèse fournisseurs</h3>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] text-slate-500">
+                <th className="py-2 pr-3 font-semibold">Fournisseur</th>
+                <th className="py-2 pr-3 text-right font-semibold">Facturé</th>
+                <th className="py-2 pr-3 text-right font-semibold">Payé</th>
+                <th className="py-2 text-right font-semibold">Solde dû</th>
+              </tr>
+            </thead>
+            <tbody>
+              {supplierSummary.map(({ supplier, invoiced, paid, balance }) => (
+                <tr key={supplier.id} className="border-b border-[var(--border-subtle)] last:border-0">
+                  <td className="py-2 pr-3 font-semibold text-slate-800 dark:text-slate-100">{supplier.name}</td>
+                  <td className="py-2 pr-3 text-right font-mono-num">{formatFcfa(invoiced)}</td>
+                  <td className="py-2 pr-3 text-right font-mono-num">{formatFcfa(paid)}</td>
+                  <td className={`py-2 text-right font-mono-num font-bold ${balance > 0 ? 'text-rose-600 dark:text-rose-400' : balance < 0 ? 'text-teal-600 dark:text-teal-400' : 'text-slate-500'}`}>
+                    {formatFcfa(balance)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-2 text-[11px] text-slate-500">Facturé/payé sur les factures et paiements affichés ; le solde vient du journal complet.</p>
+      </div>
+
+      <div className="space-y-4">
+        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Frais annexes & coût complet par réception validée</h3>
+        {validatedReceipts.length === 0 ? (
+          <EmptyState title="Aucune réception validée" description="Validez d'abord une réception fournisseur : ses frais pourront ensuite être capitalisés dans les lots." />
+        ) : (
+          validatedReceipts.map((receipt) => {
+            const landed = state.receiptLandedCosts.find((row) => row.receiptId === receipt.id);
+            const components = state.receiptCostComponents.filter((component) => component.receiptId === receipt.id);
+            const unallocatedCapitalized = components.some(
+              (component) => component.treatment === 'CAPITALIZE' && !component.allocatedAt
+            );
+            const draft = draftOf(receipt.id);
+            return (
+              <div key={receipt.id} className="erp-card space-y-3 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap gap-2 text-xs text-slate-500">
+                      <span className="font-mono-num font-semibold text-slate-900 dark:text-slate-100">{receipt.reference}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{supplierName(state, receipt.supplierId)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{formatDateShort(receipt.receivedAt)}</span>
+                    </div>
+                    <h4 className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">{receipt.supplierNameSnapshot}</h4>
+                  </div>
+                  <div className="text-right font-mono-num text-xs text-slate-600 dark:text-slate-300">
+                    <div>Achat : <span className="font-bold text-slate-900 dark:text-slate-100">{formatFcfa(landed?.purchaseFcfa ?? 0)}</span></div>
+                    <div>Frais capitalisés : {formatFcfa(landed?.capitalizedFcfa ?? 0)}</div>
+                    <div>Frais en charge : {formatFcfa(landed?.expensedFcfa ?? 0)}</div>
+                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100">Coût complet : {formatFcfa(landed?.landedFcfa ?? 0)}</div>
+                  </div>
+                </div>
+
+                {components.length > 0 && (
+                  <div className="divide-y divide-[var(--border-subtle)] text-xs">
+                    {components.map((component) => (
+                      <div key={component.id} className="flex flex-wrap items-center gap-2 py-1.5">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">{component.label}</span>
+                        <span className="text-slate-500">{COST_KIND_LABELS[component.kind] ?? component.kind}</span>
+                        <span className="text-slate-500">
+                          {component.treatment === 'CAPITALIZE' ? 'Capitalisé' : 'En charge'}
+                          {component.allocatedAt
+                            ? ` · ventilé (${ALLOCATION_METHOD_LABELS[component.allocationMethod ?? ''] ?? ''})`
+                            : component.treatment === 'CAPITALIZE'
+                              ? ' · en attente de ventilation'
+                              : ''}
+                        </span>
+                        <span className="ml-auto font-mono-num font-semibold text-slate-800 dark:text-slate-100">{formatFcfa(component.amountFcfa)}</span>
+                        {!component.allocatedAt && (
+                          <button onClick={() => removeReceiptCostComponent({ componentId: component.id })} className="erp-btn-secondary !px-2 !py-1" title="Retirer avant ventilation">
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 items-end gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-900/50 sm:grid-cols-[1fr_150px_150px_140px_auto]">
+                  <Field label="Nouveau frais — libellé">
+                    <input value={draft.label} onChange={(e) => setDraft(receipt.id, { label: e.target.value })} placeholder="Ex. Transport Abidjan–Boutique A" className="erp-input" />
+                  </Field>
+                  <Field label="Nature">
+                    <select value={draft.kind} onChange={(e) => setDraft(receipt.id, { kind: e.target.value })} className="erp-input">
+                      {Object.entries(COST_KIND_LABELS).map(([key, label]) => (
+                        <option key={key} value={key}>{label}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Traitement">
+                    <select value={draft.treatment} onChange={(e) => setDraft(receipt.id, { treatment: e.target.value })} className="erp-input">
+                      <option value="CAPITALIZE">Capitaliser (dans les lots)</option>
+                      <option value="EXPENSE">Charge de période</option>
+                    </select>
+                  </Field>
+                  <Field label="Montant (FCFA)">
+                    <input type="number" min="1" value={draft.amount} onChange={(e) => setDraft(receipt.id, { amount: e.target.value })} className="erp-input font-mono-num" />
+                  </Field>
+                  <button onClick={() => handleAddComponent(receipt.id)} className="erp-btn-primary">
+                    <Plus className="h-4 w-4" /> Ajouter
+                  </button>
+                </div>
+
+                {unallocatedCapitalized && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Ventiler les frais capitalisés :</span>
+                    {Object.entries(ALLOCATION_METHOD_LABELS).map(([method, label]) => (
+                      <button key={method} onClick={() => allocateReceiptCosts({ receiptId: receipt.id, method })} className="erp-btn-secondary">
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="erp-card p-5">
+          <h3 className="mb-1 text-sm font-bold text-slate-900 dark:text-slate-100">Valorisation du stock (au coût des lots)</h3>
+          <p className="mb-3 font-mono-num text-lg font-bold text-slate-900 dark:text-slate-100">{formatFcfa(totalStockValue)}</p>
+          {state.stockValuation.length === 0 ? (
+            <p className="text-xs text-slate-500">Aucun lot valorisable.</p>
+          ) : (
+            <div className="divide-y divide-[var(--border-subtle)] text-xs">
+              {state.stockValuation.map((row, index) => (
+                <div key={`${row.packagingVariantId ?? 'none'}-${row.productId}-${index}`} className="flex items-center gap-2 py-2">
+                  <span className="min-w-0 flex-1 truncate font-semibold text-slate-700 dark:text-slate-200">{variantLabel(row.packagingVariantId)}</span>
+                  <span className="font-mono-num text-slate-500">{row.availableQty} dispo</span>
+                  <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">{formatFcfa(row.valueFcfa)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="erp-card p-5">
+          <h3 className="mb-3 text-sm font-bold text-slate-900 dark:text-slate-100">Marge des ventes cartons par format</h3>
+          {state.cartonMargins.length === 0 ? (
+            <p className="text-xs text-slate-500">Aucune vente carton enregistrée pour le moment.</p>
+          ) : (
+            <div className="divide-y divide-[var(--border-subtle)] text-xs">
+              {state.cartonMargins.map((row) => {
+                const marginRate = row.revenueFcfa > 0 ? Math.round((row.marginFcfa / row.revenueFcfa) * 100) : 0;
+                return (
+                  <div key={row.packagingVariantId} className="flex items-center gap-2 py-2">
+                    <span className="min-w-0 flex-1 truncate font-semibold text-slate-700 dark:text-slate-200">{variantLabel(row.packagingVariantId)}</span>
+                    <span className="font-mono-num text-slate-500">{row.qty} cartons</span>
+                    <span className="font-mono-num text-slate-600 dark:text-slate-300">CA {formatFcfa(row.revenueFcfa)}</span>
+                    <span className="font-mono-num text-slate-600 dark:text-slate-300">COGS {formatFcfa(row.cogsFcfa)}</span>
+                    <span className={`font-mono-num font-bold ${row.marginFcfa >= 0 ? 'text-teal-600 dark:text-teal-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                      {formatFcfa(row.marginFcfa)} ({marginRate} %)
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <p className="mt-2 text-[11px] text-slate-500">Depuis l'origine, ventes cartons terminées ; COGS au coût figé des lots consommés (FEFO/FIFO).</p>
+        </div>
+      </div>
+    </div>
+  );
+}

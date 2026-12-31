@@ -142,6 +142,32 @@ export const supplierAccountEntryTypeEnum = pgEnum('supplier_account_entry_type'
   'ADJUSTMENT',
 ]);
 
+/** Nature d'un frais annexe de réception (Phase 7). */
+export const supplierCostKindEnum = pgEnum('supplier_cost_kind', [
+  'TRANSPORT',
+  'CUSTOMS',
+  'HANDLING',
+  'COLD_STORAGE',
+  'OTHER',
+]);
+
+/**
+ * Traitement d'un frais annexe : CAPITALIZE le fait entrer dans le coût
+ * des lots (unit_cost + lot_cost_components) ; EXPENSE le laisse en
+ * charge de la période (visible en analytique, jamais dans les lots).
+ */
+export const supplierCostTreatmentEnum = pgEnum('supplier_cost_treatment', [
+  'CAPITALIZE',
+  'EXPENSE',
+]);
+
+/** Clé de ventilation d'un frais capitalisable entre lignes de réception. */
+export const supplierCostAllocationMethodEnum = pgEnum('supplier_cost_allocation_method', [
+  'BY_VALUE',
+  'BY_CARTON',
+  'EQUAL_LINES',
+]);
+
 export const discountTypeEnum = pgEnum('discount_type', ['PERCENTAGE', 'FIXED_AMOUNT']);
 
 export const promotionStatusEnum = pgEnum('promotion_status', [

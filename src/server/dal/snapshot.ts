@@ -18,6 +18,7 @@ import {
   supplierInvoices,
   supplierPaymentAllocations,
   supplierPayments,
+  supplierReceiptCostComponents,
   supplierReceiptLines,
   supplierReceipts,
   productCategories,
@@ -324,6 +325,90 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         .from(supplierAccountEntries)
         .where(eq(supplierAccountEntries.organizationId, actor.organizationId))
         .groupBy(supplierAccountEntries.supplierId)
+    : [];
+
+  // ─── Costing & analytique achats (Phase 7) : propriétaire uniquement ────
+  const receiptCostComponentRows = isOwner
+    ? await db
+        .select()
+        .from(supplierReceiptCostComponents)
+        .where(eq(supplierReceiptCostComponents.organizationId, actor.organizationId))
+        .orderBy(desc(supplierReceiptCostComponents.createdAt))
+        .limit(500)
+    : [];
+  const receiptLandedCostRows: Array<{
+    receiptId: string;
+    purchaseFcfa: number;
+    capitalizedFcfa: number;
+    expensedFcfa: number;
+    landedFcfa: number;
+  }> = [];
+  if (isOwner && supplierReceiptIds.length > 0) {
+    const purchaseRows = await db
+      .select({
+        receiptId: supplierReceiptLines.receiptId,
+        total: sql<number>`coalesce(sum(${supplierReceiptLines.qtyCartons} * ${supplierReceiptLines.unitCostFcfa}), 0)`,
+      })
+      .from(supplierReceiptLines)
+      .where(inArray(supplierReceiptLines.receiptId, supplierReceiptIds))
+      .groupBy(supplierReceiptLines.receiptId);
+    const costRows = await db
+      .select({
+        receiptId: supplierReceiptCostComponents.receiptId,
+        treatment: supplierReceiptCostComponents.treatment,
+        total: sql<number>`coalesce(sum(${supplierReceiptCostComponents.amountFcfa}), 0)`,
+      })
+      .from(supplierReceiptCostComponents)
+      .where(eq(supplierReceiptCostComponents.organizationId, actor.organizationId))
+      .groupBy(supplierReceiptCostComponents.receiptId, supplierReceiptCostComponents.treatment);
+    for (const receiptId of supplierReceiptIds) {
+      const purchaseFcfa = Number(purchaseRows.find((row) => row.receiptId === receiptId)?.total ?? 0);
+      let capitalizedFcfa = 0;
+      let expensedFcfa = 0;
+      for (const row of costRows.filter((entry) => entry.receiptId === receiptId)) {
+        if (row.treatment === 'CAPITALIZE') capitalizedFcfa = Number(row.total ?? 0);
+        if (row.treatment === 'EXPENSE') expensedFcfa = Number(row.total ?? 0);
+      }
+      receiptLandedCostRows.push({
+        receiptId,
+        purchaseFcfa,
+        capitalizedFcfa,
+        expensedFcfa,
+        landedFcfa: purchaseFcfa + capitalizedFcfa,
+      });
+    }
+  }
+  const stockValuationRows = isOwner
+    ? await db
+        .select({
+          packagingVariantId: inventoryLots.packagingVariantId,
+          productId: inventoryLots.productId,
+          availableQty: sql<number>`coalesce(sum(${inventoryLots.availableQty}), 0)`,
+          valueFcfa: sql<number>`coalesce(sum(${inventoryLots.availableQty} * ${inventoryLots.unitCost}), 0)`,
+        })
+        .from(inventoryLots)
+        .where(eq(inventoryLots.organizationId, actor.organizationId))
+        .groupBy(inventoryLots.packagingVariantId, inventoryLots.productId)
+    : [];
+  const cartonMarginRows = isOwner
+    ? await db
+        .select({
+          packagingVariantId: saleLines.packagingVariantId,
+          qty: sql<number>`coalesce(sum(${saleLines.qty}), 0)`,
+          revenueFcfa: sql<number>`coalesce(sum(${saleLines.lineTotal}), 0)`,
+          cogsFcfa: sql<number>`coalesce(sum(${saleLines.cogs}), 0)`,
+        })
+        .from(saleLines)
+        .innerJoin(sales, eq(saleLines.saleId, sales.id))
+        .where(
+          and(
+            eq(sales.organizationId, actor.organizationId),
+            eq(sales.status, 'COMPLETED'),
+            eq(saleLines.unit, 'CARTON'),
+            sql`${saleLines.packagingVariantId} IS NOT NULL`
+          )
+        )
+        .groupBy(saleLines.packagingVariantId)
     : [];
 
   // ─── Points journaliers et anomalies ───────────────────────────────────────
@@ -1043,6 +1128,34 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       supplierId: row.supplierId,
       balanceFcfa: Number(row.balance ?? 0),
     })),
+    receiptCostComponents: receiptCostComponentRows.map((component) => ({
+      id: component.id,
+      receiptId: component.receiptId,
+      kind: component.kind,
+      label: component.label,
+      amountFcfa: component.amountFcfa,
+      treatment: component.treatment,
+      documentId: component.documentId,
+      allocatedAt: component.allocatedAt ? component.allocatedAt.toISOString() : null,
+      allocationMethod: component.allocationMethod,
+      createdAt: component.createdAt.toISOString(),
+    })),
+    receiptLandedCosts: receiptLandedCostRows,
+    stockValuation: stockValuationRows.map((row) => ({
+      packagingVariantId: row.packagingVariantId,
+      productId: row.productId,
+      availableQty: Number(row.availableQty ?? 0),
+      valueFcfa: Number(row.valueFcfa ?? 0),
+    })),
+    cartonMargins: cartonMarginRows
+      .filter((row) => row.packagingVariantId !== null)
+      .map((row) => ({
+        packagingVariantId: row.packagingVariantId as string,
+        qty: Number(row.qty ?? 0),
+        revenueFcfa: Number(row.revenueFcfa ?? 0),
+        cogsFcfa: Number(row.cogsFcfa ?? 0),
+        marginFcfa: Number(row.revenueFcfa ?? 0) - Number(row.cogsFcfa ?? 0),
+      })),
     portReceipts: mappedReceipts,
     lots: mappedLots,
     balances: balanceRows.map((balance) => ({

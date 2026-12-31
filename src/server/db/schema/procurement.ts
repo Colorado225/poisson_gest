@@ -13,6 +13,9 @@ import {
   lotStatusEnum,
   stockUnitEnum,
   supplierAccountEntryTypeEnum,
+  supplierCostAllocationMethodEnum,
+  supplierCostKindEnum,
+  supplierCostTreatmentEnum,
   supplierDocumentTypeEnum,
   supplierInvoiceStatusEnum,
   supplierPaymentMethodEnum,
@@ -476,5 +479,69 @@ export const supplierAccountEntries = pgTable(
   (table) => [
     check('supplier_account_entry_amount_non_zero', sql`${table.amountFcfa} <> 0`),
     index('supplier_account_entries_supplier_idx').on(table.organizationId, table.supplierId, table.createdAt),
+  ]
+);
+
+/**
+ * Composantes de coût d'une réception fournisseur (Phase 7) : frais
+ * annexes réels (transport, douane, manutention, froid…) rattachés à la
+ * réception, éventuellement justifiés par un document numérisé.
+ * CAPITALIZE → ventilé dans les lots (allocations + lot_cost_components
+ * + unit_cost) ; EXPENSE → charge de période suivie en analytique.
+ */
+export const supplierReceiptCostComponents = pgTable(
+  'supplier_receipt_cost_components',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    receiptId: uuid('receipt_id')
+      .notNull()
+      .references(() => supplierReceipts.id, { onDelete: 'restrict' }),
+    kind: supplierCostKindEnum('kind').notNull(),
+    label: text('label').notNull(),
+    amountFcfa: integer('amount_fcfa').notNull(),
+    treatment: supplierCostTreatmentEnum('treatment').notNull(),
+    documentId: uuid('document_id').references(() => supplierDocuments.id, { onDelete: 'set null' }),
+    allocatedAt: timestamp('allocated_at', { withTimezone: true }),
+    allocationMethod: supplierCostAllocationMethodEnum('allocation_method'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('supplier_cost_component_amount_positive', sql`${table.amountFcfa} > 0`),
+    index('supplier_cost_components_receipt_idx').on(table.organizationId, table.receiptId, table.createdAt),
+  ]
+);
+
+/**
+ * Ventilation d'une composante capitalisable vers une ligne de réception
+ * (et son lot) : montants exacts en FCFA (arrondi largest-remainder côté
+ * service), somme des ventilations = montant de la composante.
+ */
+export const supplierReceiptCostAllocations = pgTable(
+  'supplier_receipt_cost_allocations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    componentId: uuid('component_id')
+      .notNull()
+      .references(() => supplierReceiptCostComponents.id, { onDelete: 'cascade' }),
+    receiptLineId: uuid('receipt_line_id')
+      .notNull()
+      .references(() => supplierReceiptLines.id, { onDelete: 'restrict' }),
+    lotId: uuid('lot_id')
+      .notNull()
+      .references(() => inventoryLots.id, { onDelete: 'restrict' }),
+    amountFcfa: integer('amount_fcfa').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('supplier_cost_allocation_non_negative', sql`${table.amountFcfa} >= 0`),
+    uniqueIndex('supplier_cost_allocations_uq').on(table.componentId, table.receiptLineId),
+    index('supplier_cost_allocations_lot_idx').on(table.lotId),
   ]
 );
