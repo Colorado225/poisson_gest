@@ -269,7 +269,7 @@ type ErpContextValue = {
     amountFcfa: number;
     paymentMethod: PaymentMethod;
     allocationMethod: AllocationMethod;
-    customShopAPercent?: number;
+    customPercents?: Record<string, number>;
     notes?: string;
     recurringTemplateId?: string | null;
   }) => Promise<boolean>;

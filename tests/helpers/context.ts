@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { getDb, closeDb, type Database } from '@/server/db/client';
 import { seedDemoData } from '@/server/db/seed';
 import { products, sites, stockBalances, users } from '@/server/db/schema';
@@ -104,10 +104,19 @@ export async function bootstrap(): Promise<TestContext> {
 }
 
 export async function stockOf(db: Database, siteId: string, productId: string): Promise<number> {
+  // Legacy uniquement (variante NULL) : depuis le seed carton Phase 8, un
+  // même (site, produit) peut avoir un solde carton distinct — les
+  // assertions historiques PIECE/KG ne doivent lire que le solde legacy.
   const [row] = await db
     .select({ availableQty: stockBalances.availableQty })
     .from(stockBalances)
-    .where(and(eq(stockBalances.siteId, siteId), eq(stockBalances.productId, productId)))
+    .where(
+      and(
+        eq(stockBalances.siteId, siteId),
+        eq(stockBalances.productId, productId),
+        isNull(stockBalances.packagingVariantId)
+      )
+    )
     .limit(1);
   return row?.availableQty ?? 0;
 }

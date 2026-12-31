@@ -18,8 +18,8 @@ dans `docs/carton-cutover.md`.
 | 7 | Costing : frais capitalisés/expenses, coût complet, valorisation, marges cartons | `0016`–`0017`, PR #16 |
 | 8 | **Bascule par boutique** (`sites.carton_sales_activated_at`), headers sécu, R10 messagerie/dashboard | `0018`–`0019`, cette PR |
 
-Suite de tests : **213/213** (baseline 110 + suites `q`→`aa` des
-phases cartons/fournisseurs) ; `tsc` et `next build` verts à chaque phase.
+Suite de tests : **221/221** (baseline 110 + suites `q`→`ab` des
+phases cartons/fournisseurs + dette Phase 8 résolue) ; `tsc` et `next build` verts à chaque phase.
 
 ## Invariants de production (tous vérifiés par tests)
 
@@ -60,10 +60,10 @@ inertes tant qu'aucune activation n'est prononcée.
 
 ## Dette technique connue
 
-- Ventilation de charges « personnalisée » limitée à deux boutiques
-  `SHOP_A`/`SHOP_B` (EQUAL/REVENUE_SHARE OK partout).
-- Membres des conversations messagerie « central » = tous les actifs.
 - Colonne `organizations.carton_sales_activated_at` dormante
   (historique Phase 3, plus lue par les gates).
-- Seed de démonstration toujours en modèle legacy (hors production ;
-  la démo carton se prépare via l'UI).
+
+Résolu en suite de Phase 8 (2026-12-31, suite `ab`) : ventilation de
+charges personnalisée généralisée à N boutiques, membres messagerie
+« central » resserrés sur l'équipe centrale, seed de démonstration
+carton (variantes/prix/stocks, sans activation).

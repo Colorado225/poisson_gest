@@ -38,7 +38,7 @@ export function OwnerExpensesView() {
     amountFcfa: '',
     paymentMethod: 'CASH' as PaymentMethod,
     allocationMethod: 'EQUAL' as AllocationMethod,
-    customShopAPercent: '50',
+    customPercents: {} as Record<string, string>,
     notes: '',
     recurringTemplateId: null as string | null,
   });
@@ -89,7 +89,11 @@ export function OwnerExpensesView() {
         amountFcfa: Number(form.amountFcfa),
         paymentMethod: form.paymentMethod,
         allocationMethod: form.allocationMethod,
-        customShopAPercent: Number(form.customShopAPercent),
+        customPercents: Object.fromEntries(
+          Object.entries(form.customPercents)
+            .filter((entry) => entry[1] !== '')
+            .map((entry) => [entry[0], Number(entry[1])])
+        ),
         notes: form.notes,
         recurringTemplateId: form.recurringTemplateId,
       })
@@ -102,7 +106,7 @@ export function OwnerExpensesView() {
         amountFcfa: '',
         paymentMethod: 'CASH',
         allocationMethod: 'EQUAL',
-        customShopAPercent: '50',
+        customPercents: {} as Record<string, string>,
         notes: '',
         recurringTemplateId: null,
       });
@@ -347,16 +351,69 @@ export function OwnerExpensesView() {
           {form.siteScope === 'COMPANY' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="Méthode de répartition">
-                <select value={form.allocationMethod} onChange={(e) => setForm({ ...form, allocationMethod: e.target.value as AllocationMethod })} className="erp-input">
-                  <option value="EQUAL">Partage égal (50 % / 50 %)</option>
+                <select
+                  value={form.allocationMethod}
+                  onChange={(e) => {
+                    const method = e.target.value as AllocationMethod;
+                    const shops = state.sites.filter((site) => site.type === 'SHOP');
+                    const equalPercents: Record<string, string> = {};
+                    if (shops.length > 0) {
+                      const base = Math.floor(100 / shops.length);
+                      shops.forEach((site, index) => {
+                        equalPercents[site.id] = String(
+                          index === shops.length - 1 ? 100 - base * (shops.length - 1) : base
+                        );
+                      });
+                    }
+                    setForm({
+                      ...form,
+                      allocationMethod: method,
+                      customPercents:
+                        method === 'CUSTOM' && Object.keys(form.customPercents).length === 0
+                          ? equalPercents
+                          : form.customPercents,
+                    });
+                  }}
+                  className="erp-input"
+                >
+                  <option value="EQUAL">Partage égal entre boutiques</option>
                   <option value="REVENUE_SHARE">Au prorata du CA réel</option>
                   <option value="CUSTOM">Pourcentage personnalisé</option>
                 </select>
               </Field>
               {form.allocationMethod === 'CUSTOM' && (
-                <Field label="Part Boutique A (%)">
-                  <input type="number" min="0" max="100" value={form.customShopAPercent} onChange={(e) => setForm({ ...form, customShopAPercent: e.target.value })} className="erp-input font-mono-num" />
-                </Field>
+                <>
+                  {state.sites
+                    .filter((site) => site.type === 'SHOP')
+                    .map((site) => (
+                      <Field key={site.id} label={`Part ${site.name} (%)`}>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={form.customPercents[site.id] ?? ''}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              customPercents: { ...form.customPercents, [site.id]: e.target.value },
+                            })
+                          }
+                          className="erp-input font-mono-num"
+                        />
+                      </Field>
+                    ))}
+                  {(() => {
+                    const total = Object.values(form.customPercents).reduce(
+                      (sum, value) => sum + (Number(value) || 0),
+                      0
+                    );
+                    return (
+                      <p className={`text-xs font-semibold sm:col-span-2 ${total === 100 ? 'text-emerald-600' : 'text-red-500'}`}>
+                        Total des parts : {total} % {total === 100 ? '✓' : '— doit égaler 100 %'}
+                      </p>
+                    );
+                  })()}
+                </>
               )}
             </div>
           )}

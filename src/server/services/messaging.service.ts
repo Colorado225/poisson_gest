@@ -31,7 +31,20 @@ async function resolveTarget(actor: Actor, recipientScope: string): Promise<Conv
     return { scope: 'ALL', title: 'Annonces générales' };
   }
   if (recipientScope === 'CENTRAL') {
-    return { scope: 'CENTRAL', title: 'Entrepôt central' };
+    // Suite Phase 8 : la portée central cible l'équipe de l'entrepôt
+    // (membres = utilisateurs rattachés au site central + propriétaire +
+    // expéditeur), au lieu de tous les utilisateurs actifs. Les anciennes
+    // conversations CENTRAL (site_id NULL) restent lisibles par leurs
+    // membres ; les nouveaux envois ouvrent un fil rattaché au site central.
+    const db = await getDb();
+    const [central] = await db
+      .select({ id: sites.id })
+      .from(sites)
+      .where(
+        and(eq(sites.organizationId, actor.organizationId), eq(sites.type, 'CENTRAL_WAREHOUSE'))
+      )
+      .limit(1);
+    return { scope: 'CENTRAL', siteId: central?.id ?? null, title: 'Entrepôt central' };
   }
   // Boutique ciblée : le scope est le code fonctionnel d'une boutique SHOP
   // de l'organisation (Phase 8 : tout code réel, plus seulement SHOP_A/B).
