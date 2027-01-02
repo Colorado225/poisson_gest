@@ -1,3 +1,4 @@
+// Fixtures : 12 001 g pesés par carton synthétique ; jamais déduits du format nominal.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
@@ -68,7 +69,7 @@ beforeAll(async () => {
     supplierId,
     siteId: ctx.sites.central,
     idempotencyKey: uniqKey('rec-v-pending'),
-    lines: [{ packagingVariantId: variant.data.variantId, qtyCartons: 5, unitCostFcfa: 18_000 }],
+    lines: [{ packagingVariantId: variant.data.variantId, qtyCartons: 5, cartonWeightsGrams: Array(5).fill(12001), unitCostFcfa: 18_000 }],
   });
   if (!pending.ok) throw new Error(pending.error);
   pendingReceiptId = pending.data.receiptId;
@@ -77,12 +78,12 @@ beforeAll(async () => {
     supplierId,
     siteId: ctx.sites.central,
     idempotencyKey: uniqKey('rec-v-validated'),
-    lines: [{ packagingVariantId: variant.data.variantId, qtyCartons: 3, unitCostFcfa: 19_000 }],
+    lines: [{ packagingVariantId: variant.data.variantId, qtyCartons: 3, cartonWeightsGrams: Array(3).fill(12001), unitCostFcfa: 19_000 }],
   });
   if (!validated.ok) throw new Error(validated.error);
   validatedReceiptId = validated.data.receiptId;
   validatedReference = validated.data.reference;
-  const validation = await validateSupplierReceipt(ctx.owner, { receiptId: validatedReceiptId, decision: 'VALIDATE' });
+  const validation = await validateSupplierReceipt(ctx.owner, { receiptId: validatedReceiptId, decision: 'VALIDATE', confirmMeasuredWeights: true });
   if (!validation.ok) throw new Error(validation.error);
 });
 

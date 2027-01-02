@@ -1,3 +1,4 @@
+import { calculateCartonBasePrice } from './carton-pricing';
 import type { DiscountType, StockUnit } from './erp/types';
 
 /**
@@ -241,11 +242,7 @@ export function assertCartonWeightGrams(grams: number, label = 'Poids du carton'
  * Exemple : 15 000 g × 2 000 FCFA/kg = 30 000 FCFA ; 17 500 g × 2 000 = 35 000.
  */
 export function computeCartonKgAmount(weightGrams: number, pricePerKgFcfa: number): number {
-  assertCartonWeightGrams(weightGrams);
-  if (!Number.isInteger(pricePerKgFcfa) || pricePerKgFcfa <= 0) {
-    throw new Error('Tarif kg invalide : entier strictement positif en FCFA requis.');
-  }
-  return Math.round((weightGrams * pricePerKgFcfa) / 1000);
+  return calculateCartonBasePrice(weightGrams, pricePerKgFcfa);
 }
 
 /** Somme de poids réels (grammes entiers) — jamais un nombre moyen inventé. */

@@ -8,6 +8,7 @@ import {
   expenseCategories,
   expenses,
   inventoryCartons,
+  cartonInventoryEvents,
   inventoryLots,
   organizations,
   productKgPriceVersions,
@@ -22,6 +23,7 @@ import {
   supplierPayments,
   supplierReceiptCostComponents,
   supplierReceiptLines,
+  supplierReceiptCartons,
   supplierReceipts,
   productCategories,
   productPackagingPriceVersions,
@@ -48,6 +50,7 @@ import {
   stockMovements,
   stockTransferEvents,
   stockTransferLines,
+  stockTransferCartonItems,
   stockTransfers,
   suppliers,
   users,
@@ -92,6 +95,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
   const isCentral = actor.role === 'CENTRAL_MANAGER';
   const isSeller = actor.role === 'SELLER';
   const sellerSiteId = actor.siteId;
+  if (!actor.isActive || (isSeller && !sellerSiteId)) throw new Error('Session inactive ou boutique du vendeur non affectée.');
 
   const [organization] = await db
     .select()
@@ -176,8 +180,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
         .orderBy(asc(productPackagingPriceVersions.effectiveFrom))
     : [];
 
-  // Tarifs au kilogramme (refonte cartons/kg) — visibles par tous les rôles,
-  // la valorisation d'un carton dépendant du poids réel.
+  // Tarifs/kg versionnés : source commerciale du nouveau modèle physique.
   const kgPriceRows = await db
     .select()
     .from(productKgPriceVersions)
@@ -196,9 +199,13 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     )
     .orderBy(asc(inventoryCartons.productId), asc(inventoryCartons.receivedAt));
 
+  const physicalEventRows = isSeller ? [] : await db.select().from(cartonInventoryEvents).where(and(
+    eq(cartonInventoryEvents.organizationId, actor.organizationId), isOwner ? sql`true` : eq(cartonInventoryEvents.siteId, actor.siteId ?? '00000000-0000-0000-0000-000000000000')
+  )).orderBy(desc(cartonInventoryEvents.createdAt)).limit(500);
+
   const cartonStockRows = await cartonStockSummary(db, {
     organizationId: actor.organizationId,
-    ...(isSeller && sellerSiteId ? { siteId: sellerSiteId } : {}),
+    ...(isSeller ? { siteId: sellerSiteId ?? '00000000-0000-0000-0000-000000000000' } : {}),
   });
 
   const thresholdRows = await db
@@ -265,12 +272,16 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
     : await db
         .select()
         .from(supplierReceipts)
-        .where(eq(supplierReceipts.organizationId, actor.organizationId))
+        .where(and(eq(supplierReceipts.organizationId, actor.organizationId), isOwner ? sql`true` : eq(supplierReceipts.siteId, actor.siteId ?? '00000000-0000-0000-0000-000000000000')))
         .orderBy(desc(supplierReceipts.receivedAt))
         .limit(200);
   const supplierReceiptIds = supplierReceiptRows.map((receipt) => receipt.id);
   const supplierReceiptLineRows = supplierReceiptIds.length
     ? await db.select().from(supplierReceiptLines).where(inArray(supplierReceiptLines.receiptId, supplierReceiptIds))
+    : [];
+
+  const supplierReceiptCartonRows = supplierReceiptIds.length
+    ? await db.select().from(supplierReceiptCartons).where(inArray(supplierReceiptCartons.receiptId, supplierReceiptIds))
     : [];
 
   // Documents numérisés des réceptions : mêmes règles que les réceptions
@@ -510,6 +521,8 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
   const transferLineRows = transferIds.length
     ? await db.select().from(stockTransferLines).where(inArray(stockTransferLines.transferId, transferIds))
     : [];
+  const transferCartonRows = transferIds.length
+    ? await db.select().from(stockTransferCartonItems).where(inArray(stockTransferCartonItems.transferId, transferIds)) : [];
   const transferEventRows = transferIds.length
     ? await db
         .select()
@@ -708,6 +721,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
   }));
 
   const mappedRequests: ReplenishmentRequest[] = requestRows.map((request) => ({
+    sourceSiteId: request.sourceSiteId,
     id: request.id,
     reference: request.reference,
     targetSiteId: request.targetSiteId,
@@ -741,6 +755,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
   }));
 
   const mappedTransfers: StockTransfer[] = transferRows.map((transfer) => ({
+    reservedCartons: transferCartonRows.filter(i=>i.transferId===transfer.id).map(i=>({cartonId:i.inventoryCartonId,reference:i.cartonReferenceSnapshot,weightGrams:i.netWeightGramsSnapshot,status:i.reservationStatus,reservedAt:i.reservedAt?.toISOString() ?? null,releasedAt:i.releasedAt?.toISOString() ?? null,dispatchedAt:i.dispatchedAt?.toISOString() ?? null})),
     id: transfer.id,
     reference: transfer.reference,
     replenishmentRequestId: transfer.replenishmentRequestId,
@@ -983,7 +998,7 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       name: product.name,
       description: product.description,
       // Unité canonique historique du produit (les cartons sont des variantes).
-      stockUnit: product.stockUnit === 'KG' ? 'KG' : 'PIECE',
+      stockUnit: product.stockUnit,
       referenceWeightGramsPerPiece: product.referenceWeightGramsPerPiece,
       imageUrl: product.imageUrl ?? undefined,
       isActive: product.isActive,
@@ -1054,12 +1069,20 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
       supplierReceiptId: carton.supplierReceiptId,
       inventoryLotId: carton.inventoryLotId,
       netWeightGrams: carton.netWeightGrams,
+      weightSource: carton.weightSource,
+      weightVerifiedAt: carton.weightVerifiedAt?.toISOString() ?? null,
+      weightVerifiedBy: carton.weightVerifiedBy,
       currentSiteId: carton.currentSiteId,
       status: carton.status,
       receivedAt: carton.receivedAt.toISOString(),
       soldAt: carton.soldAt ? carton.soldAt.toISOString() : null,
       saleId: carton.saleId,
       createdAt: carton.createdAt.toISOString(),
+    })),
+    cartonInventoryEvents: physicalEventRows.map(e => ({
+      id:e.id, inventoryCartonId:e.inventoryCartonId, siteId:e.siteId, action:e.action,
+      oldWeightGrams:e.oldWeightGrams, newWeightGrams:e.newWeightGrams, oldWeightSource:e.oldWeightSource, newWeightSource:e.newWeightSource,
+      oldStatus:e.oldStatus, newStatus:e.newStatus, reason:e.reason, evidence:e.evidence, actorId:e.actorId, createdAt:e.createdAt.toISOString(),
     })),
     cartonStock: cartonStockRows,
     thresholds: thresholdRows.map((threshold) => ({
@@ -1105,6 +1128,9 @@ export async function buildSnapshot(actor: Actor): Promise<ErpDatabaseState> {
           id: line.id,
           productId: line.productId,
           packagingVariantId: line.packagingVariantId,
+          cartons: supplierReceiptCartonRows.filter(c => c.lineId === line.id && c.receiptId === receipt.id).map(c => ({
+            id: c.id, cartonReference: c.cartonReference, netWeightGrams: c.netWeightGrams, unitCostFcfa: c.unitCostFcfa, inventoryCartonId: c.inventoryCartonId,
+          })),
           qtyCartons: line.qtyCartons,
           unitCostFcfa: line.unitCostFcfa,
           expiryDate: line.expiryDate ? line.expiryDate.toISOString() : null,

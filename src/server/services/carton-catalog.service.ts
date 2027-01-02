@@ -39,32 +39,19 @@ const variantCreateSchema = z.object({
     .int('Le poids net doit être un nombre entier de grammes.')
     .min(1, 'Le poids net doit être strictement positif.')
     .max(1_000_000),
-  piecesCount: z
-    .number()
-    .int('Le nombre de poissons doit être entier.')
-    .min(1, 'Le nombre de poissons doit être positif.')
-    .max(10_000)
-    .nullable()
-    .optional(),
   description: z.string().trim().max(300).default(''),
-});
+}).strict();
 
 const variantUpdateSchema = z
   .object({
     variantId: z.uuid('Format requis.'),
     label: z.string().trim().min(1, 'Libellé requis.').max(80).optional(),
     description: z.string().trim().max(300).optional(),
-    piecesCount: z
-      .number()
-      .int('Le nombre de poissons doit être entier.')
-      .min(1, 'Le nombre de poissons doit être positif.')
-      .max(10_000)
-      .nullable()
-      .optional(),
+
   })
   .refine(
     (data) =>
-      data.label !== undefined || data.description !== undefined || data.piecesCount !== undefined,
+      data.label !== undefined || data.description !== undefined,
     'Aucune modification fournie.'
   );
 
@@ -127,7 +114,7 @@ export async function createPackagingVariant(
         sku: data.sku,
         label: data.label,
         netWeightGrams: data.netWeightGrams,
-        piecesCount: data.piecesCount ?? null,
+        piecesCount: null,
         description: data.description,
         isActive: true,
         createdBy: actor.id,
@@ -172,12 +159,10 @@ export async function updatePackagingVariant(
     const updates: {
       label?: string;
       description?: string;
-      piecesCount?: number | null;
       updatedAt: Date;
     } = { updatedAt: new Date() };
     if (data.label !== undefined) updates.label = data.label;
     if (data.description !== undefined) updates.description = data.description;
-    if (data.piecesCount !== undefined) updates.piecesCount = data.piecesCount;
 
     await txDb
       .update(productPackagingVariants)

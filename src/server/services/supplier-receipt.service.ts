@@ -5,7 +5,9 @@ import { z } from 'zod';
 import { getDb, type Database } from '../db/client';
 import {
   idempotencyKeys,
+  products,
   productPackagingVariants,
+  users,
   sites,
   supplierReceiptCartons,
   supplierReceiptEvents,
@@ -22,6 +24,7 @@ import { fail, ok, type Result } from './result';
 import { applyBalanceDelta, createLot, recordMovement } from './stock.service';
 import { createInventoryCartons } from './carton-stock.service';
 import { sumWeightGrams } from '@/lib/money';
+import { MAX_FCFA_AMOUNT, sumCartonAmounts } from '@/lib/carton-pricing';
 
 /**
  * Fournisseurs externes et réceptions multilignes (Phase 4).
@@ -123,7 +126,7 @@ export async function createSupplier(actor: Actor, input: unknown): Promise<Resu
   }
 }
 
-const receiptCreateSchema = z.object({
+export const receiptCreateSchema = z.object({
   supplierId: z.uuid('Fournisseur requis.'),
   siteId: z.uuid('Entrepôt requis.'),
   receivedAt: z.string().datetime({ message: 'Date de réception invalide.' }).optional(),
@@ -137,20 +140,14 @@ const receiptCreateSchema = z.object({
           .number()
           .int('La quantité doit être un nombre entier de cartons.')
           .min(1, 'Quantité strictement positive requise.')
-          .max(50_000_000),
+          .max(2_000),
         unitCostFcfa: z
           .number()
           .int("Le coût d'achat doit être un montant entier en FCFA.")
           .min(0, "Le coût d'achat ne peut pas être négatif.")
           .max(50_000_000),
         expiryDate: z.string().datetime({ message: 'Date de péremption invalide.' }).optional(),
-        /**
-         * Pesées individuelles des cartons (grammes entiers), une valeur par
-         * carton réel. C'est la vérité physique du stock : un carton de
-         * tilapia peut peser 15, 18 ou 20 kg. Absent = poids nominal du
-         * format appliqué à chaque carton (valeur par défaut, jamais une
-         * moyenne recalculée après coup).
-         */
+        /** Déclaration de pesée obligatoire : jamais de poids nominal de secours. */
         cartonWeightsGrams: z
           .array(
             z
@@ -159,13 +156,13 @@ const receiptCreateSchema = z.object({
               .min(100, 'Poids de carton invalide (minimum 100 g).')
               .max(10_000_000, 'Poids de carton déraisonnable.')
           )
-          .max(2_000, 'Réception limitée à 2 000 cartons pesés par ligne.')
-          .optional(),
-      })
+          .min(1, 'Une pesée par carton est obligatoire.')
+          .max(2_000, 'Réception limitée à 2 000 cartons pesés par ligne.'),
+      }).strict().refine(line => line.cartonWeightsGrams.length === line.qtyCartons, { message: 'Pesées incohérentes : une pesée par carton est obligatoire.', path: ['cartonWeightsGrams'] })
     )
     .min(1, 'Au moins une ligne est requise.')
     .max(100, 'Réception limitée à 100 lignes.'),
-});
+}).strict().refine(data => data.lines.reduce((n, line) => n + line.qtyCartons, 0) <= 2000, { message: 'Réception limitée à 2 000 cartons au total.' });
 
 export type RecordSupplierReceiptResult = {
   receiptId: string;
@@ -200,6 +197,7 @@ export async function recordSupplierReceipt(actor: Actor, input: unknown): Promi
         supplierId: data.supplierId,
         siteId: data.siteId,
         receivedAt: data.receivedAt ?? null,
+        notes: data.notes,
         lines: data.lines,
       })
     )
@@ -209,6 +207,12 @@ export async function recordSupplierReceipt(actor: Actor, input: unknown): Promi
   try {
     return await db.transaction(async (tx) => {
       const txDb = tx as unknown as Database;
+
+      await assertReceiptAuthor(txDb, actor, data.siteId);
+      const [supplier] = await txDb.select().from(suppliers).where(and(
+        eq(suppliers.id, data.supplierId), eq(suppliers.organizationId, actor.organizationId)
+      )).for('update').limit(1);
+      if (!supplier || !supplier.isActive) throw new BusinessRuleError('Fournisseur introuvable ou désactivé.');
 
       const [existingKey] = await txDb
         .select()
@@ -246,18 +250,10 @@ export async function recordSupplierReceipt(actor: Actor, input: unknown): Promi
         .from(sites)
         .where(and(eq(sites.id, data.siteId), eq(sites.organizationId, actor.organizationId)))
         .limit(1);
-      if (!site) throw new BusinessRuleError('Établissement introuvable.');
+      if (!site || !site.isActive) throw new BusinessRuleError('Établissement introuvable ou désactivé.');
       if (site.type !== 'CENTRAL_WAREHOUSE') {
         throw new BusinessRuleError('Les réceptions fournisseurs arrivent à l’entrepôt central.');
       }
-
-      const [supplier] = await txDb
-        .select()
-        .from(suppliers)
-        .where(and(eq(suppliers.id, data.supplierId), eq(suppliers.organizationId, actor.organizationId)))
-        .limit(1);
-      if (!supplier) throw new BusinessRuleError('Fournisseur introuvable.');
-      if (!supplier.isActive) throw new BusinessRuleError('Ce fournisseur est désactivé.');
 
       const resolvedLines: {
         productId: string;
@@ -270,13 +266,15 @@ export async function recordSupplierReceipt(actor: Actor, input: unknown): Promi
       for (const line of data.lines) {
         const variant = await findVariantForOrg(txDb, actor, line.packagingVariantId);
         if (!variant) throw new BusinessRuleError('Format de carton introuvable dans votre organisation.');
+        const [product] = await txDb.select({ isActive: products.isActive }).from(products).where(and(eq(products.id, variant.productId), eq(products.organizationId, actor.organizationId))).limit(1);
+        if (!product?.isActive) throw new BusinessRuleError('Poisson introuvable ou désactivé.');
         if (!variant.isActive) {
           throw new BusinessRuleError(`Le format ${variant.label} (${variant.sku}) est désactivé : réception impossible.`);
         }
 
         // Pesées individuelles : une valeur par carton — ni plus, ni moins.
-        const weights = line.cartonWeightsGrams ?? [];
-        if (weights.length > 0 && weights.length !== line.qtyCartons) {
+        const weights = line.cartonWeightsGrams;
+        if (weights.length !== line.qtyCartons) {
           throw new BusinessRuleError(
             `Pesées incohérentes pour ${variant.label} (${variant.sku}) : ${weights.length} poids déclaré(s) pour ${line.qtyCartons} carton(s).`
           );
@@ -291,6 +289,10 @@ export async function recordSupplierReceipt(actor: Actor, input: unknown): Promi
           cartonWeightsGrams: weights,
         });
       }
+
+      sumCartonAmounts(resolvedLines.map(line => line.qtyCartons * line.unitCostFcfa));
+      const totalDeclaredWeight = sumWeightGrams(resolvedLines.flatMap(line => line.cartonWeightsGrams));
+      if (totalDeclaredWeight > MAX_FCFA_AMOUNT) throw new BusinessRuleError('Poids total hors limite de stockage.');
 
       const reference = await nextReceiptReference(txDb);
 
@@ -390,11 +392,12 @@ export async function recordSupplierReceipt(actor: Actor, input: unknown): Promi
   }
 }
 
-const receiptDecisionSchema = z.object({
+export const receiptDecisionSchema = z.object({
   receiptId: z.uuid('Réception requise.'),
   decision: z.enum(['VALIDATE', 'REJECT']),
   note: z.string().trim().max(300).default(''),
-});
+  confirmMeasuredWeights: z.boolean().default(false),
+}).strict();
 
 export type ValidateSupplierReceiptResult = {
   receiptId: string;
@@ -429,6 +432,7 @@ export async function validateSupplierReceipt(
     return await db.transaction(async (tx) => {
       const txDb = tx as unknown as Database;
 
+      await assertReceiptAuthor(txDb, actor);
       const [receipt] = await txDb
         .select()
         .from(supplierReceipts)
@@ -439,6 +443,7 @@ export async function validateSupplierReceipt(
         .limit(1);
       if (!receipt) throw new BusinessRuleError('Réception introuvable.');
       if (receipt.status === 'VALIDATED') {
+        if (parsed.data.decision !== 'VALIDATE') throw new BusinessRuleError('Une réception validée ne peut pas être refusée.');
         const lots = await txDb
           .select({ id: supplierReceiptLines.lotId })
           .from(supplierReceiptLines)
@@ -494,42 +499,44 @@ export async function validateSupplierReceipt(
         return ok({ receiptId: receipt.id, reference: receipt.reference, status: 'REJECTED', lotIds: [], duplicate: false });
       }
 
+      if (!parsed.data.confirmMeasuredWeights) throw new BusinessRuleError('Confirmez la vérification des pesées individuelles avant validation.');
+      const [site] = await txDb.select().from(sites).where(and(eq(sites.id, receipt.siteId), eq(sites.organizationId, actor.organizationId))).for('update').limit(1);
+      if (!site?.isActive || site.type !== 'CENTRAL_WAREHOUSE') throw new BusinessRuleError('Entrepôt central introuvable ou désactivé.');
+      const [supplier] = await txDb.select().from(suppliers).where(and(eq(suppliers.id, receipt.supplierId), eq(suppliers.organizationId, actor.organizationId))).limit(1);
+      if (!supplier?.isActive) throw new BusinessRuleError('Fournisseur introuvable ou désactivé.');
+
       const lines = await txDb
         .select()
         .from(supplierReceiptLines)
         .where(eq(supplierReceiptLines.receiptId, receipt.id))
-        .orderBy(asc(supplierReceiptLines.createdAt));
+        .orderBy(asc(supplierReceiptLines.productId), asc(supplierReceiptLines.id)).for('update');
       if (lines.length === 0) throw new BusinessRuleError('Cette réception ne contient aucune ligne.');
+      if (lines.reduce((n, l) => n + l.qtyCartons, 0) > 2000) throw new BusinessRuleError('Réception ancienne trop volumineuse : réconciliation requise.');
+
+      // Ordre déterministe des verrous produits, partagé avec la publication tarifaire.
+      for (const productId of [...new Set(lines.map(line => line.productId))].sort()) {
+        const [product] = await txDb.select().from(products).where(and(eq(products.id, productId), eq(products.organizationId, actor.organizationId))).for('update').limit(1);
+        if (!product?.isActive) throw new BusinessRuleError('Un poisson de la réception est introuvable ou désactivé.');
+      }
+      sumCartonAmounts(lines.map(line => line.qtyCartons * line.unitCostFcfa));
 
       const lotIds: string[] = [];
       let index = 0;
       for (const line of lines) {
         index += 1;
 
-        // Poids réels : les pesées déclarées priment ; sinon le poids nominal
-        // du format sert de défaut, carton par carton (jamais une moyenne).
-        const declared = await txDb
-          .select()
-          .from(supplierReceiptCartons)
-          .where(eq(supplierReceiptCartons.lineId, line.id))
-          .orderBy(asc(supplierReceiptCartons.createdAt));
-        let nominalWeightGrams = 0;
-        if (line.packagingVariantId) {
-          const [variant] = await txDb
-            .select({ netWeightGrams: productPackagingVariants.netWeightGrams })
-            .from(productPackagingVariants)
-            .where(eq(productPackagingVariants.id, line.packagingVariantId))
-            .limit(1);
-          nominalWeightGrams = variant?.netWeightGrams ?? 0;
+        if (line.lotId) throw new BusinessRuleError('Cette ligne possède déjà un lot : réconciliation requise.');
+        const [variant] = await txDb.select().from(productPackagingVariants).where(and(eq(productPackagingVariants.id, line.packagingVariantId), eq(productPackagingVariants.organizationId, actor.organizationId))).for('update').limit(1);
+        if (!variant?.isActive || variant.productId !== line.productId) throw new BusinessRuleError('Format désactivé ou incompatible avec le poisson.');
+        const declared = await txDb.select().from(supplierReceiptCartons)
+          .where(and(eq(supplierReceiptCartons.lineId, line.id), eq(supplierReceiptCartons.receiptId, receipt.id)))
+          .orderBy(asc(supplierReceiptCartons.cartonReference)).for('update');
+        if (declared.length !== line.qtyCartons || declared.some(c => c.productId !== line.productId || c.packagingVariantId !== line.packagingVariantId || c.inventoryCartonId !== null || c.unitCostFcfa !== line.unitCostFcfa)) {
+          throw new BusinessRuleError('Pesées absentes, incomplètes ou incohérentes : réception bloquée sans poids nominal de repli.');
         }
-
-        const cartonWeights =
-          declared.length > 0
-            ? declared.map((carton) => carton.netWeightGrams)
-            : nominalWeightGrams > 0
-              ? Array.from({ length: line.qtyCartons }, () => nominalWeightGrams)
-              : [];
-        const totalWeightGrams = cartonWeights.length > 0 ? sumWeightGrams(cartonWeights) : null;
+        const cartonWeights = declared.map(carton => carton.netWeightGrams);
+        const totalWeightGrams = sumWeightGrams(cartonWeights);
+        if (totalWeightGrams > MAX_FCFA_AMOUNT) throw new BusinessRuleError('Poids de lot hors limite de stockage.');
 
         const lot = await createLot(txDb, {
           organizationId: actor.organizationId,
@@ -561,11 +568,14 @@ export async function validateSupplierReceipt(
           cartonWeights.map((netWeightGrams, cartonIndex) => ({
             productId: line.productId,
             packagingVariantId: line.packagingVariantId,
-            cartonReference: `CRT-${receipt.reference}-L${index}-C${cartonIndex + 1}`,
+            cartonReference: declared[cartonIndex]!.cartonReference,
             supplierReceiptId: receipt.id,
             supplierReceiptLineId: line.id,
             inventoryLotId: lot.id,
             netWeightGrams,
+            weightSource: 'MEASURED',
+            weightVerifiedAt: now,
+            weightVerifiedBy: actor.id,
             currentSiteId: receipt.siteId,
             receivedAt: receipt.receivedAt,
           }))
@@ -651,6 +661,7 @@ export async function validateSupplierReceipt(
           entityType: 'supplier_receipt',
           entityId: receipt.id,
           summary: `Réception ${receipt.reference} validée : ${lotIds.length} lot(s) créé(s) à l'entrepôt central.`,
+          metadata: { confirmMeasuredWeights: true, weightVerifiedBy: actor.id, weightVerifiedAt: now.toISOString(), lotIds },
           siteId: receipt.siteId,
         },
         txDb
@@ -660,5 +671,16 @@ export async function validateSupplierReceipt(
     });
   } catch (error) {
     return fail((error as Error).message);
+  }
+}
+
+/** Relire le compte évite qu’une session obsolète valide après désactivation/changement de rôle. */
+async function assertReceiptAuthor(db: Database, actor: Actor, siteId?: string) {
+  const [user] = await db.select().from(users).where(and(eq(users.id, actor.id), eq(users.organizationId, actor.organizationId))).for('share').limit(1);
+  if (!user?.isActive || user.role !== actor.role || !['OWNER', 'CENTRAL_MANAGER'].includes(user.role)) {
+    throw new BusinessRuleError('Compte actif autorisé introuvable.');
+  }
+  if (user.role === 'CENTRAL_MANAGER' && (!siteId || user.assignedSiteId !== siteId)) {
+    throw new BusinessRuleError('Le responsable central doit être affecté à cet entrepôt.');
   }
 }

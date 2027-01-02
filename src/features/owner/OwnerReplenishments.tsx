@@ -13,16 +13,15 @@ import { Field, Modal, MotionCard, MotionGrid, PageHeader, StatusText } from '..
 import type { ReplenishmentRequest, StockTransfer } from '../../lib/erp/types';
 
 export function OwnerReplenishmentsView() {
-  const { state, getSiteName, getProductName, getUserName, decideReplenishment, cancelReplenishment } = useErp();
+  const { state, getSiteName, getProductName, getUserName, decideReplenishment, cancelReplenishment, pending } = useErp();
   const [reqFilter, setReqFilter] = useState<'PENDING' | 'ALL'>('ALL');
   const [decisionReq, setDecisionReq] = useState<ReplenishmentRequest | null>(null);
   const [cancelReq, setCancelReq] = useState<ReplenishmentRequest | null>(null);
   const [cancelNote, setCancelNote] = useState('');
   const [slipTransfer, setSlipTransfer] = useState<StockTransfer | null>(null);
-  const [approvedQtyDisplay, setApprovedQtyDisplay] = useState('');
+  const [selectedCartonIds, setSelectedCartonIds] = useState<string[]>([]);
   const [ownerNote, setOwnerNote] = useState('');
 
-  const central = state.sites.find((s) => s.type === 'CENTRAL_WAREHOUSE');
   const variantShortLabel = (variantId: string | null) => {
     if (!variantId) return null;
     const v = state.packagingVariants.find((item) => item.id === variantId);
@@ -36,21 +35,17 @@ export function OwnerReplenishmentsView() {
 
   const openDecision = (req: ReplenishmentRequest) => {
     setDecisionReq(req);
-    setApprovedQtyDisplay(req.unit === 'KG' ? String(req.proposedQty / 1000) : String(req.proposedQty));
+    setSelectedCartonIds([]);
     setOwnerNote('');
   };
 
   const handleDecision = async (decision: 'APPROVE' | 'REJECT') => {
     if (!decisionReq) return;
-    const raw = Number(approvedQtyDisplay.replace(',', '.'));
-    const storedQty = decisionReq.unit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
+    if (pending) return;
     if (
-      await decideReplenishment({
-        requestId: decisionReq.id,
-        decision,
-        approvedQty: decision === 'APPROVE' ? storedQty : undefined,
-        ownerNote,
-      })
+      await decideReplenishment(decision === 'APPROVE' ? {
+        requestId:decisionReq.id, decision, cartonIds:selectedCartonIds, approvedQty:selectedCartonIds.length, ownerNote,
+      } : { requestId:decisionReq.id, decision, ownerNote })
     ) {
       setDecisionReq(null);
     }
@@ -113,7 +108,7 @@ export function OwnerReplenishmentsView() {
         {visibleRequests.map((req) => {
           const centralBal =
             state.balances.find(
-              (b) => b.siteId === central?.id && b.productId === req.productId && b.packagingVariantId === req.packagingVariantId
+              (b) => b.siteId === req.sourceSiteId && b.productId === req.productId && b.packagingVariantId === req.packagingVariantId
             )?.availableQty ?? 0;
           const shopBal =
             state.balances.find(
@@ -299,6 +294,11 @@ export function OwnerReplenishmentsView() {
         </div>
       </div>
 
+      <section className="erp-card p-5 space-y-2"><h2 className="font-bold">Réservations physiques</h2><p>Expédition et réception temporairement suspendues pendant le raccordement du lot 4b. Une réservation peut être annulée avant expédition.</p>
+        {state.transfers.map(t=><details key={t.id}><summary>{t.reference} · {getSiteName(t.sourceSiteId)} → {getSiteName(t.destinationSiteId)}</summary>
+          {t.reservedCartons.map(c=><p key={c.cartonId}>{c.reference} · {c.weightGrams} g · {c.status==='RESERVED' ? 'Réservé' : c.status==='RELEASED' ? 'Libéré' : 'Historique à réconcilier'}</p>)}
+        </details>)}
+      </section>
       {/* Decision Modal */}
       <Modal
         open={Boolean(decisionReq)}
@@ -308,16 +308,16 @@ export function OwnerReplenishmentsView() {
       >
         {decisionReq && (
           <div className="space-y-4">
-            <Field label={`Quantité autorisée (${decisionReq.unit === 'KG' ? 'kg' : decisionReq.unit === 'CARTON' ? 'cartons' : 'pièces'})`} hint={`Proposée par le central : ${formatQty(decisionReq.proposedQty, decisionReq.unit)}${decisionReq.packagingVariantId ? ` · format ${variantShortLabel(decisionReq.packagingVariantId) ?? ''}` : ''}`}>
-              <input
-                type="number"
-                step={decisionReq.unit === 'KG' ? '0.5' : '1'}
-                min="1"
-                value={approvedQtyDisplay}
-                onChange={(e) => setApprovedQtyDisplay(e.target.value)}
-                className="erp-input font-mono-num"
-              />
-            </Field>
+            <p className="text-sm">Sélectionnez les cartons à réserver : {selectedCartonIds.length} / {decisionReq.proposedQty} proposés. Le poids de chaque carton est figé avec la réservation.</p>
+            {!decisionReq.sourceSiteId && <p role="alert">Ancienne demande sans entrepôt source explicite : approbation bloquée. Une nouvelle proposition est requise.</p>}
+            <div className="max-h-64 overflow-y-auto space-y-2">
+              {state.inventoryCartons.filter(c=>c.currentSiteId===decisionReq.sourceSiteId && c.productId===decisionReq.productId && c.packagingVariantId===decisionReq.packagingVariantId && c.status==='IN_STOCK' && c.weightSource==='MEASURED' && c.weightVerifiedAt && c.weightVerifiedBy).map(c=><label key={c.id} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={selectedCartonIds.includes(c.id)} disabled={pending || (!selectedCartonIds.includes(c.id) && selectedCartonIds.length>=decisionReq.proposedQty)} onChange={e=>setSelectedCartonIds(ids=>e.target.checked ? [...ids,c.id] : ids.filter(id=>id!==c.id))} />
+                {c.cartonReference} · {c.netWeightGrams.toLocaleString('fr-CI')} g
+              </label>)}
+            </div>
+            <p className="text-sm">Source : {getSiteName(decisionReq.sourceSiteId)} · Poids sélectionné : {state.inventoryCartons.filter(c=>selectedCartonIds.includes(c.id)).reduce((n,c)=>n+c.netWeightGrams,0).toLocaleString('fr-CI')} g.</p>
+            <p className="text-xs">Les cartons estimés, réservés ou indisponibles ne sont pas proposés. Le serveur revérifie lots, poids, remises et destination.</p>
             <Field label="Note de validation / motif de refus">
               <textarea
                 rows={3}
@@ -328,11 +328,11 @@ export function OwnerReplenishmentsView() {
               />
             </Field>
             <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2.5 pt-2">
-              <button onClick={() => handleDecision('REJECT')} className="erp-btn-danger">
+              <button disabled={pending} onClick={() => handleDecision('REJECT')} className="erp-btn-danger">
                 <X className="w-4 h-4" />
                 Refuser
               </button>
-              <button onClick={() => handleDecision('APPROVE')} className="erp-btn-success">
+              <button disabled={pending || selectedCartonIds.length===0 || !decisionReq.sourceSiteId} onClick={() => handleDecision('APPROVE')} className="erp-btn-success">
                 <Check className="w-4 h-4" />
                 Approuver
               </button>

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { CartonPhysicalInventory } from '@/components/CartonPhysicalInventory';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -89,23 +90,24 @@ export function CentralDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => 
           </div>
           <div className="divide-y divide-[var(--border-subtle)]">
             {state.products.map((prod) => {
-              const bal = state.balances.find((b) => b.siteId === central?.id && b.productId === prod.id);
+              const cartonBalances = state.balances.filter(b => b.siteId === central?.id && b.productId === prod.id && b.packagingVariantId !== null);
+              const bal = { availableQty: cartonBalances.reduce((sum, b) => sum + b.availableQty, 0), reservedQty: cartonBalances.reduce((sum, b) => sum + b.reservedQty, 0) };
               return (
                 <div key={prod.id} className="py-3 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <ProductThumb src={prod.imageUrl} alt={prod.name} className="w-9 h-9 rounded-lg" />
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{prod.name}</div>
-                      <div className="text-xs text-slate-500">{prod.sku} · {prod.stockUnit === 'KG' ? 'Au kg' : 'À la pièce'}</div>
+                      <div className="text-xs text-slate-500">{prod.sku} · Cartons entiers</div>
                     </div>
                   </div>
                   <div className="text-right font-mono-num">
                     <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      {formatQty(bal?.availableQty ?? 0, prod.stockUnit)}
+                      {formatQty(bal.availableQty, 'CARTON')}
                     </div>
                     {bal && bal.reservedQty > 0 && (
                       <div className="text-[11px] text-amber-700 dark:text-amber-300">
-                        {formatQty(bal.reservedQty, prod.stockUnit)} réservés
+                        {formatQty(bal.reservedQty, 'CARTON')} réservés
                       </div>
                     )}
                   </div>
@@ -151,51 +153,15 @@ export function CentralDashboard({ onNavigate }: { onNavigate: (nav: NavKey) => 
 }
 
 export function CentralReceiptsView() {
-  const { state, getProductName, recordSupplierReceipt, recordSupplierArrival } = useErp();
+  const { state, getProductName, recordSupplierReceipt, pending } = useErp();
   const [open, setOpen] = useState(false);
   const centralSiteId = state.sites.find((site) => site.type === 'CENTRAL_WAREHOUSE')?.id ?? '';
   const activeVariants = state.packagingVariants.filter((v) => v.isActive);
 
   const [supplierId, setSupplierId] = useState('');
-  const [arrivalOpen, setArrivalOpen] = useState(false);
-  const [arrivalForm, setArrivalForm] = useState({
-    supplierName: '',
-    origin: '',
-    variantId: '',
-    cartonsReceived: '10',
-    cartonsCounted: '10',
-    unitCostFcfa: '20000',
-    expiryDate: '',
-  });
-
-  const handleArrivalSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!arrivalForm.variantId) return;
-    if (
-      await recordSupplierArrival({
-        supplierName: arrivalForm.supplierName,
-        origin: arrivalForm.origin,
-        packagingVariantId: arrivalForm.variantId,
-        cartonsReceived: Math.round(Number(arrivalForm.cartonsReceived) || 0),
-        cartonsCounted: Math.round(Number(arrivalForm.cartonsCounted) || 0),
-        unitCostFcfa: Math.round(Number(arrivalForm.unitCostFcfa) || 0),
-        expiryDate: arrivalForm.expiryDate || null,
-      })
-    ) {
-      setArrivalOpen(false);
-      setArrivalForm({
-        supplierName: '',
-        origin: '',
-        variantId: '',
-        cartonsReceived: '10',
-        cartonsCounted: '10',
-        unitCostFcfa: '20000',
-        expiryDate: '',
-      });
-    }
-  };
+  const receiptKey = useRef<string | null>(null);
   const [notes, setNotes] = useState('');
-  const [lines, setLines] = useState([{ variantId: '', qtyCartons: '10', unitCostFcfa: '20000', expiryDate: '' }]);
+  const [lines, setLines] = useState([{ variantId: '', qtyCartons: '1', unitCostFcfa: '', weights: '', expiryDate: '' }]);
 
   const variantLabel = (variantId: string) => {
     const variant = state.packagingVariants.find((v) => v.id === variantId);
@@ -213,22 +179,26 @@ export function CentralReceiptsView() {
       .filter((line) => line.variantId && Number(line.qtyCartons) > 0)
       .map((line) => ({
         packagingVariantId: line.variantId,
-        qtyCartons: Math.round(Number(line.qtyCartons)),
-        unitCostFcfa: Math.round(Number(line.unitCostFcfa) || 0),
+        qtyCartons: Number(line.qtyCartons),
+        unitCostFcfa: Number(line.unitCostFcfa),
+        cartonWeightsGrams: line.weights.trim().split(/[\s;,]+/).filter(Boolean).map(Number),
         ...(line.expiryDate ? { expiryDate: new Date(line.expiryDate).toISOString() } : {}),
       }));
-    if (!supplierId || payload.length === 0) return;
+    if (!supplierId || payload.length === 0 || pending) return;
+    if (!receiptKey.current) receiptKey.current = `rec-ui-${crypto.randomUUID()}`;
+    const idempotencyKey = receiptKey.current;
     if (
       await recordSupplierReceipt({
         supplierId,
         siteId: centralSiteId,
         notes,
-        idempotencyKey: `rec-ui-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+        idempotencyKey,
         lines: payload,
       })
     ) {
       setOpen(false);
-      setLines([{ variantId: '', qtyCartons: '10', unitCostFcfa: '20000', expiryDate: '' }]);
+      receiptKey.current = null;
+      setLines([{ variantId: '', qtyCartons: '1', unitCostFcfa: '', weights: '', expiryDate: '' }]);
       setNotes('');
     }
   };
@@ -296,15 +266,9 @@ export function CentralReceiptsView() {
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Arrivages fournisseur</h3>
-          <button onClick={() => setArrivalOpen(true)} className="erp-btn-secondary">
-            <PackagePlus className="w-4 h-4" />
-            Nouvel arrivage fournisseur
-          </button>
         </div>
         <p className="text-xs text-slate-500">
-          Arrivages directs du fournisseur, en cartons entiers par format : le stock compté est créé immédiatement, tout
-          écart avec la quantité déclarée est soumis au propriétaire. Les anciens arrivages en lots physiques
-          restent affichés ci-dessous.
+          Archives des arrivages directs — lecture seule. Toute nouvelle livraison doit passer par une réception pesée et validée par le propriétaire.
         </p>
         {state.supplierArrivals.length === 0 ? (
           <p className="text-xs text-slate-500">Aucun arrivage enregistré.</p>
@@ -380,7 +344,7 @@ export function CentralReceiptsView() {
 
           <button
             type="button"
-            onClick={() => setLines((prev) => [...prev, { variantId: '', qtyCartons: '10', unitCostFcfa: '20000', expiryDate: '' }])}
+            onClick={() => setLines((prev) => [...prev, { variantId: '', qtyCartons: '1', unitCostFcfa: '', weights: '', expiryDate: '' }])}
             className="erp-btn-secondary"
           >
             + Ajouter une ligne
@@ -391,99 +355,12 @@ export function CentralReceiptsView() {
           </Field>
           <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
             <button type="button" onClick={() => setOpen(false)} className="erp-btn-secondary">Annuler</button>
-            <button type="submit" className="erp-btn-primary">Enregistrer (validation requise)</button>
+            <button disabled={pending} type="submit" className="erp-btn-primary">Enregistrer (validation requise)</button>
           </div>
         </form>
       </Modal>
 
-      <Modal
-        open={arrivalOpen}
-        onClose={() => setArrivalOpen(false)}
-        title="Nouvel arrivage fournisseur"
-        description="Cartons entiers par format : seuls les cartons comptés entrent en stock, immédiatement. Un écart avec la quantité déclarée crée une anomalie soumise au propriétaire."
-      >
-        <form onSubmit={handleArrivalSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Fournisseur">
-              <input
-                required
-                value={arrivalForm.supplierName}
-                onChange={(e) => setArrivalForm({ ...arrivalForm, supplierName: e.target.value })}
-                className="erp-input"
-                placeholder="Ex : Pêche Atlantique SARL"
-              />
-            </Field>
-            <Field label="Provenance">
-              <input
-                required
-                value={arrivalForm.origin}
-                onChange={(e) => setArrivalForm({ ...arrivalForm, origin: e.target.value })}
-                className="erp-input"
-                placeholder="Ex : Pêcherie de Locodjro, Abidjan"
-              />
-            </Field>
-          </div>
-          <Field label="Format de carton réceptionné">
-            <select
-              required
-              value={arrivalForm.variantId}
-              onChange={(e) => setArrivalForm({ ...arrivalForm, variantId: e.target.value })}
-              className="erp-input"
-            >
-              <option value="">Sélectionnez un format…</option>
-              {activeVariants.map((variant) => (
-                <option key={variant.id} value={variant.id}>
-                  {variantLabel(variant.id)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Field label="Cartons déclarés">
-              <input
-                type="number"
-                min="1"
-                required
-                value={arrivalForm.cartonsReceived}
-                onChange={(e) => setArrivalForm({ ...arrivalForm, cartonsReceived: e.target.value })}
-                className="erp-input font-mono-num"
-              />
-            </Field>
-            <Field label="Cartons comptés">
-              <input
-                type="number"
-                min="1"
-                required
-                value={arrivalForm.cartonsCounted}
-                onChange={(e) => setArrivalForm({ ...arrivalForm, cartonsCounted: e.target.value })}
-                className="erp-input font-mono-num"
-              />
-            </Field>
-            <Field label="Coût d’achat / carton (FCFA)">
-              <input
-                type="number"
-                min="0"
-                required
-                value={arrivalForm.unitCostFcfa}
-                onChange={(e) => setArrivalForm({ ...arrivalForm, unitCostFcfa: e.target.value })}
-                className="erp-input font-mono-num"
-              />
-            </Field>
-          </div>
-          <Field label="Conservation (FEFO)">
-            <input
-              type="date"
-              value={arrivalForm.expiryDate}
-              onChange={(e) => setArrivalForm({ ...arrivalForm, expiryDate: e.target.value })}
-              className="erp-input"
-            />
-          </Field>
-          <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:justify-end">
-            <button type="button" onClick={() => setArrivalOpen(false)} className="erp-btn-secondary">Annuler</button>
-            <button type="submit" className="erp-btn-primary">Enregistrer l’arrivage</button>
-          </div>
-        </form>
-      </Modal>
+
     </div>
   );
 }
@@ -515,6 +392,7 @@ export function CentralStocksView() {
           </select>
         }
       />
+      {central && <CartonPhysicalInventory siteId={central.id} />}
       {/* Mobile lots cards */}
       <MotionGrid className="md:hidden grid grid-cols-1 gap-3">
         {lots.map((lot) => (
@@ -606,9 +484,9 @@ export function CentralDailyCountView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!central || !prod) return;
+    if (!central || !prod || !selectedVariant) return;
     const raw = Number(physicalDisplay.replace(',', '.'));
-    const stored = !selectedVariant && prod.stockUnit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
+    const stored = raw;
     if (
       await recordDailyCount({
         siteId: central.id,
@@ -637,7 +515,7 @@ export function CentralDailyCountView() {
             Saisir un comptage physique
           </h2>
           <Field label="Produit">
-            <select value={productId} onChange={(e) => setProductId(e.target.value)} className="erp-input">
+            <select value={productId} onChange={(e) => { setProductId(e.target.value); setPackagingVariantId(''); }} className="erp-input">
               {state.products.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
@@ -645,8 +523,8 @@ export function CentralDailyCountView() {
           </Field>
           {productVariants.length > 0 && (
             <Field label="Format compté">
-              <select value={packagingVariantId} onChange={(e) => setPackagingVariantId(e.target.value)} className="erp-input">
-                <option value="">Produit entier ({prod?.stockUnit === 'KG' ? 'kg' : 'pièces'})</option>
+              <select required value={packagingVariantId} onChange={(e) => setPackagingVariantId(e.target.value)} className="erp-input">
+                <option value="">Choisir un format de carton</option>
                 {productVariants.map((v) => (
                   <option key={v.id} value={v.id}>{v.label} ({v.sku}) — cartons</option>
                 ))}
@@ -661,10 +539,10 @@ export function CentralDailyCountView() {
             label={
               selectedVariant
                 ? `Cartons physiquement comptés — ${selectedVariant.label}`
-                : `Quantité physiquement comptée (${prod?.stockUnit === 'KG' ? 'kg' : 'pièces'})`
+                : `Cartons physiquement comptés`
             }
           >
-            <input type="number" step={selectedVariant || prod?.stockUnit !== 'KG' ? '1' : '0.1'} min="0" required value={physicalDisplay} onChange={(e) => setPhysicalDisplay(e.target.value)} className="erp-input font-mono-num" />
+            <input type="number" step="1" min="0" required value={physicalDisplay} onChange={(e) => setPhysicalDisplay(e.target.value)} className="erp-input font-mono-num" />
           </Field>
           <Field label="Observation / justification">
             <textarea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} className="erp-input" placeholder="Précisez la cause en cas d’écart..." />
@@ -723,7 +601,7 @@ export function CentralRequestsView() {
 
   const prod = state.products.find((p) => p.id === form.productId);
   const targetSite = state.sites.find((s) => s.id === form.targetSiteId);
-  const cartonMode = Boolean(targetSite?.cartonSalesActivatedAt);
+  const cartonMode = true;
   const productVariants = state.packagingVariants.filter((v) => v.productId === form.productId && v.isActive);
   const variantShortLabel = (variantId: string | null) => {
     if (!variantId) return null;
@@ -735,7 +613,7 @@ export function CentralRequestsView() {
     e.preventDefault();
     if (!prod) return;
     const raw = Number(form.proposedQtyDisplay.replace(',', '.'));
-    const stored = !cartonMode && prod.stockUnit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
+    const stored = raw;
     if (
       await proposeReplenishment({
         targetSiteId: form.targetSiteId,
@@ -912,8 +790,8 @@ export function CentralRequestsView() {
               </select>
             </Field>
           )}
-          <Field label={`Quantité proposée (${cartonMode ? 'cartons' : prod?.stockUnit === 'KG' ? 'kg' : 'pièces'})`}>
-            <input type="number" step={!cartonMode && prod?.stockUnit === 'KG' ? '0.5' : '1'} min="1" required value={form.proposedQtyDisplay} onChange={(e) => setForm({ ...form, proposedQtyDisplay: e.target.value })} className="erp-input font-mono-num" />
+          <Field label="Quantité proposée (cartons)">
+            <input type="number" step="1" min="1" required value={form.proposedQtyDisplay} onChange={(e) => setForm({ ...form, proposedQtyDisplay: e.target.value })} className="erp-input font-mono-num" />
           </Field>
           <Field label="Motif">
             <input required value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} className="erp-input" placeholder="Ex : Stock boutique sous le seuil" />
@@ -935,7 +813,11 @@ export function CentralTransfersView() {
   const { state, getProductName, getSiteName, dispatchTransfer } = useErp();
   const [dispatching, setDispatching] = useState<StockTransfer | null>(null);
   const [slipTransfer, setSlipTransfer] = useState<StockTransfer | null>(null);
-  const [qtyDisplay, setQtyDisplay] = useState('');
+  const [confirmedIds, setConfirmedIds] = useState<string[]>([]);
+  const [dispatchNote, setDispatchNote] = useState('');
+  const [dispatchPending, setDispatchPending] = useState(false);
+  const canDispatch = (tr: StockTransfer) => tr.unit === 'CARTON' && tr.status === 'PREPARING' && tr.approvedQty > 0 && tr.reservedCartons.length === tr.approvedQty && tr.reservedCartons.every(c => c.status === 'RESERVED');
+  const openDispatch = (tr: StockTransfer) => { setDispatching(tr); setConfirmedIds([]); setDispatchNote(''); };
   const variantShortLabel = (variantId: string | null) => {
     if (!variantId) return null;
     const v = state.packagingVariants.find((item) => item.id === variantId);
@@ -944,19 +826,18 @@ export function CentralTransfersView() {
 
   const handleDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!dispatching) return;
-    const raw = Number(qtyDisplay.replace(',', '.'));
-    const stored = dispatching.unit === 'KG' ? Math.round(raw * 1000) : Math.round(raw);
-    if (await dispatchTransfer({ transferId: dispatching.id, dispatchQty: stored })) {
-      setDispatching(null);
-    }
+    if (!dispatching || dispatchPending || !canDispatch(dispatching) || confirmedIds.length !== dispatching.reservedCartons.length) return;
+    setDispatchPending(true);
+    try {
+      if (await dispatchTransfer({ transferId: dispatching.id, cartonIds: confirmedIds, note: dispatchNote })) setDispatching(null);
+    } finally { setDispatchPending(false); }
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Préparation & expédition des transferts"
-        description="Expédiez uniquement les transferts approuvés par le propriétaire. Il est impossible d’expédier une quantité supérieure à celle autorisée."
+        description="Expédition complète des seuls cartons réservés par le propriétaire. Attention : la réception reste suspendue dans ce lot ; aucun stock boutique ne sera crédité."
       />
 
       {state.transfers.length === 0 ? (
@@ -1002,11 +883,8 @@ export function CentralTransfersView() {
                     Bon
                   </button>
                   {tr.status === 'PREPARING' && (
-                    <button
-                      onClick={() => {
-                        setDispatching(tr);
-                        setQtyDisplay(tr.unit === 'KG' ? String(tr.approvedQty / 1000) : String(tr.approvedQty));
-                      }}
+                    <button disabled={!canDispatch(tr)}
+                      onClick={() => openDispatch(tr)}
                       className="erp-btn-primary w-full"
                     >
                       <Truck className="w-4 h-4" />
@@ -1064,11 +942,8 @@ export function CentralTransfersView() {
                             Bon
                           </button>
                           {tr.status === 'PREPARING' ? (
-                            <button
-                              onClick={() => {
-                                setDispatching(tr);
-                                setQtyDisplay(tr.unit === 'KG' ? String(tr.approvedQty / 1000) : String(tr.approvedQty));
-                              }}
+                            <button disabled={!canDispatch(tr)}
+                              onClick={() => openDispatch(tr)}
                               className="erp-btn-primary !py-1.5 !px-3 !text-xs"
                             >
                               <Truck className="w-3.5 h-3.5" />
@@ -1086,15 +961,21 @@ export function CentralTransfersView() {
         </>
       )}
 
-      <Modal open={Boolean(dispatching)} onClose={() => setDispatching(null)} title="Confirmer l’expédition" description={dispatching ? `${dispatching.reference} · ${getProductName(dispatching.productId)}${dispatching.packagingVariantId ? ` — ${variantShortLabel(dispatching.packagingVariantId) ?? 'Format'}` : ''} · plafond approuvé : ${formatQty(dispatching.approvedQty, dispatching.unit)}` : ''}>
+      <Modal open={Boolean(dispatching)} onClose={() => { if (!dispatchPending) setDispatching(null); }} title="Confirmer l’expédition" description={dispatching ? `${dispatching.reference} · ${getProductName(dispatching.productId)}${dispatching.packagingVariantId ? ` — ${variantShortLabel(dispatching.packagingVariantId) ?? 'Format'}` : ''} · plafond approuvé : ${formatQty(dispatching.approvedQty, dispatching.unit)}` : ''}>
         {dispatching && (
           <form onSubmit={handleDispatch} className="space-y-4">
-            <Field label={`Quantité à expédier (${dispatching.unit === 'KG' ? 'kg' : dispatching.unit === 'CARTON' ? 'cartons' : 'pièces'})`}>
-              <input type="number" step={dispatching.unit === 'KG' ? '0.5' : '1'} min="0.5" required value={qtyDisplay} onChange={(e) => setQtyDisplay(e.target.value)} className="erp-input font-mono-num" />
-            </Field>
+            <p className="text-sm text-amber-700">La réception est encore suspendue. Confirmez chaque carton chargé : aucun remplacement ni départ partiel n’est autorisé.</p>
+            <div className="space-y-2 max-h-72 overflow-auto">
+              {dispatching.reservedCartons.map(c => <label key={c.cartonId} className="flex gap-2 text-sm">
+                <input type="checkbox" disabled={dispatchPending} checked={confirmedIds.includes(c.cartonId)} onChange={e => setConfirmedIds(ids => e.target.checked ? [...ids,c.cartonId] : ids.filter(id => id !== c.cartonId))} />
+                <span>{c.reference} · {c.weightGrams.toLocaleString('fr-CI')} g · {c.status}</span>
+              </label>)}
+            </div>
+            <p className="text-sm">{confirmedIds.length} / {dispatching.reservedCartons.length} cartons confirmés · {dispatching.reservedCartons.reduce((n,c) => n+c.weightGrams,0).toLocaleString('fr-CI')} g au total.</p>
+            <Field label="Note de chargement"><textarea className="erp-input" maxLength={300} disabled={dispatchPending} value={dispatchNote} onChange={e=>setDispatchNote(e.target.value)} /></Field>
             <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setDispatching(null)} className="erp-btn-secondary">Annuler</button>
-              <button type="submit" className="erp-btn-primary">Valider l’expédition</button>
+              <button disabled={dispatchPending} type="button" onClick={() => setDispatching(null)} className="erp-btn-secondary">Annuler</button>
+              <button disabled={dispatchPending || !canDispatch(dispatching) || confirmedIds.length !== dispatching.reservedCartons.length} type="submit" className="erp-btn-primary">{dispatchPending ? 'Enregistrement…' : 'Confirmer les cartons chargés'}</button>
             </div>
           </form>
         )}
@@ -1129,8 +1010,13 @@ export function CentralTransfersView() {
                   {formatQty(slipTransfer.approvedQty, slipTransfer.unit)} / {formatQty(slipTransfer.dispatchedQty, slipTransfer.unit)} / {formatQty(slipTransfer.receivedQty, slipTransfer.unit)}
                 </span>
               </div>
+              {slipTransfer.reservedCartons.length > 0 && <div className="pt-2 space-y-1.5">
+                <div className="font-semibold">Cartons nominatifs · poids réels</div>
+                {slipTransfer.reservedCartons.map(c => <div key={c.cartonId} className="flex justify-between gap-2 font-mono-num"><span>{c.reference} · {c.status}</span><span>{c.weightGrams.toLocaleString('fr-CI')} g</span></div>)}
+                <div className="font-semibold">Total : {slipTransfer.reservedCartons.reduce((n,c)=>n+c.weightGrams,0).toLocaleString('fr-CI')} g</div>
+              </div>}
               <div className="pt-2 border-t border-dashed border-slate-300 dark:border-slate-700 space-y-1.5">
-                <div className="font-semibold text-slate-700 dark:text-slate-300">Lots sources (FEFO/FIFO)</div>
+                <div className="font-semibold text-slate-700 dark:text-slate-300">Lots des cartons sélectionnés par le propriétaire</div>
                 {slipTransfer.lotAllocations.length === 0 ? (
                   <div className="text-slate-500">En attente d’expédition.</div>
                 ) : (

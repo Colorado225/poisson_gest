@@ -45,6 +45,7 @@ export const inventoryCartonStatusEnum = pgEnum('inventory_carton_status', [
   'SOLD',
   'RETURNED',
   'DAMAGED',
+  'MISSING',
 ]);
 
 export const stockCountStatusEnum = pgEnum('stock_count_status', ['MATCHED', 'HAS_ANOMALIES']);
@@ -259,3 +260,12 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'SUPPLIER_RECEIPT_VALIDATED',
 ]);
 
+
+/** Provenance conservatrice : une ancienne valeur nominale n’est jamais une pesée. */
+export const cartonWeightSourceEnum = pgEnum('carton_weight_source', ['MEASURED', 'LEGACY_ESTIMATED']);
+export const cartonDiscountBatchStatusEnum = pgEnum('carton_discount_batch_status', [
+  'DRAFT', 'ACTIVE', 'PENDING_DESTINATION', 'PARTIALLY_CONSUMED', 'CONSUMED', 'STOPPED', 'EXPIRED',
+]);
+export const cartonDiscountAssignmentStatusEnum = pgEnum('carton_discount_assignment_status', [
+  'ACTIVE', 'CONSUMED', 'CANCELLED',
+]);

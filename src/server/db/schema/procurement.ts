@@ -558,8 +558,8 @@ export const supplierReceiptCostAllocations = pgTable(
  * Pesées individuelles déclarées sur une réception fournisseur (migration
  * 0022) : un carton physique = une ligne, avec son poids réel pesé à la
  * réception. La validation propriétaire crée les cartons physiques
- * correspondants (inventory_cartons) ; sans pesée déclarée, le poids nominal
- * du format est appliqué à chaque carton de la ligne.
+ * correspondants (inventory_cartons) ; une pesée manquante bloque désormais
+ * la validation. Aucun poids nominal ne remplace une pesée.
  */
 export const supplierReceiptCartons = pgTable(
   'supplier_receipt_cartons',

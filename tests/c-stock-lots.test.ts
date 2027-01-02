@@ -28,7 +28,7 @@ afterAll(async () => {
 });
 
 describe('C. Arrivages, lots FEFO/FIFO et point journalier', () => {
-  it('C1 — arrivage fournisseur par format : seuls les cartons comptés entrent en stock (déclaré conservé pour contrôle)', async () => {
+  it('C1 — ancien arrivage direct refusé sans création de stock (nouvelle chaîne couverte par AK)', async () => {
     const variantResult = await createPackagingVariant(ctx.owner, {
       productId: ctx.products.tilapia.id,
       sku: `TEST-PORT-${Date.now()}`,
@@ -39,6 +39,8 @@ describe('C. Arrivages, lots FEFO/FIFO et point journalier', () => {
     if (!variantResult.ok) return;
     const variantId = variantResult.data.variantId;
 
+    const lotsBefore = await ctx.db.select().from(inventoryLots);
+    const balancesBefore = await ctx.db.select().from(stockBalances);
     const result = await recordSupplierArrival(ctx.central, {
       supplierName: 'Pêche Atlantique SARL',
       origin: 'Fournisseur de pêche d’Abidjan',
@@ -48,44 +50,9 @@ describe('C. Arrivages, lots FEFO/FIFO et point journalier', () => {
       unitCostFcfa: 35000,
       notes: 'Un carton manquant au débarquement.',
     });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-
-    const [line] = await ctx.db
-      .select()
-      .from(supplierArrivalLines)
-      .where(eq(supplierArrivalLines.receiptId, result.data.receiptId));
-    expect(line?.theoreticalQty).toBe(20);
-    expect(line?.actualQty).toBe(19);
-    expect(line?.discrepancyQty).toBe(-1);
-    expect(line?.packagingVariantId).toBe(variantId);
-    expect(line?.unit).toBe('CARTON');
-
-    const [lot] = await ctx.db.select().from(inventoryLots).where(eq(inventoryLots.id, line?.lotId ?? ''));
-    expect(lot?.availableQty).toBe(19);
-    expect(lot?.unitCost).toBe(35000);
-    expect(lot?.packagingVariantId).toBe(variantId);
-    expect(lot?.unit).toBe('CARTON');
-
-    const [bal] = await ctx.db
-      .select()
-      .from(stockBalances)
-      .where(
-        and(eq(stockBalances.siteId, ctx.sites.central), eq(stockBalances.packagingVariantId, variantId))
-      );
-    expect(bal?.availableQty).toBe(19);
-
-    const [receipt] = await ctx.db
-      .select({ reference: supplierArrivals.reference })
-      .from(supplierArrivals)
-      .where(eq(supplierArrivals.id, result.data.receiptId));
-    const movements = await ctx.db
-      .select()
-      .from(stockMovements)
-      .where(
-        and(eq(stockMovements.type, 'SUPPLIER_ARRIVAL'), eq(stockMovements.businessRef, receipt?.reference ?? ''))
-      );
-    expect(movements.some((movement) => movement.qty === 19)).toBe(true);
+    expect(result.ok).toBe(false);
+    expect(await ctx.db.select().from(inventoryLots)).toEqual(lotsBefore);
+    expect(await ctx.db.select().from(stockBalances)).toEqual(balancesBefore);
   });
 
   it('C2 — la consommation de lots respecte FEFO avant FIFO', async () => {

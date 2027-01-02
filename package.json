@@ -15,7 +15,8 @@
     "db:seed": "tsx scripts/seed-demo.ts",
     "db:create-owner": "tsx scripts/create-owner.ts",
     "e2e": "playwright test",
-    "db:preflight": "tsx scripts/check-database.ts"
+    "db:preflight": "tsx scripts/check-database.ts",
+    "db:carton-preflight": "tsx scripts/carton-preflight.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",

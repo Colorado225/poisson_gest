@@ -1,0 +1,24 @@
+{
+  "base": "40e1aca6f13a0f1813ebe1956006b96b17f39a05",
+  "pattern": "pi[eèé]ce (insensible à la casse ; mots et identifiants)",
+  "excluded": [
+    "docs/audits/carton-fixed-pricing",
+    "scripts/audit-carton-vocabulary.ts",
+    "fichiers binaires",
+    "fichiers ignorés par Git"
+  ],
+  "before": {
+    "files": 94,
+    "matchingLines": 824,
+    "occurrences": 955,
+    "sourceFiles": 39,
+    "sourceOccurrences": 449
+  },
+  "after": {
+    "files": 83,
+    "matchingLines": 604,
+    "occurrences": 662,
+    "sourceFiles": 27,
+    "sourceOccurrences": 155
+  }
+}

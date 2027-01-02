@@ -13,6 +13,7 @@ import { stockUnitEnum, transferStatusEnum } from './enums';
 import { organizations, sites, users } from './organization';
 import { productPackagingVariants, products } from './catalog';
 import { inventoryLots } from './procurement';
+import { inventoryCartons as importCartons } from './stock';
 import { replenishmentRequests } from './replenishment';
 
 /**
@@ -45,6 +46,7 @@ export const stockTransfers = pgTable(
     }),
     unit: stockUnitEnum('unit').notNull(),
     approvedQty: integer('approved_qty').notNull(),
+    dispatchNote: text('dispatch_note').notNull().default(''),
     dispatchedQty: integer('dispatched_qty').notNull().default(0),
     receivedQty: integer('received_qty').notNull().default(0),
     discrepancyQty: integer('discrepancy_qty').notNull().default(0),
@@ -138,8 +140,8 @@ export const stockTransferDiscrepancies = pgTable(
 /**
  * Cartons physiques déplacés par un transfert (migration 0022) : chaque
  * carton expédié est identifié, avec son poids réel conservé de l'entrepôt
- * central jusqu'à la boutique. La réception partielle consomme ces lignes
- * dans l'ordre d'expédition.
+ * central jusqu'à la boutique. Depuis 0027, la sélection est figée dès
+ * l’approbation OWNER ; les anciennes lignes demeurent LEGACY en lecture seule.
  */
 export const stockTransferCartonItems = pgTable(
   'stock_transfer_carton_items',
@@ -148,13 +150,19 @@ export const stockTransferCartonItems = pgTable(
     transferId: uuid('transfer_id')
       .notNull()
       .references(() => stockTransfers.id, { onDelete: 'cascade' }),
-    inventoryCartonId: uuid('inventory_carton_id').notNull(),
+    inventoryCartonId: uuid('inventory_carton_id').notNull().references(() => importCartons.id, { onDelete: 'restrict' }),
+    sourceLotId: uuid('source_lot_id').references(() => inventoryLots.id, { onDelete: 'restrict' }),
+    reservationStatus: text('reservation_status').notNull().default('LEGACY'),
+    reservedAt: timestamp('reserved_at', { withTimezone: true }),
+    releasedAt: timestamp('released_at', { withTimezone: true }),
+    dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
     cartonReferenceSnapshot: text('carton_reference_snapshot').notNull(),
     netWeightGramsSnapshot: integer('net_weight_grams_snapshot').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex('stock_transfer_carton_items_uq').on(table.transferId, table.inventoryCartonId),
+    uniqueIndex('transfer_carton_one_reservation_uq').on(table.inventoryCartonId).where(sql`${table.reservationStatus} IN ('RESERVED','DISPATCHED')`),
     check('transfer_carton_weight_positive', sql`${table.netWeightGramsSnapshot} > 0`),
   ]
 );

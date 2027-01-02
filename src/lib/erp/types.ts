@@ -77,12 +77,8 @@ export type Product = {
   sku: string;
   name: string;
   description: string;
-  /**
-   * Unité de stock canonique historique du produit (création limitée à
-   * PIECE/KG côté serveur). Les formats de cartons sont des variantes
-   * (PackagingVariant), pas une unité de produit.
-   */
-  stockUnit: 'PIECE' | 'KG';
+  /** Les nouveaux produits utilisent CARTON. Les autres valeurs décrivent uniquement l’historique. */
+  stockUnit: StockUnit;
   /**
    * Poids physique moyen mesuré d'un poisson (grammes/pièce), configuré par
    * le propriétaire à partir des pesées réelles. Clé du rapprochement entre
@@ -175,7 +171,8 @@ export type InventoryCartonStatus =
   | 'IN_TRANSIT'
   | 'SOLD'
   | 'RETURNED'
-  | 'DAMAGED';
+  | 'DAMAGED'
+  | 'MISSING';
 
 /**
  * Carton physique traçable : objet central du stock.
@@ -192,6 +189,9 @@ export type InventoryCarton = {
   supplierReceiptId: string | null;
   inventoryLotId: string | null;
   netWeightGrams: number;
+  weightSource: 'MEASURED' | 'LEGACY_ESTIMATED';
+  weightVerifiedAt: string | null;
+  weightVerifiedBy: string | null;
   currentSiteId: string;
   status: InventoryCartonStatus;
   receivedAt: string;
@@ -200,11 +200,32 @@ export type InventoryCarton = {
   createdAt: string;
 };
 
+export type CartonInventoryCommand = {
+  cartonId: string; siteId: string;
+  action: 'WEIGH' | 'CONFIRM_PRESENT' | 'MARK_DAMAGED' | 'MARK_MISSING';
+  expectedWeightGrams: number; expectedWeightSource: 'MEASURED' | 'LEGACY_ESTIMATED'; expectedStatus: 'IN_STOCK';
+  weightGrams?: number; reason: string; evidence: string; idempotencyKey: string; confirmPhysicalCheck: true;
+};
+export type CartonInventoryEvent = {
+  id: string; inventoryCartonId: string; siteId: string; action: string;
+  oldWeightGrams: number; newWeightGrams: number; oldWeightSource: string; newWeightSource: string;
+  oldStatus: string; newStatus: string; reason: string; evidence: string; actorId: string; createdAt: string;
+};
+
 /**
  * Agrégat de stock : nombre de cartons ET poids total — deux indicateurs
  * distincts, jamais confondus (« 10 cartons » ≠ « 175 kg »).
  */
 export type CartonStockSummaryRow = {
+  availableVerifiedCartons: number;
+  /** Tous statuts confondus ; pas un stock commercialisable. */
+  unverifiedCartons: number;
+  missingCartons: number;
+  missingWeightGrams: number;
+  damagedCartons: number;
+  damagedWeightGrams: number;
+  reservedWeightGrams: number;
+  inTransitWeightGrams: number;
   siteId: string;
   siteName: string;
   productId: string;
@@ -362,6 +383,7 @@ export type SupplierBalance = {
 export type SupplierReceiptStatus = 'PENDING_OWNER_VALIDATION' | 'VALIDATED' | 'REJECTED';
 
 export type SupplierReceiptLine = {
+  cartons?: { id: string; cartonReference: string; netWeightGrams: number; unitCostFcfa: number; inventoryCartonId: string | null }[];
   id: string;
   productId: string;
   packagingVariantId: string;
@@ -584,6 +606,7 @@ export type ReplenishmentEvent = {
 };
 
 export type ReplenishmentRequest = {
+  sourceSiteId: string | null;
   id: string;
   reference: string;
   targetSiteId: string; // SHOP_A or SHOP_B
@@ -623,6 +646,7 @@ export type TransferLotAllocation = {
 };
 
 export type StockTransfer = {
+  reservedCartons: { cartonId: string; reference: string; weightGrams: number; status: string; reservedAt: string | null; releasedAt: string | null; dispatchedAt: string | null }[];
   id: string;
   reference: string;
   replenishmentRequestId: string;
@@ -885,6 +909,7 @@ export type ErpDatabaseState = {
   kgPriceVersions: ProductKgPriceVersion[];
   /** Cartons physiques traçables (périmètre de l'acteur). */
   inventoryCartons: InventoryCarton[];
+  cartonInventoryEvents: CartonInventoryEvent[];
   /** Agrégats cartons + poids par établissement/produit/format. */
   cartonStock: CartonStockSummaryRow[];
   thresholds: ProductStockThreshold[];
@@ -924,3 +949,18 @@ export type ErpDatabaseState = {
 export type ServiceResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: string };
+
+/** Nouveau contrat commercial : quantité et poids ne partagent jamais le même champ. */
+export type CartonQuantity = { unit: 'CARTON'; count: number };
+export type CartonDiscountBatch = {
+  id: string; organizationId: string; name: string; reason: string;
+  discountType: 'PERCENTAGE' | 'FIXED_AMOUNT'; discountValue: number;
+  sourceSiteId: string; targetSiteId: string; startsAt: string; endsAt: string | null;
+  status: 'DRAFT' | 'ACTIVE' | 'PENDING_DESTINATION' | 'PARTIALLY_CONSUMED' | 'CONSUMED' | 'STOPPED' | 'EXPIRED';
+  createdBy: string; createdAt: string; updatedAt: string;
+};
+export type CartonDiscountAssignment = {
+  id: string; organizationId: string; discountBatchId: string; inventoryCartonId: string;
+  targetSiteId: string; status: 'ACTIVE' | 'CONSUMED' | 'CANCELLED';
+  appliedAt: string; consumedAt: string | null; cancelledAt: string | null; createdAt: string;
+};

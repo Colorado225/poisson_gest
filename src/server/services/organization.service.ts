@@ -343,6 +343,7 @@ export async function setSiteCartonSalesActivation(
   } catch (error) {
     return fail((error as Error).message);
   }
+  if (typeof input === 'object' && input !== null && 'activated' in input && input.activated === false) return fail('Le modèle cartons entiers est obligatoire et ne peut pas être désactivé.');
   const parsed = cartonActivationSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Activation invalide.');
 

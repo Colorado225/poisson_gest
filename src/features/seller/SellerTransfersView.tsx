@@ -135,7 +135,7 @@ export function SellerTransfersView() {
       <ShopHeader
         eyebrow="Boutique · Réceptions"
         title="Réceptions de livraisons"
-        description="Confirmez uniquement la quantité réellement reçue physiquement. Toute quantité supérieure à celle approuvée est bloquée."
+        description="Lecture seule : la réception est suspendue pendant le raccordement aux identifiants physiques réservés et expédiés."
         icon={<ArrowLeftRight className="h-5 w-5" />}
         actions={
           pending.length > 0 ? (
@@ -149,7 +149,7 @@ export function SellerTransfersView() {
       {pending.length > 0 && (
         <ShopNotice tone="gold" icon={<Truck className="mt-0.5 h-4 w-4 shrink-0" />}>
           {pending.length} livraison{pending.length > 1 ? 's sont' : ' est'} en transit vers votre boutique :
-          comptez la marchandise à l’arrivée, puis confirmez la quantité réellement reçue.
+          leur rapprochement physique doit être préparé, mais aucune réception ne peut être validée dans ce lot.
         </ShopNotice>
       )}
 
@@ -246,9 +246,9 @@ export function SellerTransfersView() {
                 )}
 
                 {isPending ? (
-                  <button type="button" onClick={() => openReceive(tr)} className="shop-btn-primary mt-auto w-full">
+                  <button disabled title="Réception suspendue pendant le raccordement physique" type="button" onClick={() => openReceive(tr)} className="shop-btn-primary mt-auto w-full">
                     <PackageCheck className="h-4 w-4" />
-                    Confirmer réception
+                    Réception suspendue
                   </button>
                 ) : (
                   <p className="mt-auto flex items-center justify-center gap-1.5 text-[11px] font-bold text-[var(--shop-muted)]">
@@ -308,7 +308,7 @@ export function SellerTransfersView() {
             </div>
 
             <ShopField
-              label={`Quantité physiquement reçue (${selected.unit === 'KG' ? 'kg' : selected.unit === 'CARTON' ? 'cartons' : 'pièces'})`}
+              label={`Quantité physiquement reçue (${selected.unit === 'KG' ? 'kg' : selected.unit === 'CARTON' ? 'cartons' : 'ancienne unité'})`}
               hint={
                 liveDelta !== null && liveDelta < 0
                   ? 'Manquant détecté : l’observation ci-dessous devient indispensable pour tracer l’écart.'
@@ -338,7 +338,7 @@ export function SellerTransfersView() {
               <button type="button" onClick={() => setSelected(null)} className="shop-btn-ghost">
                 Annuler
               </button>
-              <button type="submit" className="shop-btn-primary">
+              <button disabled type="submit" className="shop-btn-primary">
                 <PackageCheck className="h-4 w-4" />
                 Valider la réception
               </button>

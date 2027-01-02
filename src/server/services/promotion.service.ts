@@ -31,8 +31,8 @@ const createSchema = z.object({
   targetCategoryId: z.uuid().nullable().optional(),
   targetSiteIds: z.array(z.uuid()).min(1, 'Au moins une boutique cible est requise.'),
   quotaPerSite: z.number().int().min(1).max(50_000_000).optional(),
-  quotaPiecePerSite: z.number().int().min(1).max(50_000_000).optional(),
-  quotaKgGramsPerSite: z.number().int().min(1).max(50_000_000).optional(),
+  quotaPiecePerSite: z.never().optional(),
+  quotaKgGramsPerSite: z.never().optional(),
   quotaCartonsPerSite: z.number().int().min(1).max(50_000_000).optional(),
   includeFutureRestocks: z.boolean().default(false),
   endsAt: z.string().datetime().nullable().optional(),
@@ -125,33 +125,10 @@ export async function createPromotion(actor: Actor, input: unknown): Promise<Res
       }
       if (targetProducts.length === 0) return fail('Aucun produit actif dans le périmètre de la promotion.');
 
-      const defaultQuota = parsed.data.quotaPerSite;
-      /**
-       * Allocations par unité : chaque quota explicitement fourni (pièces
-       * et/ou grammes) crée son allocation — une promotion peut ainsi couvrir
-       * les deux modes de vente, chaque quota conservant son unité. Sans
-       * quota spécifique, l'ancien `quotaPerSite` vise l'unité de stock.
-       */
-      const quotaAllocationsFor = (product: { stockUnit: StockUnit }): { unit: StockUnit; quota: number }[] => {
-        const allocations: { unit: StockUnit; quota: number }[] = [];
-        if (parsed.data.quotaPiecePerSite !== undefined) {
-          allocations.push({ unit: 'PIECE', quota: parsed.data.quotaPiecePerSite });
-        }
-        if (parsed.data.quotaKgGramsPerSite !== undefined) {
-          allocations.push({ unit: 'KG', quota: parsed.data.quotaKgGramsPerSite });
-        }
-        if (parsed.data.quotaCartonsPerSite !== undefined) {
-          allocations.push({ unit: 'CARTON', quota: parsed.data.quotaCartonsPerSite });
-        }
-        if (allocations.length === 0) {
-          if (defaultQuota === undefined || defaultQuota <= 0) {
-            throw new BusinessRuleError(
-              'Quota promotionnel requis (pièces, grammes ou cartons par boutique).'
-            );
-          }
-          allocations.push({ unit: product.stockUnit, quota: defaultQuota });
-        }
-        return allocations;
+      const quotaAllocationsFor = (_product: { stockUnit: StockUnit }): { unit: StockUnit; quota: number }[] => {
+        const quota = parsed.data.quotaCartonsPerSite ?? parsed.data.quotaPerSite;
+        if (!quota) throw new BusinessRuleError('Quota en cartons requis par produit et par boutique.');
+        return [{ unit: 'CARTON', quota }];
       };
 
       const now = new Date();

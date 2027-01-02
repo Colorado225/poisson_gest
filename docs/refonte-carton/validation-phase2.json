@@ -1,0 +1,141 @@
+{
+  "numPassedTests": 209,
+  "numFailedTests": 37,
+  "numPendingTests": 66,
+  "numTotalTests": 312,
+  "numPassedTestSuites": 46,
+  "numFailedTestSuites": 30,
+  "newFailures": [],
+  "remainingFailures": [
+    "A. Règles métier invariantes A2 — une version de conditionnement n’est jamais rétroactive",
+    "A. Règles métier invariantes A7 — les montants FCFA restent entiers",
+    "AD. Refonte cartons / kilogrammes — chaîne complète AD10 — stock global : cartons et poids affichés séparément, jamais confondus",
+    "AD. Refonte cartons / kilogrammes — chaîne complète AD6 — scénario C : vente de 2 cartons à 2 000 FCFA/kg = 30 000 + 40 000 = 70 000 FCFA",
+    "AD. Refonte cartons / kilogrammes — chaîne complète AD7 — rejeu idempotent : même clé, même vente, aucun double prélèvement",
+    "AD. Refonte cartons / kilogrammes — chaîne complète AD8 — ticket : poids réel et tarif kg figés, prix au carton explicite",
+    "AD. Refonte cartons / kilogrammes — chaîne complète AD9 — nouveau tarif kg : les ventes passées restent figées, les suivantes sont revalorisées",
+    "C. Arrivages, lots FEFO/FIFO et point journalier C3 — un écart de point journalier ne modifie jamais le stock sans décision",
+    "D. Chaîne alerte → proposition → approbation → expédition → réception D1 — aucune expédition n’existe avant l’approbation propriétaire",
+    "D. Chaîne alerte → proposition → approbation → expédition → réception D2 — l’approbation crée un transfert préparé et réserve le stock central",
+    "D. Chaîne alerte → proposition → approbation → expédition → réception D3 — l’expédition débite le central et met la quantité en transit",
+    "D. Chaîne alerte → proposition → approbation → expédition → réception D4 — réception partielle : seule la quantité confirmée entre en stock",
+    "D. Chaîne alerte → proposition → approbation → expédition → réception D4bis — une expédition partielle ne laisse aucune réservation orpheline",
+    "E. Ventes, promotions et caisse E1 — une vente applique le prix central, le quota promotionnel et le COGS des lots",
+    "E. Ventes, promotions et caisse E2 — l’idempotence empêche toute double vente",
+    "E. Ventes, promotions et caisse E3 — un quota épuisé bloque la remise et passe la promotion en EXHAUSTED",
+    "E. Ventes, promotions et caisse E4 — un remboursement restaure stock, quota et trace un mouvement inverse",
+    "F. Indicateurs financiers F4 — une vente met à jour le CA et la marge de son établissement",
+    "G. Journal immuable et idempotence G1 — une vente génère un mouvement de stock immuable référencé",
+    "G. Journal immuable et idempotence G3 — le journal d’audit est également inaltérable",
+    "G. Journal immuable et idempotence G4 — la clé d’idempotence est unique au niveau de la base",
+    "G. Journal immuable et idempotence G5 — chaque décision d’approbation est journalisée",
+    "H. Couche de commandes (interface ↔ services) H1 — une commande valide est exécutée par le service concerné",
+    "K. Double tarification PIECE / KG K1 — la création d’un produit produit deux tarifs actifs simultanés",
+    "K. Double tarification PIECE / KG K2 — updatePrice modifie chaque unité indépendamment ; un no-op est refusé sans écriture",
+    "K. Double tarification PIECE / KG K3 — vente KG sur stock PIECE : conversion au poids de référence, ligne figée en KG",
+    "K. Double tarification PIECE / KG K4 — vente PIECE sur stock KG : conversion inverse, ligne figée en PIECE",
+    "K. Double tarification PIECE / KG K5 — un ticket peut mélanger pièces et kilos sur plusieurs poissons",
+    "K. Double tarification PIECE / KG K6 — les quotas promotionnels sont isolés par unité de ligne",
+    "K. Double tarification PIECE / KG K9 — le remboursement d’une vente cross-unit restaure stock et quotas",
+    "Q. Catalogue des formats de cartons (Phase 1) Q1 — le propriétaire crée un format 12 kg pour le tilapia",
+    "Q. Catalogue des formats de cartons (Phase 1) Q2 — un second format 15 kg coexiste indépendamment du premier",
+    "Q. Catalogue des formats de cartons (Phase 1) Q3 — SKU dupliqué dans l’organisation refusé, même pour un autre produit et en minuscules",
+    "Q. Catalogue des formats de cartons (Phase 1) Q6 — libellé ajustable, mais poids nominal et référence immuables",
+    "Q. Catalogue des formats de cartons (Phase 1) Q7 — désactivation puis réactivation, création auditée",
+    "Q. Catalogue des formats de cartons (Phase 1) Q9 — snapshot vendeur : formats inactifs masqués et aucun coût d’achat exposé",
+    "S. Stock et logistique en cartons (Phase 2) S10 — seuil et alertes par format : l’alerte 12 kg et l’alerte legacy coexistent indépendamment"
+  ],
+  "newFailureDetails": [],
+  "noLongerFailingAssertions_NOT_all_resolved": [
+    "AD. Refonte cartons / kilogrammes — chaîne complète AD4 — tarif propriétaire : 2 000 FCFA/kg, versionné et réservé au propriétaire",
+    "Phase 8 — bascule POS carton boutique par boutique AA2 : indépendance des boutiques — cartons là où c’est activé, legacy ailleurs",
+    "Phase 8 — bascule POS carton boutique par boutique AA3 : désactivation = retour arrière — legacy rouvert, cartons refermés, réactivation possible",
+    "T. Vente de cartons au POS (Phase 3) T1 — avant activation, la vente carton est refusée sans toucher au stock",
+    "T. Vente de cartons au POS (Phase 3) T10 — remboursement d’une vente carton : stock du format restauré sur les lots, mouvement tracé",
+    "T. Vente de cartons au POS (Phase 3) T2 — après activation, vente de 3 cartons 12 kg : prix serveur, snapshots, COGS, solde, mouvement, caisse",
+    "T. Vente de cartons au POS (Phase 3) T3 — rejeu idempotent : même clé = même vente, aucun double prélèvement",
+    "T. Vente de cartons au POS (Phase 3) T7 — après activation, une nouvelle vente legacy PIECE/KG est fermée",
+    "T. Vente de cartons au POS (Phase 3) T8 — vente multi-formats : 2 × 12 kg + 1 × 15 kg, totaux et soldes indépendants"
+  ],
+  "newlySkippedAssertions": [
+    "Cartons entiers : prix fixe par poisson et poids de format a un prix indépendant pour le même poisson dans un carton plus lourd",
+    "Cartons entiers : prix fixe par poisson et poids de format a un prix indépendant pour un autre poisson au même poids",
+    "Cartons entiers : prix fixe par poisson et poids de format applique une remise et consomme un quota en cartons",
+    "Cartons entiers : prix fixe par poisson et poids de format conserve le prix du format malgré une pesée réelle différente",
+    "Cartons entiers : prix fixe par poisson et poids de format conserve le prix vendu après publication d’un nouveau prix",
+    "Cartons entiers : prix fixe par poisson et poids de format crée un poisson sans double tarif ni nombre de poissons",
+    "Cartons entiers : prix fixe par poisson et poids de format exige un format pour tout nouveau comptage",
+    "Cartons entiers : prix fixe par poisson et poids de format ne duplique pas la vente lors d’un rejeu",
+    "Cartons entiers : prix fixe par poisson et poids de format refuse la vente sans tarif publié",
+    "Cartons entiers : prix fixe par poisson et poids de format refuse les anciens circuits de vente et de tarification",
+    "Cartons entiers : prix fixe par poisson et poids de format refuse les fractions et quantités invalides",
+    "Cartons entiers : prix fixe par poisson et poids de format refuse les quotas promotionnels hors cartons",
+    "Cartons entiers : prix fixe par poisson et poids de format refuse toute vente sans format et tout prix client",
+    "Cartons entiers : prix fixe par poisson et poids de format refuse une autre unité à la création",
+    "Cartons entiers : prix fixe par poisson et poids de format refuse une vente excédant le stock sans modifier le solde",
+    "Cartons entiers : prix fixe par poisson et poids de format rembourse et restaure les cartons du format d’origine",
+    "Cartons entiers : prix fixe par poisson et poids de format réserve la publication du prix au propriétaire",
+    "Cartons entiers : prix fixe par poisson et poids de format vend au prix du format sans activation et ignore tout ancien tarif au poids",
+    "Phase 7 — analytique achats (snapshot propriétaire) Z1 : coût complet de la réception en snapshot",
+    "Phase 7 — analytique achats (snapshot propriétaire) Z2 : valorisation du stock = quantité disponible × coût unitaire du lot",
+    "Phase 7 — analytique achats (snapshot propriétaire) Z3 : marge cartons par format — le coût capitalisé entre dans le COGS",
+    "Phase 7 — analytique achats (snapshot propriétaire) Z4 : synthèse fournisseur — achats et frais capitalisés (jointure coût complet × réception)",
+    "Phase 7 — analytique achats (snapshot propriétaire) Z5 : aucun des nouveaux champs analytiques ne fuit vers le central ni le vendeur",
+    "Phase 8 — bascule POS carton boutique par boutique AA1 : activation — propriétaire seul, boutiques uniquement, idempotente et auditée",
+    "Phase 8 — bascule POS carton boutique par boutique AA2 : indépendance des boutiques — cartons là où c’est activé, legacy ailleurs",
+    "Phase 8 — bascule POS carton boutique par boutique AA3 : désactivation = retour arrière — legacy rouvert, cartons refermés, réactivation possible",
+    "Phase 8 — bascule POS carton boutique par boutique AA4 : ouverture de stock — refusée sur la boutique activée, possible sur les autres",
+    "Phase 8 — bascule POS carton boutique par boutique AA5 : snapshot — le flag d’activation suit la boutique, filtré par rôle",
+    "Phase 8 — bascule POS carton boutique par boutique AA6 : messagerie R10 — une boutique au code réel reçoit un message ciblé",
+    "T. Vente de cartons au POS (Phase 3) Promotion par format — le quota CARTON finance la remise d’une vente carton",
+    "T. Vente de cartons au POS (Phase 3) T1 — avant activation, la vente carton est refusée sans toucher au stock",
+    "T. Vente de cartons au POS (Phase 3) T10 — remboursement d’une vente carton : stock du format restauré sur les lots, mouvement tracé",
+    "T. Vente de cartons au POS (Phase 3) T2 — après activation, vente de 3 cartons 12 kg : prix serveur, snapshots, COGS, solde, mouvement, caisse",
+    "T. Vente de cartons au POS (Phase 3) T3 — rejeu idempotent : même clé = même vente, aucun double prélèvement",
+    "T. Vente de cartons au POS (Phase 3) T4 — stock insuffisant du format : refus total, aucune écriture partielle",
+    "T. Vente de cartons au POS (Phase 3) T5 — format sans tarif publié : vente refusée",
+    "T. Vente de cartons au POS (Phase 3) T6 — format désactivé : vente refusée ; réactivé, il redevient vendable",
+    "T. Vente de cartons au POS (Phase 3) T7 — après activation, une nouvelle vente legacy PIECE/KG est fermée",
+    "T. Vente de cartons au POS (Phase 3) T8 — vente multi-formats : 2 × 12 kg + 1 × 15 kg, totaux et soldes indépendants",
+    "T. Vente de cartons au POS (Phase 3) T9 — snapshot vendeur : instantanés du format exposés, coûts d’allocation rédigés"
+  ],
+  "failedHooks": [
+    {
+      "file": "aa-carton-cutover.test.ts",
+      "message": "Les prix fixes par format sont archivés. Publiez le tarif/kg du poisson."
+    },
+    {
+      "file": "ag-carton-fixed-pricing.test.ts",
+      "message": "Les prix fixes par format sont archivés. Publiez le tarif/kg du poisson."
+    },
+    {
+      "file": "j-tickets.test.ts",
+      "message": "Seule la vente de cartons entiers physiques pesés sera autorisée dans le nouveau point de vente."
+    },
+    {
+      "file": "k-fiscal-mentions.test.ts",
+      "message": "Seule la vente de cartons entiers physiques pesés sera autorisée dans le nouveau point de vente."
+    },
+    {
+      "file": "l-thermal-print.test.ts",
+      "message": "Seule la vente de cartons entiers physiques pesés sera autorisée dans le nouveau point de vente."
+    },
+    {
+      "file": "r-carton-pricing.test.ts",
+      "message": "Préparation des formats cartons impossible."
+    },
+    {
+      "file": "t-carton-sale.test.ts",
+      "message": "Les prix fixes par format sont archivés. Publiez le tarif/kg du poisson."
+    },
+    {
+      "file": "z-purchases-analytics.test.ts",
+      "message": "Les prix fixes par format sont archivés. Publiez le tarif/kg du poisson."
+    }
+  ],
+  "files": {
+    "passed": 19,
+    "failed": 19
+  },
+  "warning": "La baisse des assertions échouées ne prouve pas une résolution : des hooks prix fixes empêchent désormais 40 scénarios supplémentaires de s’exécuter. Aucun test supprimé ni marqué skip manuellement."
+}

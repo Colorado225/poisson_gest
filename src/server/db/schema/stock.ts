@@ -13,6 +13,7 @@ import {
   anomalySourceEnum,
   anomalyStatusEnum,
   inventoryCartonStatusEnum,
+  cartonWeightSourceEnum,
   replenishmentAlertStatusEnum,
   replenishmentAlertTriggerEnum,
   stockCountStatusEnum,
@@ -290,6 +291,10 @@ export const inventoryCartons = pgTable(
       onDelete: 'set null',
     }),
     netWeightGrams: integer('net_weight_grams').notNull(),
+    weightSource: cartonWeightSourceEnum('weight_source').notNull().default('LEGACY_ESTIMATED'),
+    weightVerifiedAt: timestamp('weight_verified_at', { withTimezone: true }),
+    weightVerifiedBy: uuid('weight_verified_by').references(() => users.id, { onDelete: 'restrict' }),
+
     currentSiteId: uuid('current_site_id')
       .notNull()
       .references(() => sites.id, { onDelete: 'restrict' }),
@@ -305,5 +310,6 @@ export const inventoryCartons = pgTable(
     index('inventory_cartons_site_product_idx').on(table.currentSiteId, table.productId, table.status),
     index('inventory_cartons_lot_idx').on(table.inventoryLotId),
     check('inventory_carton_weight_positive', sql`${table.netWeightGrams} > 0`),
+    check('inventory_carton_weight_evidence', sql`(${table.weightSource} = 'MEASURED' AND ${table.weightVerifiedAt} IS NOT NULL AND ${table.weightVerifiedBy} IS NOT NULL) OR (${table.weightSource} = 'LEGACY_ESTIMATED' AND ${table.weightVerifiedAt} IS NULL AND ${table.weightVerifiedBy} IS NULL)`),
   ]
 );

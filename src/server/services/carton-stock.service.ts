@@ -29,6 +29,9 @@ export type NewInventoryCarton = {
   supplierReceiptLineId?: string | null;
   inventoryLotId?: string | null;
   netWeightGrams: number;
+  weightSource?: 'MEASURED' | 'LEGACY_ESTIMATED';
+  weightVerifiedAt?: Date;
+  weightVerifiedBy?: string;
   currentSiteId: string;
   status?: InventoryCartonStatus;
   receivedAt?: Date;
@@ -50,6 +53,9 @@ export async function createInventoryCartons(
     supplierReceiptLineId: carton.supplierReceiptLineId ?? null,
     inventoryLotId: carton.inventoryLotId ?? null,
     netWeightGrams: assertCartonWeightGrams(carton.netWeightGrams),
+    weightSource: carton.weightSource,
+    weightVerifiedAt: carton.weightVerifiedAt,
+    weightVerifiedBy: carton.weightVerifiedBy,
     currentSiteId: carton.currentSiteId,
     status: carton.status ?? ('IN_STOCK' as const),
     receivedAt: carton.receivedAt ?? new Date(),
@@ -267,6 +273,7 @@ export async function cartonStockSummary(
       packagingVariantId: inventoryCartons.packagingVariantId,
       status: inventoryCartons.status,
       cartons: sql<number>`count(*)::int`,
+      verifiedCartons: sql<number>`count(*) FILTER (WHERE ${inventoryCartons.weightSource} = 'MEASURED' AND ${inventoryCartons.weightVerifiedAt} IS NOT NULL AND ${inventoryCartons.weightVerifiedBy} IS NOT NULL)::int`,
       weightGrams: sql<number>`COALESCE(sum(${inventoryCartons.netWeightGrams}), 0)::bigint`,
     })
     .from(inventoryCartons)
@@ -298,6 +305,14 @@ export async function cartonStockSummary(
       packagingVariantId: string | null;
       availableCartons: number;
       availableWeightGrams: number;
+      availableVerifiedCartons: number;
+      unverifiedCartons: number;
+      missingCartons: number;
+      missingWeightGrams: number;
+      damagedCartons: number;
+      damagedWeightGrams: number;
+      reservedWeightGrams: number;
+      inTransitWeightGrams: number;
       reservedCartons: number;
       inTransitCartons: number;
       soldCartons: number;
@@ -317,19 +332,38 @@ export async function cartonStockSummary(
         packagingVariantId: row.packagingVariantId,
         availableCartons: 0,
         availableWeightGrams: 0,
+        availableVerifiedCartons: 0,
+        unverifiedCartons: 0,
+        missingCartons: 0,
+        missingWeightGrams: 0,
+        damagedCartons: 0,
+        damagedWeightGrams: 0,
+        reservedWeightGrams: 0,
+        inTransitWeightGrams: 0,
         reservedCartons: 0,
         inTransitCartons: 0,
         soldCartons: 0,
         soldWeightGrams: 0,
       };
     const weight = Number(row.weightGrams);
+    if (!Number.isSafeInteger(weight) || weight < 0) throw new BusinessRuleError('Poids agrégé hors limite sûre.');
+    current.unverifiedCartons += row.cartons - row.verifiedCartons;
     if (row.status === 'IN_STOCK' || row.status === 'RETURNED') {
       current.availableCartons += row.cartons;
+      current.availableVerifiedCartons += row.verifiedCartons;
       current.availableWeightGrams += weight;
     } else if (row.status === 'RESERVED') {
       current.reservedCartons += row.cartons;
+      current.reservedWeightGrams += weight;
     } else if (row.status === 'IN_TRANSIT') {
       current.inTransitCartons += row.cartons;
+      current.inTransitWeightGrams += weight;
+    } else if (row.status === 'MISSING') {
+      current.missingCartons += row.cartons;
+      current.missingWeightGrams += weight;
+    } else if (row.status === 'DAMAGED') {
+      current.damagedCartons += row.cartons;
+      current.damagedWeightGrams += weight;
     } else if (row.status === 'SOLD') {
       current.soldCartons += row.cartons;
       current.soldWeightGrams += weight;

@@ -169,6 +169,41 @@
       "when": 1798749500000,
       "tag": "0023_supplier_arrival_vocabulary",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798884000000,
+      "tag": "0024_fixed_carton_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798885000000,
+      "tag": "0025_carton_first_foundations",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798886000000,
+      "tag": "0026_carton_inventory_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798887000000,
+      "tag": "0027_carton_named_reservations",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798888000000,
+      "tag": "0028_carton_named_dispatch",
+      "breakpoints": true
     }
   ]
 }
