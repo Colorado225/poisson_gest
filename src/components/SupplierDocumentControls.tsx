@@ -15,7 +15,7 @@ const TYPE_LABELS: Record<SupplierDocumentType, string> = {
   DELIVERY_NOTE: 'Bordereau de livraison',
   INVOICE: 'Facture fournisseur',
   PAYMENT_PROOF: 'Justificatif de paiement',
-  OTHER: 'Autre pièce',
+  OTHER: 'Autre document',
 };
 
 const MAX_BYTES = 15_000_000;

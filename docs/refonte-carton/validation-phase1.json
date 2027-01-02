@@ -1,0 +1,417 @@
+{
+  "main": {
+    "numTotalTests": 246,
+    "numPassedTests": 246,
+    "numFailedTests": 0,
+    "numPendingTests": 0,
+    "files": {
+      "passed": 34
+    },
+    "failedTests": [],
+    "failedHooks": []
+  },
+  "branche_avant": {
+    "numTotalTests": 264,
+    "numPassedTests": 192,
+    "numFailedTests": 46,
+    "numPendingTests": 26,
+    "files": {
+      "failed": 17,
+      "passed": 18
+    },
+    "failedTests": [
+      {
+        "file": "a-business-rules.test.ts",
+        "test": "A. Règles métier invariantes A2 — une version de conditionnement n’est jamais rétroactive"
+      },
+      {
+        "file": "a-business-rules.test.ts",
+        "test": "A. Règles métier invariantes A7 — les montants FCFA restent entiers"
+      },
+      {
+        "file": "aa-carton-cutover.test.ts",
+        "test": "Phase 8 — bascule POS carton boutique par boutique AA2 : indépendance des boutiques — cartons là où c’est activé, legacy ailleurs"
+      },
+      {
+        "file": "aa-carton-cutover.test.ts",
+        "test": "Phase 8 — bascule POS carton boutique par boutique AA3 : désactivation = retour arrière — legacy rouvert, cartons refermés, réactivation possible"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD4 — tarif propriétaire : 2 000 FCFA/kg, versionné et réservé au propriétaire"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD6 — scénario C : vente de 2 cartons à 2 000 FCFA/kg = 30 000 + 40 000 = 70 000 FCFA"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD7 — rejeu idempotent : même clé, même vente, aucun double prélèvement"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD8 — ticket : poids réel et tarif kg figés, prix au carton explicite"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD9 — nouveau tarif kg : les ventes passées restent figées, les suivantes sont revalorisées"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD10 — stock global : cartons et poids affichés séparément, jamais confondus"
+      },
+      {
+        "file": "c-stock-lots.test.ts",
+        "test": "C. Arrivages, lots FEFO/FIFO et point journalier C3 — un écart de point journalier ne modifie jamais le stock sans décision"
+      },
+      {
+        "file": "d-workflow.test.ts",
+        "test": "D. Chaîne alerte → proposition → approbation → expédition → réception D1 — aucune expédition n’existe avant l’approbation propriétaire"
+      },
+      {
+        "file": "d-workflow.test.ts",
+        "test": "D. Chaîne alerte → proposition → approbation → expédition → réception D2 — l’approbation crée un transfert préparé et réserve le stock central"
+      },
+      {
+        "file": "d-workflow.test.ts",
+        "test": "D. Chaîne alerte → proposition → approbation → expédition → réception D3 — l’expédition débite le central et met la quantité en transit"
+      },
+      {
+        "file": "d-workflow.test.ts",
+        "test": "D. Chaîne alerte → proposition → approbation → expédition → réception D4 — réception partielle : seule la quantité confirmée entre en stock"
+      },
+      {
+        "file": "d-workflow.test.ts",
+        "test": "D. Chaîne alerte → proposition → approbation → expédition → réception D4bis — une expédition partielle ne laisse aucune réservation orpheline"
+      },
+      {
+        "file": "e-sales-cash.test.ts",
+        "test": "E. Ventes, promotions et caisse E1 — une vente applique le prix central, le quota promotionnel et le COGS des lots"
+      },
+      {
+        "file": "e-sales-cash.test.ts",
+        "test": "E. Ventes, promotions et caisse E2 — l’idempotence empêche toute double vente"
+      },
+      {
+        "file": "e-sales-cash.test.ts",
+        "test": "E. Ventes, promotions et caisse E3 — un quota épuisé bloque la remise et passe la promotion en EXHAUSTED"
+      },
+      {
+        "file": "e-sales-cash.test.ts",
+        "test": "E. Ventes, promotions et caisse E4 — un remboursement restaure stock, quota et trace un mouvement inverse"
+      },
+      {
+        "file": "f-analytics.test.ts",
+        "test": "F. Indicateurs financiers F4 — une vente met à jour le CA et la marge de son établissement"
+      },
+      {
+        "file": "g-journal.test.ts",
+        "test": "G. Journal immuable et idempotence G1 — une vente génère un mouvement de stock immuable référencé"
+      },
+      {
+        "file": "g-journal.test.ts",
+        "test": "G. Journal immuable et idempotence G3 — le journal d’audit est également inaltérable"
+      },
+      {
+        "file": "g-journal.test.ts",
+        "test": "G. Journal immuable et idempotence G4 — la clé d’idempotence est unique au niveau de la base"
+      },
+      {
+        "file": "g-journal.test.ts",
+        "test": "G. Journal immuable et idempotence G5 — chaque décision d’approbation est journalisée"
+      },
+      {
+        "file": "h-commands.test.ts",
+        "test": "H. Couche de commandes (interface ↔ services) H1 — une commande valide est exécutée par le service concerné"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K1 — la création d’un produit produit deux tarifs actifs simultanés"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K2 — updatePrice modifie chaque unité indépendamment ; un no-op est refusé sans écriture"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K3 — vente KG sur stock PIECE : conversion au poids de référence, ligne figée en KG"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K4 — vente PIECE sur stock KG : conversion inverse, ligne figée en PIECE"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K5 — un ticket peut mélanger pièces et kilos sur plusieurs poissons"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K6 — les quotas promotionnels sont isolés par unité de ligne"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K9 — le remboursement d’une vente cross-unit restaure stock et quotas"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q1 — le propriétaire crée un format 12 kg pour le tilapia"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q2 — un second format 15 kg coexiste indépendamment du premier"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q3 — SKU dupliqué dans l’organisation refusé, même pour un autre produit et en minuscules"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q6 — libellé ajustable, mais poids nominal et référence immuables"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q7 — désactivation puis réactivation, création auditée"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q9 — snapshot vendeur : formats inactifs masqués et aucun coût d’achat exposé"
+      },
+      {
+        "file": "s-carton-stock.test.ts",
+        "test": "S. Stock et logistique en cartons (Phase 2) S10 — seuil et alertes par format : l’alerte 12 kg et l’alerte legacy coexistent indépendamment"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T1 — avant activation, la vente carton est refusée sans toucher au stock"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T2 — après activation, vente de 3 cartons 12 kg : prix serveur, snapshots, COGS, solde, mouvement, caisse"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T3 — rejeu idempotent : même clé = même vente, aucun double prélèvement"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T7 — après activation, une nouvelle vente legacy PIECE/KG est fermée"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T8 — vente multi-formats : 2 × 12 kg + 1 × 15 kg, totaux et soldes indépendants"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T10 — remboursement d’une vente carton : stock du format restauré sur les lots, mouvement tracé"
+      }
+    ],
+    "failedHooks": [
+      "j-tickets.test.ts",
+      "k-fiscal-mentions.test.ts",
+      "l-thermal-print.test.ts",
+      "r-carton-pricing.test.ts"
+    ]
+  },
+  "phase1": {
+    "numTotalTests": 284,
+    "numPassedTests": 212,
+    "numFailedTests": 46,
+    "numPendingTests": 26,
+    "files": {
+      "failed": 17,
+      "passed": 20
+    },
+    "failedTests": [
+      {
+        "file": "a-business-rules.test.ts",
+        "test": "A. Règles métier invariantes A2 — une version de conditionnement n’est jamais rétroactive"
+      },
+      {
+        "file": "a-business-rules.test.ts",
+        "test": "A. Règles métier invariantes A7 — les montants FCFA restent entiers"
+      },
+      {
+        "file": "aa-carton-cutover.test.ts",
+        "test": "Phase 8 — bascule POS carton boutique par boutique AA2 : indépendance des boutiques — cartons là où c’est activé, legacy ailleurs"
+      },
+      {
+        "file": "aa-carton-cutover.test.ts",
+        "test": "Phase 8 — bascule POS carton boutique par boutique AA3 : désactivation = retour arrière — legacy rouvert, cartons refermés, réactivation possible"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD4 — tarif propriétaire : 2 000 FCFA/kg, versionné et réservé au propriétaire"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD6 — scénario C : vente de 2 cartons à 2 000 FCFA/kg = 30 000 + 40 000 = 70 000 FCFA"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD7 — rejeu idempotent : même clé, même vente, aucun double prélèvement"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD8 — ticket : poids réel et tarif kg figés, prix au carton explicite"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD9 — nouveau tarif kg : les ventes passées restent figées, les suivantes sont revalorisées"
+      },
+      {
+        "file": "ad-carton-physical-kg.test.ts",
+        "test": "AD. Refonte cartons / kilogrammes — chaîne complète AD10 — stock global : cartons et poids affichés séparément, jamais confondus"
+      },
+      {
+        "file": "c-stock-lots.test.ts",
+        "test": "C. Arrivages, lots FEFO/FIFO et point journalier C3 — un écart de point journalier ne modifie jamais le stock sans décision"
+      },
+      {
+        "file": "d-workflow.test.ts",
+        "test": "D. Chaîne alerte → proposition → approbation → expédition → réception D1 — aucune expédition n’existe avant l’approbation propriétaire"
+      },
+      {
+        "file": "d-workflow.test.ts",
+        "test": "D. Chaîne alerte → proposition → approbation → expédition → réception D2 — l’approbation crée un transfert préparé et réserve le stock central"
+      },
+      {
+        "file": "d-workflow.test.ts",
+        "test": "D. Chaîne alerte → proposition → approbation → expédition → réception D3 — l’expédition débite le central et met la quantité en transit"
+      },
+      {
+        "file": "d-workflow.test.ts",
+        "test": "D. Chaîne alerte → proposition → approbation → expédition → réception D4 — réception partielle : seule la quantité confirmée entre en stock"
+      },
+      {
+        "file": "d-workflow.test.ts",
+        "test": "D. Chaîne alerte → proposition → approbation → expédition → réception D4bis — une expédition partielle ne laisse aucune réservation orpheline"
+      },
+      {
+        "file": "e-sales-cash.test.ts",
+        "test": "E. Ventes, promotions et caisse E1 — une vente applique le prix central, le quota promotionnel et le COGS des lots"
+      },
+      {
+        "file": "e-sales-cash.test.ts",
+        "test": "E. Ventes, promotions et caisse E2 — l’idempotence empêche toute double vente"
+      },
+      {
+        "file": "e-sales-cash.test.ts",
+        "test": "E. Ventes, promotions et caisse E3 — un quota épuisé bloque la remise et passe la promotion en EXHAUSTED"
+      },
+      {
+        "file": "e-sales-cash.test.ts",
+        "test": "E. Ventes, promotions et caisse E4 — un remboursement restaure stock, quota et trace un mouvement inverse"
+      },
+      {
+        "file": "f-analytics.test.ts",
+        "test": "F. Indicateurs financiers F4 — une vente met à jour le CA et la marge de son établissement"
+      },
+      {
+        "file": "g-journal.test.ts",
+        "test": "G. Journal immuable et idempotence G1 — une vente génère un mouvement de stock immuable référencé"
+      },
+      {
+        "file": "g-journal.test.ts",
+        "test": "G. Journal immuable et idempotence G3 — le journal d’audit est également inaltérable"
+      },
+      {
+        "file": "g-journal.test.ts",
+        "test": "G. Journal immuable et idempotence G4 — la clé d’idempotence est unique au niveau de la base"
+      },
+      {
+        "file": "g-journal.test.ts",
+        "test": "G. Journal immuable et idempotence G5 — chaque décision d’approbation est journalisée"
+      },
+      {
+        "file": "h-commands.test.ts",
+        "test": "H. Couche de commandes (interface ↔ services) H1 — une commande valide est exécutée par le service concerné"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K1 — la création d’un produit produit deux tarifs actifs simultanés"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K2 — updatePrice modifie chaque unité indépendamment ; un no-op est refusé sans écriture"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K3 — vente KG sur stock PIECE : conversion au poids de référence, ligne figée en KG"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K4 — vente PIECE sur stock KG : conversion inverse, ligne figée en PIECE"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K5 — un ticket peut mélanger pièces et kilos sur plusieurs poissons"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K6 — les quotas promotionnels sont isolés par unité de ligne"
+      },
+      {
+        "file": "k-dual-pricing.test.ts",
+        "test": "K. Double tarification PIECE / KG K9 — le remboursement d’une vente cross-unit restaure stock et quotas"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q1 — le propriétaire crée un format 12 kg pour le tilapia"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q2 — un second format 15 kg coexiste indépendamment du premier"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q3 — SKU dupliqué dans l’organisation refusé, même pour un autre produit et en minuscules"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q6 — libellé ajustable, mais poids nominal et référence immuables"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q7 — désactivation puis réactivation, création auditée"
+      },
+      {
+        "file": "q-carton-catalog.test.ts",
+        "test": "Q. Catalogue des formats de cartons (Phase 1) Q9 — snapshot vendeur : formats inactifs masqués et aucun coût d’achat exposé"
+      },
+      {
+        "file": "s-carton-stock.test.ts",
+        "test": "S. Stock et logistique en cartons (Phase 2) S10 — seuil et alertes par format : l’alerte 12 kg et l’alerte legacy coexistent indépendamment"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T1 — avant activation, la vente carton est refusée sans toucher au stock"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T2 — après activation, vente de 3 cartons 12 kg : prix serveur, snapshots, COGS, solde, mouvement, caisse"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T3 — rejeu idempotent : même clé = même vente, aucun double prélèvement"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T7 — après activation, une nouvelle vente legacy PIECE/KG est fermée"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T8 — vente multi-formats : 2 × 12 kg + 1 × 15 kg, totaux et soldes indépendants"
+      },
+      {
+        "file": "t-carton-sale.test.ts",
+        "test": "T. Vente de cartons au POS (Phase 3) T10 — remboursement d’une vente carton : stock du format restauré sur les lots, mouvement tracé"
+      }
+    ],
+    "failedHooks": [
+      "j-tickets.test.ts",
+      "k-fiscal-mentions.test.ts",
+      "l-thermal-print.test.ts",
+      "r-carton-pricing.test.ts"
+    ]
+  }
+}

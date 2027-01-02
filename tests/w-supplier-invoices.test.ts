@@ -1,3 +1,4 @@
+// Fixtures : 12 001 g pesés par carton synthétique ; jamais déduits du format nominal.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -39,11 +40,11 @@ async function makeReceipt(supplierId: string, validate: boolean, cartons = 5, u
     supplierId,
     siteId: ctx.sites.central,
     idempotencyKey: uniqKey('rec-w'),
-    lines: [{ packagingVariantId: variantId, qtyCartons: cartons, unitCostFcfa: unitCost }],
+    lines: [{ packagingVariantId: variantId, qtyCartons: cartons, cartonWeightsGrams: Array(cartons).fill(12001), unitCostFcfa: unitCost }],
   });
   if (!created.ok) throw new Error(created.error);
   if (validate) {
-    const validated = await validateSupplierReceipt(ctx.owner, { receiptId: created.data.receiptId, decision: 'VALIDATE' });
+    const validated = await validateSupplierReceipt(ctx.owner, { receiptId: created.data.receiptId, decision: 'VALIDATE', confirmMeasuredWeights: true });
     if (!validated.ok) throw new Error(validated.error);
   }
   return created.data.receiptId;

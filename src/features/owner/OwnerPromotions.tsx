@@ -22,8 +22,6 @@ export function OwnerPromotionsView() {
     targetProductIds: activeProducts[0] ? [activeProducts[0].id] : [],
     targetCategoryId: activeCategories[0]?.id ?? '',
     targetSiteIds: shops[1] ? [shops[1].id] : [],
-    quotaPieceDisplay: '30',
-    quotaKgDisplay: '15',
     quotaCartonDisplay: '20',
     includeFutureRestocks: false,
   });
@@ -37,8 +35,6 @@ export function OwnerPromotionsView() {
     return activeProducts.filter((p) => form.targetProductIds.includes(p.id));
   }, [form.targetScope, form.targetCategoryId, form.targetProductIds, activeProducts]);
 
-  const hasPieceTargets = targetedProducts.some((p) => p.stockUnit === 'PIECE');
-  const hasKgTargets = targetedProducts.some((p) => p.stockUnit === 'KG');
 
   const valNum = Number(form.discountValue) || 0;
 
@@ -62,9 +58,7 @@ export function OwnerPromotionsView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const pieceQuota = Math.round(Number(form.quotaPieceDisplay.replace(',', '.')));
-    const kgGramsQuota = Math.round(Number(form.quotaKgDisplay.replace(',', '.')) * 1000);
-    const cartonQuota = Math.round(Number(form.quotaCartonDisplay.replace(',', '.')) || 0);
+    const cartonQuota = Number(form.quotaCartonDisplay);
 
     if (
       await createPromotion({
@@ -76,8 +70,6 @@ export function OwnerPromotionsView() {
         targetProductIds: form.targetScope === 'PRODUCTS' ? form.targetProductIds : undefined,
         targetCategoryId: form.targetScope === 'CATEGORY' ? form.targetCategoryId : null,
         targetSiteIds: form.targetSiteIds,
-        quotaPiecePerSite: hasPieceTargets ? pieceQuota : undefined,
-        quotaKgGramsPerSite: hasKgTargets ? kgGramsQuota : undefined,
         quotaCartonsPerSite: cartonQuota > 0 ? cartonQuota : undefined,
         includeFutureRestocks: form.includeFutureRestocks,
       })
@@ -91,7 +83,7 @@ export function OwnerPromotionsView() {
     <div className="space-y-5 sm:space-y-6">
       <PageHeader
         title="Moteur de promotions"
-        description="Remises automatiques par produit, multi-produits ou catégorie entière. Quotas pièces, kilogrammes et cartons séparés — les quotas cartons s’appliquent aux ventes par formats des boutiques activées."
+        description="Remises automatiques par produit, multi-produits ou catégorie entière. Quotas en cartons entiers par produit et par boutique. Les remises s’appliquent au prix fixe du format vendu."
         actions={
           <button onClick={() => setOpen(true)} className="erp-btn-primary w-full sm:w-auto">
             <Plus className="w-4 h-4" />
@@ -169,27 +161,6 @@ export function OwnerPromotionsView() {
 
                 {showSinglePrice && dualPrices ? (
                   <div className="py-3 border-y border-[var(--border-subtle)] text-xs space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500">
-                        À la pièce · remise{' '}
-                        <span className="font-semibold text-teal-700 dark:text-teal-300">
-                          {promo.discountType === 'PERCENTAGE'
-                            ? `-${promo.discountValue} %`
-                            : `-${formatFcfa(promo.discountValue)}`}
-                        </span>
-                      </span>
-                      <span className="font-mono-num shrink-0">
-                        <span className="text-slate-500">{formatFcfa(dualPrices.PIECE)}</span>{' '}
-                        <span className="font-bold text-slate-900 dark:text-slate-50">→ {formatFcfa(priceAfter(dualPrices.PIECE))}</span>
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500">Au kilogramme</span>
-                      <span className="font-mono-num shrink-0">
-                        <span className="text-slate-500">{formatFcfa(dualPrices.KG)}</span>{' '}
-                        <span className="font-bold text-slate-900 dark:text-slate-50">→ {formatFcfa(priceAfter(dualPrices.KG))}</span>
-                      </span>
-                    </div>
                     {state.packagingVariants
                       .filter((v) => v.productId === firstProduct.id && v.isActive)
                       .map((v) => {
@@ -351,7 +322,7 @@ export function OwnerPromotionsView() {
         open={open}
         onClose={() => setOpen(false)}
         title="Créer une promotion à quota"
-        description="Ciblez un ou plusieurs produits ou une catégorie entière. Les quotas pièces, kilogrammes et cartons sont suivis séparément par produit."
+        description="Ciblez un ou plusieurs produits ou une catégorie entière. Les quotas sont comptés en cartons entiers par produit."
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <Field label="Nom de la promotion">
@@ -427,7 +398,6 @@ export function OwnerPromotionsView() {
                     >
                       <div className="truncate">{p.name}</div>
                       <div className="text-[11px] font-mono-num text-slate-500">
-                        Pièce {formatFcfa(getActivePrices(p.id).PIECE)} · Kilo {formatFcfa(getActivePrices(p.id).KG)}
                         {state.packagingVariants.some((v) => v.productId === p.id && v.isActive)
                           ? ` · ${state.packagingVariants.filter((v) => v.productId === p.id && v.isActive).length} format(s) carton`
                           : ''}
@@ -451,26 +421,11 @@ export function OwnerPromotionsView() {
             </Field>
           </div>
 
-          {(hasPieceTargets || hasKgTargets) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {hasPieceTargets && (
-                <Field label="Quota par produit / boutique (pièces)">
-                  <input type="number" step="1" min="1" required value={form.quotaPieceDisplay} onChange={(e) => setForm({ ...form, quotaPieceDisplay: e.target.value })} className="erp-input font-mono-num" />
-                </Field>
-              )}
-              {hasKgTargets && (
-                <Field label="Quota par produit / boutique (kg)">
-                  <input type="number" step="0.5" min="0.5" required value={form.quotaKgDisplay} onChange={(e) => setForm({ ...form, quotaKgDisplay: e.target.value })} className="erp-input font-mono-num" />
-                </Field>
-              )}
-            </div>
-          )}
-
           <Field
             label="Quota par produit / boutique (cartons)"
-            hint="Boutiques activées : finance les remises sur les ventes par formats de cartons. 0 = aucun quota carton."
+            hint="Nombre entier de cartons bénéficiant de la remise par produit et par boutique."
           >
-            <input type="number" step="1" min="0" value={form.quotaCartonDisplay} onChange={(e) => setForm({ ...form, quotaCartonDisplay: e.target.value })} className="erp-input font-mono-num" />
+            <input type="number" step="1" min="1" required value={form.quotaCartonDisplay} onChange={(e) => setForm({ ...form, quotaCartonDisplay: e.target.value })} className="erp-input font-mono-num" />
           </Field>
 
           {targetedProducts.length > 0 && (
@@ -495,9 +450,6 @@ export function OwnerPromotionsView() {
                   <div key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-sky-900 dark:text-sky-100">
                     <span className="truncate">{p.name}</span>
                     <span className="font-mono-num shrink-0">
-                      pièce {formatFcfa(prices.PIECE)} → <strong>{formatFcfa(after(prices.PIECE))}</strong>
-                      {' · '}
-                      kg {formatFcfa(prices.KG)} → <strong>{formatFcfa(after(prices.KG))}</strong>
                       {formats.length > 0 && (
                         <>
                           <br />

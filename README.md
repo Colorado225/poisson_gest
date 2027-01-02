@@ -1,5 +1,7 @@
 # PoissonneriePro CI
 
+> **Refonte Carton-First en cours :** le [cahier des charges de référence](RefonteAlgoCarton.md) impose des cartons physiques entiers, pesés, tarifés au kilogramme par poisson, avec des remises ciblées. Il remplace la demande précédente de prix fixes par format. Consultez le [suivi des phases et résultats réels](docs/refonte-carton/SUIVI-IMPLEMENTATION.md). La branche n’est pas encore prête pour une bascule en production ; les descriptions et rapports antérieurs peuvent refléter les anciens modèles.
+
 ERP de gestion d'une poissonnerie multi-établissements à Abidjan (Côte d'Ivoire) :
 **un entrepôt central**, **deux boutiques de détail**, un propriétaire décisionnaire.
 

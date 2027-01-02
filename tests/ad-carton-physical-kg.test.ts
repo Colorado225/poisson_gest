@@ -117,7 +117,7 @@ describe('AD. Refonte cartons / kilogrammes — chaîne complète', () => {
 
     const validation = await validateSupplierReceipt(ctx.owner, {
       receiptId,
-      decision: 'VALIDATE',
+      decision: 'VALIDATE', confirmMeasuredWeights: true,
       note: 'Pesées conformes.',
     });
     expect(validation.ok).toBe(true);

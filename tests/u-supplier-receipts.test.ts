@@ -1,3 +1,4 @@
+// Fixtures : 12 001 g pesés par carton synthétique ; jamais déduits du format nominal.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { createPackagingVariant } from '@/server/services/carton-catalog.service';
@@ -109,11 +110,11 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
       lines: [
         {
           packagingVariantId: variant12Id,
-          qtyCartons: 40,
+          qtyCartons: 40, cartonWeightsGrams: Array(40).fill(12001),
           unitCostFcfa: 21_000,
           expiryDate: new Date('2027-06-30T00:00:00.000Z').toISOString(),
         },
-        { packagingVariantId: variant15Id, qtyCartons: 25, unitCostFcfa: 27_000 },
+        { packagingVariantId: variant15Id, qtyCartons: 25, cartonWeightsGrams: Array(25).fill(12001), unitCostFcfa: 27_000 },
       ],
     });
     expect(result.ok).toBe(true);
@@ -144,11 +145,11 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
       lines: [
         {
           packagingVariantId: variant12Id,
-          qtyCartons: 40,
+          qtyCartons: 40, cartonWeightsGrams: Array(40).fill(12001),
           unitCostFcfa: 21_000,
           expiryDate: new Date('2027-06-30T00:00:00.000Z').toISOString(),
         },
-        { packagingVariantId: variant15Id, qtyCartons: 25, unitCostFcfa: 27_000 },
+        { packagingVariantId: variant15Id, qtyCartons: 25, cartonWeightsGrams: Array(25).fill(12001), unitCostFcfa: 27_000 },
       ],
     });
     expect(replay.ok).toBe(true);
@@ -160,7 +161,7 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
       supplierId,
       siteId: ctx.sites.central,
       idempotencyKey: firstKey,
-      lines: [{ packagingVariantId: variant12Id, qtyCartons: 41, unitCostFcfa: 21_000 }],
+      lines: [{ packagingVariantId: variant12Id, qtyCartons: 41, cartonWeightsGrams: Array(41).fill(12001), unitCostFcfa: 21_000 }],
     });
     expect(conflict.ok).toBe(false);
     if (!conflict.ok) expect(conflict.error).toContain('idempotence');
@@ -171,7 +172,7 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
       supplierId,
       siteId: ctx.sites.central,
       idempotencyKey: uniqKey('rec-seller'),
-      lines: [{ packagingVariantId: variant12Id, qtyCartons: 1, unitCostFcfa: 1000 }],
+      lines: [{ packagingVariantId: variant12Id, qtyCartons: 1, cartonWeightsGrams: Array(1).fill(12001), unitCostFcfa: 1000 }],
     });
     expect(bySeller.ok).toBe(false);
 
@@ -179,7 +180,7 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
       supplierId,
       siteId: ctx.sites.shopA,
       idempotencyKey: uniqKey('rec-shop'),
-      lines: [{ packagingVariantId: variant12Id, qtyCartons: 1, unitCostFcfa: 1000 }],
+      lines: [{ packagingVariantId: variant12Id, qtyCartons: 1, cartonWeightsGrams: Array(1).fill(12001), unitCostFcfa: 1000 }],
     });
     expect(toShop.ok).toBe(false);
     if (!toShop.ok) expect(toShop.error).toContain('entrepôt central');
@@ -191,7 +192,7 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
       supplierId,
       siteId: ctx.sites.central,
       idempotencyKey: uniqKey('rec-unknown'),
-      lines: [{ packagingVariantId: '22222222-2222-2222-2222-222222222222', qtyCartons: 5, unitCostFcfa: 1000 }],
+      lines: [{ packagingVariantId: '22222222-2222-2222-2222-222222222222', qtyCartons: 5, cartonWeightsGrams: Array(5).fill(12001), unitCostFcfa: 1000 }],
     });
     expect(result.ok).toBe(false);
     expect((await ctx.db.select().from(supplierReceipts)).length).toBe(before);
@@ -200,7 +201,7 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
   it('U7 — seul le propriétaire valide ; un refus ne crée aucun stock', async () => {
     const byCentral = await validateSupplierReceipt(ctx.central, {
       receiptId: firstReceiptId,
-      decision: 'VALIDATE',
+      decision: 'VALIDATE', confirmMeasuredWeights: true,
     });
     expect(byCentral.ok).toBe(false);
 
@@ -208,7 +209,7 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
       supplierId,
       siteId: ctx.sites.central,
       idempotencyKey: uniqKey('rec-reject'),
-      lines: [{ packagingVariantId: variant12Id, qtyCartons: 7, unitCostFcfa: 19_000 }],
+      lines: [{ packagingVariantId: variant12Id, qtyCartons: 7, cartonWeightsGrams: Array(7).fill(12001), unitCostFcfa: 19_000 }],
     });
     expect(second.ok).toBe(true);
     if (!second.ok) return;
@@ -235,7 +236,7 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
 
     const revalidate = await validateSupplierReceipt(ctx.owner, {
       receiptId: second.data.receiptId,
-      decision: 'VALIDATE',
+      decision: 'VALIDATE', confirmMeasuredWeights: true,
     });
     expect(revalidate.ok).toBe(false);
   });
@@ -243,7 +244,7 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
   it('U8 — validation propriétaire : lots, soldes et mouvements créés atomiquement par ligne', async () => {
     const validated = await validateSupplierReceipt(ctx.owner, {
       receiptId: firstReceiptId,
-      decision: 'VALIDATE',
+      decision: 'VALIDATE', confirmMeasuredWeights: true,
       note: 'Conforme au bordereau.',
     });
     expect(validated.ok).toBe(true);
@@ -289,7 +290,7 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
   it('U9 — revalidation idempotente : mêmes lots, aucun stock en double', async () => {
     const again = await validateSupplierReceipt(ctx.owner, {
       receiptId: firstReceiptId,
-      decision: 'VALIDATE',
+      decision: 'VALIDATE', confirmMeasuredWeights: true,
     });
     expect(again.ok).toBe(true);
     if (!again.ok) return;
@@ -314,7 +315,7 @@ describe('U. Fournisseurs et réceptions multilignes (Phase 4)', () => {
     expect(receipt?.lines.length).toBe(2);
     expect(receipt?.lines.find((l) => l.packagingVariantId === variant12Id)?.unitCostFcfa).toBe(21_000);
 
-    const lot = centralSnapshot.lots.find((l) => l.supplierReceiptId === firstReceiptId);
+    const lot = centralSnapshot.lots.find((l) => l.supplierReceiptId === firstReceiptId && l.packagingVariantId === variant12Id);
     expect(lot?.packagingVariantId).toBe(variant12Id);
   });
 });

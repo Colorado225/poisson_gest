@@ -9,6 +9,7 @@ import * as cartonCatalog from './carton-catalog.service';
 import * as cartonPricing from './carton-pricing.service';
 import * as kgPricing from './kg-pricing.service';
 import * as receipts from './supplier-arrival.service';
+import * as cartonInventory from './carton-inventory.service';
 import * as stockCounts from './stock-count.service';
 import * as openingStock from './opening-stock.service';
 import * as supplierReceiptsSvc from './supplier-receipt.service';
@@ -49,11 +50,11 @@ const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('UPDATE_PACKAGING_VARIANT'), input: z.unknown() }),
   z.object({ type: z.literal('TOGGLE_PACKAGING_VARIANT'), input: z.object({ variantId: z.uuid() }) }),
   z.object({ type: z.literal('UPDATE_CARTON_PRICE'), input: z.unknown() }),
-  z.object({ type: z.literal('SET_PRODUCT_KG_PRICE'), input: z.unknown() }),
+  z.object({ type: z.literal('SET_PRODUCT_KG_PRICE'), input: kgPricing.productKgPriceInputSchema }).strict(),
   z.object({ type: z.literal('RECORD_SUPPLIER_ARRIVAL'), input: z.unknown() }),
   z.object({ type: z.literal('CREATE_SUPPLIER'), input: z.unknown() }),
-  z.object({ type: z.literal('RECORD_SUPPLIER_RECEIPT'), input: z.unknown() }),
-  z.object({ type: z.literal('VALIDATE_SUPPLIER_RECEIPT'), input: z.unknown() }),
+  z.object({ type: z.literal('RECORD_SUPPLIER_RECEIPT'), input: supplierReceiptsSvc.receiptCreateSchema }).strict(),
+  z.object({ type: z.literal('VALIDATE_SUPPLIER_RECEIPT'), input: supplierReceiptsSvc.receiptDecisionSchema }).strict(),
   z.object({ type: z.literal('CONFIRM_SUPPLIER_DOCUMENT'), input: z.unknown() }),
   z.object({ type: z.literal('VOID_SUPPLIER_DOCUMENT'), input: z.unknown() }),
   z.object({ type: z.literal('CREATE_SUPPLIER_INVOICE'), input: z.unknown() }),
@@ -65,14 +66,15 @@ const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ADD_RECEIPT_COST_COMPONENT'), input: z.unknown() }),
   z.object({ type: z.literal('REMOVE_RECEIPT_COST_COMPONENT'), input: z.unknown() }),
   z.object({ type: z.literal('ALLOCATE_RECEIPT_COSTS'), input: z.unknown() }),
-  z.object({ type: z.literal('RECORD_OPENING_STOCK'), input: z.unknown() }),
+  z.object({ type: z.literal('RECORD_OPENING_STOCK'), input: openingStock.openingStockSchema }).strict(),
+  z.object({ type: z.literal('RECORD_CARTON_INVENTORY_EVENT'), input: cartonInventory.cartonInventoryInputSchema }).strict(),
   z.object({ type: z.literal('RECORD_DAILY_COUNT'), input: z.unknown() }),
   z.object({ type: z.literal('RESOLVE_ANOMALY'), input: z.unknown() }),
   z.object({ type: z.literal('CREATE_SELLER_SIGNAL'), input: z.unknown() }),
-  z.object({ type: z.literal('PROPOSE_REPLENISHMENT'), input: z.unknown() }),
-  z.object({ type: z.literal('DECIDE_REPLENISHMENT'), input: z.unknown() }),
-  z.object({ type: z.literal('CANCEL_REPLENISHMENT'), input: z.unknown() }),
-  z.object({ type: z.literal('DISPATCH_TRANSFER'), input: z.unknown() }),
+  z.object({ type: z.literal('PROPOSE_REPLENISHMENT'), input: replenishment.proposeSchema }).strict(),
+  z.object({ type: z.literal('DECIDE_REPLENISHMENT'), input: replenishment.decideSchema }).strict(),
+  z.object({ type: z.literal('CANCEL_REPLENISHMENT'), input: replenishment.cancelSchema }).strict(),
+  z.object({ type: z.literal('DISPATCH_TRANSFER'), input: transfers.dispatchSchema }),
   z.object({ type: z.literal('RECEIVE_TRANSFER'), input: z.unknown() }),
   z.object({ type: z.literal('CREATE_PROMOTION'), input: z.unknown() }),
   z.object({ type: z.literal('STOP_PROMOTION'), input: z.object({ promotionId: z.uuid() }) }),
@@ -167,6 +169,8 @@ export async function runCommand(actor: Actor, raw: unknown): Promise<Result<Com
         return supplierCostingSvc.removeReceiptCostComponent(actor, command.input);
       case 'ALLOCATE_RECEIPT_COSTS':
         return supplierCostingSvc.allocateReceiptCosts(actor, command.input);
+      case 'RECORD_CARTON_INVENTORY_EVENT':
+        return cartonInventory.recordCartonInventoryEvent(actor, command.input);
       case 'RECORD_OPENING_STOCK':
         return openingStock.recordOpeningStock(actor, command.input);
       case 'RECORD_DAILY_COUNT':

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import { selectApplicableKgPrice } from '@/lib/carton-pricing';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { AlertTriangle, ArrowLeftRight, CheckCircle2, PackageX, Scale, Warehouse } from 'lucide-react';
 import { useErp } from '../../lib/erp/store';
@@ -75,14 +76,9 @@ export function SellerStockView() {
   const [filter, setFilter] = useState<StockStateKey>('ALL');
 
   const site = state.sites.find((s) => s.id === siteId);
-  const cartonMode = Boolean(site?.cartonSalesActivatedAt);
-  const priceByVariant = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const version of state.cartonPriceVersions) {
-      if (version.effectiveTo === null) map.set(version.packagingVariantId, version.priceAmountFcfa);
-    }
-    return map;
-  }, [state.cartonPriceVersions]);
+  const cartonMode = true;
+  const [priceTime, setPriceTime] = useState(() => new Date());
+  useEffect(() => { const timer = setInterval(() => setPriceTime(new Date()), 1000); return () => clearInterval(timer); }, []);
 
   const rows = useMemo<StockRow[]>(() => {
     if (cartonMode) {
@@ -96,10 +92,7 @@ export function SellerStockView() {
           const threshold =
             state.thresholds.find((t) => t.siteId === siteId && t.packagingVariantId === variant.id)?.minQty ?? 0;
           const available = bal?.availableQty ?? 0;
-          const price = priceByVariant.get(variant.id) ?? 0;
-          const kgPrice = state.kgPriceVersions.find(
-            (version) => version.productId === product.id && version.effectiveTo === null
-          );
+          const price = selectApplicableKgPrice(state.kgPriceVersions, product.id, priceTime);
           const category = state.categories.find((c) => c.id === product.categoryId)?.name;
           return [
             {
@@ -107,11 +100,7 @@ export function SellerStockView() {
               product,
               title: product.name,
               subtitle: [category, variant.label, variant.sku].filter(Boolean).join(' · '),
-              priceLine: kgPrice
-                ? `${formatFcfa(kgPrice.pricePerKgFcfa)} / kg (carton au poids réel)`
-                : price > 0
-                  ? `${formatFcfa(price)} / carton`
-                  : 'Tarif non publié',
+              priceLine: price.status === 'AVAILABLE' ? `${formatFcfa(price.version.pricePerKgFcfa)} / kg · selon pesée du carton` : 'Tarif/kg absent ou incohérent — vente bloquée',
               available,
               threshold,
               inTransit: bal?.inTransitQty ?? 0,
@@ -123,32 +112,7 @@ export function SellerStockView() {
           ];
         });
     }
-    return state.products.map((p: Product) => {
-      const bal = state.balances.find(
-        (b) => b.siteId === siteId && b.productId === p.id && b.packagingVariantId === null
-      );
-      const threshold =
-        state.thresholds.find(
-          (t) => t.siteId === siteId && t.productId === p.id && (t.packagingVariantId ?? null) === null
-        )?.minQty ?? 0;
-      const available = bal?.availableQty ?? 0;
-      const category = state.categories.find((c) => c.id === p.categoryId)?.name;
-      const prices = getActivePrices(p.id);
-      return {
-        key: p.id,
-        product: p,
-        title: p.name,
-        subtitle: [category, p.sku].filter(Boolean).join(' · '),
-        priceLine: `${prices.PIECE > 0 ? `${formatFcfa(prices.PIECE)} / pièce` : '—'} · ${prices.KG > 0 ? `${formatFcfa(prices.KG)} / kg` : '—'}`,
-        available,
-        threshold,
-        inTransit: bal?.inTransitQty ?? 0,
-        stateKey: stockStateFor(available, threshold),
-        unit: p.stockUnit,
-        availableWeightGrams: null,
-        searchText: `${p.name} ${p.sku} ${p.description ?? ''}`,
-      };
-    });
+    return [];
   }, [
     cartonMode,
     state.packagingVariants,
@@ -157,7 +121,7 @@ export function SellerStockView() {
     state.thresholds,
     state.categories,
     siteId,
-    priceByVariant,
+    priceTime,
     state.kgPriceVersions,
     getActivePrices,
   ]);

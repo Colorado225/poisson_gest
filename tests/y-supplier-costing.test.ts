@@ -1,3 +1,4 @@
+// Fixtures : 12 001 g pesés par carton synthétique ; jamais déduits du format nominal.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createPackagingVariant } from '@/server/services/carton-catalog.service';
@@ -57,8 +58,8 @@ beforeAll(async () => {
   supplierId = supplier.data.supplierId;
 
   const lines = [
-    { packagingVariantId: v1.data.variantId, qtyCartons: 10, unitCostFcfa: 10_000 },
-    { packagingVariantId: v2.data.variantId, qtyCartons: 5, unitCostFcfa: 20_000 },
+    { packagingVariantId: v1.data.variantId, qtyCartons: 10, cartonWeightsGrams: Array(10).fill(12001), unitCostFcfa: 10_000 },
+    { packagingVariantId: v2.data.variantId, qtyCartons: 5, cartonWeightsGrams: Array(5).fill(12001), unitCostFcfa: 20_000 },
   ];
   const created = await recordSupplierReceipt(ctx.central, {
     supplierId,
@@ -78,7 +79,7 @@ beforeAll(async () => {
   if (!pending.ok) throw new Error(pending.error);
   pendingReceiptId = pending.data.receiptId;
 
-  const validated = await validateSupplierReceipt(ctx.owner, { receiptId, decision: 'VALIDATE' });
+  const validated = await validateSupplierReceipt(ctx.owner, { receiptId, decision: 'VALIDATE', confirmMeasuredWeights: true });
   if (!validated.ok) throw new Error(validated.error);
 
   const receiptLines = await ctx.db.select().from(supplierReceiptLines).where(eq(supplierReceiptLines.receiptId, receiptId));

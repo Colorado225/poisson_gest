@@ -43,7 +43,7 @@ export function SellerSignalsView() {
 
   const prod = state.products.find((p) => p.id === productId);
   const site = state.sites.find((s) => s.id === siteId);
-  const cartonMode = Boolean(site?.cartonSalesActivatedAt);
+  const cartonMode = true;
   const productVariants = state.packagingVariants.filter((v) => v.productId === productId && v.isActive);
   const selectedVariant = cartonMode
     ? (productVariants.find((v) => v.id === packagingVariantId) ?? productVariants[0] ?? null)
@@ -76,14 +76,9 @@ export function SellerSignalsView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prod) return;
+    if (!prod || !selectedVariant) return;
     const raw = indicatedDisplay ? Number(indicatedDisplay.replace(',', '.')) : null;
-    const stored =
-      raw !== null && Number.isFinite(raw)
-        ? !selectedVariant && prod.stockUnit === 'KG'
-          ? Math.round(raw * 1000)
-          : Math.round(raw)
-        : null;
+    const stored = raw !== null && Number.isFinite(raw) ? raw : null;
     if (
       await createSellerSignal({
         productId: prod.id,
@@ -143,7 +138,7 @@ export function SellerSignalsView() {
                       <span className="min-w-0">
                         <span className="block truncate text-xs font-extrabold text-[var(--shop-ink)]">{p.name}</span>
                         <span className="font-mono-num block text-[10px] text-[var(--shop-muted)]">
-                          {cartonMode ? 'par format carton' : p.stockUnit === 'KG' ? 'au kg' : 'à la pièce'}
+                          par format carton
                         </span>
                       </span>
                     </button>

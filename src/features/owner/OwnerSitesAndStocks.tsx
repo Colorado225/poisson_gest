@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { CartonPhysicalInventory } from '@/components/CartonPhysicalInventory';
+import React, { useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, Copy, Download, MapPin, Package, Plus, ShieldAlert, Store, UserPlus, Warehouse, X } from 'lucide-react';
 import { useErp } from '../../lib/erp/store';
@@ -356,72 +357,9 @@ export function OwnerSitesView() {
                     Aucun compte rattaché : cet établissement n’a pas encore de responsable.
                   </p>
                 )}
-                <p>
-                  Tarifs ({state.products[0]?.name ?? 'Catalogue'} : pièce {formatFcfa(getActivePrices(state.products[0]?.id ?? '').PIECE)} · kg {formatFcfa(getActivePrices(state.products[0]?.id ?? '').KG)})
-                </p>
-                {site.type === 'SHOP' && (
-                  <div className="pt-2.5 mt-1 border-t border-[var(--border-subtle)] space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5">
-                        <Package className="w-3.5 h-3.5" />
-                        Vente de cartons (POS)
-                      </span>
-                      {site.cartonSalesActivatedAt ? (
-                        <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
-                          Activées le {formatDateTime(site.cartonSalesActivatedAt)}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">Pièce/kilo — bascule non faite</span>
-                      )}
-                    </div>
-                    {site.cartonSalesActivatedAt ? (
-                      confirmDeactivationSiteId === site.id ? (
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-red-600 dark:text-red-400 font-semibold">
-                            Désactiver rouvre les ventes pièce/kilo et ferme le POS carton.
-                          </span>
-                          <button
-                            type="button"
-                            disabled={pending !== null}
-                            onClick={() => {
-                              setConfirmDeactivationSiteId(null);
-                              void setSiteCartonSalesActivation({ siteId: site.id, activated: false });
-                            }}
-                            className="erp-btn-danger px-2.5 py-1.5 text-xs"
-                          >
-                            Confirmer la désactivation
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeactivationSiteId(null)}
-                            className="erp-btn-secondary px-2.5 py-1.5 text-xs"
-                          >
-                            Annuler
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeactivationSiteId(site.id)}
-                          className="erp-btn-secondary px-2.5 py-1.5 text-xs"
-                        >
-                          Désactiver (retour arrière)
-                        </button>
-                      )
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={pending !== null || !site.isActive}
-                        onClick={() =>
-                          void setSiteCartonSalesActivation({ siteId: site.id, activated: true })
-                        }
-                        className="erp-btn-primary px-2.5 py-1.5 text-xs"
-                      >
-                        Activer les ventes cartons sur cette boutique
-                      </button>
-                    )}
-                  </div>
-                )}
+                <p>Tarifs fixes par type de poisson et poids de carton, définis dans Tarifs.</p>
+                {site.type === 'SHOP' && <p className="font-semibold text-emerald-700">Vente de cartons entiers uniquement</p>}
+
               </div>
             </MotionCard>
           );
@@ -679,6 +617,7 @@ export function OwnerStocksAndAnomaliesView() {
     current: number;
   } | null>(null);
   const [newThresholdDisplay, setNewThresholdDisplay] = useState('');
+  const [receiptWeightConfirmations, setReceiptWeightConfirmations] = useState<Record<string, boolean>>({});
   const [receiptNotes, setReceiptNotes] = useState<Record<string, string>>({});
   const [supplierForm, setSupplierForm] = useState({ name: '', code: '', origin: '' });
   const [openingSiteId, setOpeningSiteId] = useState(state.sites[0]?.id ?? '');
@@ -688,6 +627,9 @@ export function OwnerStocksAndAnomaliesView() {
   const [openingCost, setOpeningCost] = useState('');
   const [openingExpiry, setOpeningExpiry] = useState('');
   const [openingNote, setOpeningNote] = useState('');
+  const [openingWeights, setOpeningWeights] = useState('');
+  const [openingConfirmed, setOpeningConfirmed] = useState(false);
+  const openingKey = useRef<string | null>(null);
   const openingVariants = state.packagingVariants.filter((v) => v.productId === openingProductId && v.isActive);
   const openingVariant = openingVariants.find((v) => v.id === openingVariantId) ?? openingVariants[0] ?? null;
 
@@ -704,17 +646,24 @@ export function OwnerStocksAndAnomaliesView() {
 
   const handleOpeningStock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!openingVariant) return;
+    if (!openingVariant || !openingConfirmed) return;
+    if (!openingKey.current) openingKey.current = `opening-ui-${crypto.randomUUID()}`;
     if (
       await recordOpeningStock({
         siteId: openingSiteId,
         packagingVariantId: openingVariant.id,
-        qty: Math.round(Number(openingQty)),
-        unitCostFcfa: Math.round(Number(openingCost) || 0),
+        qty: Number(openingQty),
+        unitCostFcfa: Number(openingCost),
+        cartonWeightsGrams: openingWeights.trim().split(/[\s;,]+/).filter(Boolean).map(Number),
+        confirmMeasuredWeights: true,
+        idempotencyKey: openingKey.current,
         expiryDate: openingExpiry ? new Date(`${openingExpiry}T00:00:00`).toISOString() : undefined,
         note: openingNote,
       })
     ) {
+      openingKey.current = null;
+      setOpeningWeights('');
+      setOpeningConfirmed(false);
       setOpeningQty('10');
       setOpeningCost('');
       setOpeningExpiry('');
@@ -815,6 +764,7 @@ export function OwnerStocksAndAnomaliesView() {
 
       {tab === 'balances' && (
         <>
+          <CartonPhysicalInventory />
           {/* Ouverture sécurisée d'un stock initial en cartons */}
           <form onSubmit={handleOpeningStock} className="erp-card p-5 space-y-4">
             <div>
@@ -859,11 +809,15 @@ export function OwnerStocksAndAnomaliesView() {
               <Field label="Date de péremption (optionnel)">
                 <input type="date" value={openingExpiry} onChange={(e) => setOpeningExpiry(e.target.value)} className="erp-input" />
               </Field>
-              <Field label="Note (optionnel)">
-                <input value={openingNote} onChange={(e) => setOpeningNote(e.target.value)} className="erp-input" placeholder="Inventaire d’ouverture…" />
+              <Field label="Poids réels (grammes entiers séparés par espaces)">
+                <textarea required value={openingWeights} onChange={e => setOpeningWeights(e.target.value)} className="erp-input" placeholder="15000 18000" />
+              </Field>
+              <Field label="Justificatif et origine du stock initial (obligatoire)">
+                <input required minLength={3} value={openingNote} onChange={(e) => setOpeningNote(e.target.value)} className="erp-input" placeholder="Inventaire d’ouverture…" />
               </Field>
             </div>
-            <button type="submit" className="erp-btn-primary" disabled={!openingVariant}>
+            <label className="flex gap-2 text-sm"><input type="checkbox" checked={openingConfirmed} onChange={e => setOpeningConfirmed(e.target.checked)} />Je confirme les pesées réelles et le justificatif du stock initial. Ceci ne remplace pas une réception fournisseur.</label>
+            <button type="submit" className="erp-btn-primary" disabled={!openingVariant || !openingConfirmed}>
               Enregistrer le stock d’ouverture
             </button>
           </form>
@@ -983,7 +937,7 @@ export function OwnerStocksAndAnomaliesView() {
                             <div>
                               <div className="font-semibold text-slate-900 dark:text-slate-100">{prod.name}</div>
                               <div className="text-[11px] text-slate-500">
-                                {variant ? `${variant.label} · ${variant.sku}` : `${prod.sku} · ${prod.stockUnit === 'KG' ? 'Au kg' : 'À la pièce'}`}
+                                {variant ? `${variant.label} · ${variant.sku}` : `${prod.sku} · ${prod.stockUnit === 'KG' ? 'Au kg' : 'Ancien stock'}`}
                               </div>
                             </div>
                           </div>
@@ -1195,6 +1149,7 @@ export function OwnerStocksAndAnomaliesView() {
                         <span className="font-mono-num text-slate-600 dark:text-slate-300">
                           {line.qtyCartons} carton(s) × {formatFcfa(line.unitCostFcfa)}
                           {line.lotId ? ' · lot créé' : ''}
+                          <span className="block">{(line.cartons ?? []).map(c => `${c.cartonReference} : ${c.netWeightGrams} g`).join(' ; ') || 'Pesées absentes — validation bloquée'}</span>
                         </span>
                       </div>
                     ))}
@@ -1213,9 +1168,13 @@ export function OwnerStocksAndAnomaliesView() {
                         placeholder="Note de décision (optionnel)"
                         className="erp-input"
                       />
+                      <label className="flex items-start gap-2 text-sm">
+                        <input type="checkbox" checked={receiptWeightConfirmations[receipt.id] ?? false} onChange={e => setReceiptWeightConfirmations(prev => ({ ...prev, [receipt.id]: e.target.checked }))} />
+                        Je confirme avoir vérifié les pesées réelles individuelles et les coûts ci-dessus.
+                      </label>
                       <div className="flex flex-wrap gap-2">
-                        <button
-                          onClick={() => validateSupplierReceipt({ receiptId: receipt.id, decision: 'VALIDATE', note: receiptNotes[receipt.id] ?? '' })}
+                        <button disabled={!receiptWeightConfirmations[receipt.id] || receipt.lines.some(l => l.cartons?.length !== l.qtyCartons)}
+                          onClick={() => validateSupplierReceipt({ receiptId: receipt.id, decision: 'VALIDATE', note: receiptNotes[receipt.id] ?? '', confirmMeasuredWeights: receiptWeightConfirmations[receipt.id] ?? false })}
                           className="erp-btn-primary"
                         >
                           <Check className="h-4 w-4" /> Valider — créer le stock
@@ -1378,10 +1337,7 @@ export function OwnerStocksAndAnomaliesView() {
                 <X className="w-4 h-4" />
                 Rejeter l’ajustement
               </button>
-              <button onClick={() => handleResolve('APPROVE_ADJUSTMENT')} className="erp-btn-success">
-                <Check className="w-4 h-4" />
-                Approuver
-              </button>
+              <p className="text-xs">L’ajustement agrégé est fermé. Identifiez chaque carton dans l’inventaire physique avant toute correction.</p>
             </div>
           </div>
         )}
@@ -1396,7 +1352,7 @@ export function OwnerStocksAndAnomaliesView() {
       >
         {thresholdModal && (
           <form onSubmit={handleSaveThreshold} className="space-y-4">
-            <Field label={`Seuil minimum (${thresholdModal.unit === 'KG' ? 'en kilogrammes' : thresholdModal.unit === 'CARTON' ? 'en cartons' : 'en pièces'})`}>
+            <Field label={`Seuil minimum (${thresholdModal.unit === 'KG' ? 'en kilogrammes' : thresholdModal.unit === 'CARTON' ? 'en cartons' : 'ancienne unité'})`}>
               <input
                 type="number"
                 step={thresholdModal.unit === 'KG' ? '0.1' : '1'}

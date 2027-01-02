@@ -5,6 +5,7 @@ import { executeCommand, type CommandResponse } from '@/server/actions/erp.actio
 import { signOutAction } from '@/server/actions/auth.actions';
 import type {
   AllocationMethod,
+  CartonInventoryCommand,
   DiscountType,
   ErpDatabaseState,
   ExpenseRecurrence,
@@ -54,14 +55,7 @@ type ErpContextValue = {
     sku: string;
     name: string;
     description?: string;
-    stockUnit: StockUnit;
-    piecesPerCarton: number;
-    /** Double tarifaire (les deux sont obligatoires côté serveur). */
-    priceByPieceFcfa?: number;
-    priceByKgFcfa?: number;
-    referenceWeightGramsPerPiece?: number;
-    /** Compat ancien format (un seul tarif, unité de stock). */
-    priceAmountFcfa?: number;
+    stockUnit?: 'CARTON';
   }) => Promise<boolean>;
   updateProduct: (input: {
     productId: string;
@@ -87,14 +81,12 @@ type ErpContextValue = {
     sku: string;
     label: string;
     netWeightGrams: number;
-    piecesCount?: number | null;
     description?: string;
   }) => Promise<boolean>;
   updatePackagingVariant: (input: {
     variantId: string;
     label?: string;
     description?: string;
-    piecesCount?: number | null;
   }) => Promise<boolean>;
   togglePackagingVariant: (variantId: string) => Promise<boolean>;
   updateCartonPrice: (input: {
@@ -113,13 +105,17 @@ type ErpContextValue = {
     expiryDate?: string | null;
     notes?: string;
   }) => Promise<boolean>;
+  recordCartonInventoryEvent: (input: CartonInventoryCommand) => Promise<boolean>;
   recordOpeningStock: (input: {
     siteId: string;
     packagingVariantId: string;
     qty: number;
     unitCostFcfa: number;
+    cartonWeightsGrams: number[];
+    confirmMeasuredWeights: true;
+    idempotencyKey: string;
     expiryDate?: string;
-    note?: string;
+    note: string;
   }) => Promise<boolean>;
   recordDailyCount: (input: {
     siteId: string;
@@ -153,6 +149,7 @@ type ErpContextValue = {
   decideReplenishment: (input: {
     requestId: string;
     decision: 'APPROVE' | 'REJECT';
+    cartonIds?: string[];
     approvedQty?: number;
     ownerNote?: string;
   }) => Promise<boolean>;
@@ -163,7 +160,7 @@ type ErpContextValue = {
     paymentMethod?: 'CASH' | 'MOBILE_MONEY';
     note?: string;
   }) => Promise<boolean>;
-  dispatchTransfer: (input: { transferId: string; dispatchQty?: number }) => Promise<boolean>;
+  dispatchTransfer: (input: { transferId: string; cartonIds: string[]; note?: string }) => Promise<boolean>;
   receiveTransfer: (input: { transferId: string; receivedQty: number; note?: string }) => Promise<boolean>;
   createPromotion: (input: {
     name: string;
@@ -212,7 +209,7 @@ type ErpContextValue = {
     }[];
   }) => Promise<Sale | null>;
   /** Publication d'un tarif au kilogramme (propriétaire) — versionné. */
-  setProductKgPrice: (input: { productId: string; pricePerKgFcfa: number; reason?: string }) => Promise<boolean>;
+  setProductKgPrice: (input: { productId: string; pricePerKgFcfa: number; reason?: string; effectiveFrom?: string }) => Promise<boolean>;
   refundSale: (input: { saleId: string; reason: string }) => Promise<boolean>;
   createSupplier: (input: {
     name: string;
@@ -233,9 +230,9 @@ type ErpContextValue = {
     receivedAt?: string;
     notes?: string;
     idempotencyKey: string;
-    lines: { packagingVariantId: string; qtyCartons: number; unitCostFcfa: number; expiryDate?: string }[];
+    lines: { packagingVariantId: string; qtyCartons: number; unitCostFcfa: number; cartonWeightsGrams: number[]; expiryDate?: string }[];
   }) => Promise<boolean>;
-  validateSupplierReceipt: (input: { receiptId: string; decision: 'VALIDATE' | 'REJECT'; note?: string }) => Promise<boolean>;
+  validateSupplierReceipt: (input: { receiptId: string; decision: 'VALIDATE' | 'REJECT'; note?: string; confirmMeasuredWeights?: boolean }) => Promise<boolean>;
   confirmSupplierDocument: (input: {
     receiptId?: string;
     invoiceId?: string;
@@ -550,10 +547,11 @@ export function ErpProvider({
     updateThreshold: (input) => mutate('UPDATE_THRESHOLD', input, 'Seuil d’alerte enregistré.'),
     recordSupplierArrival: (input) =>
       mutate('RECORD_SUPPLIER_ARRIVAL', input, 'Arrivage enregistré et lot créé au central.'),
+    recordCartonInventoryEvent: (input) => mutate('RECORD_CARTON_INVENTORY_EVENT', input, 'Constat physique enregistré et audité.'),
     recordOpeningStock: (input) =>
       mutate(
         'RECORD_OPENING_STOCK',
-        { ...input, idempotencyKey: globalThis.crypto?.randomUUID() ?? `opening-${Date.now()}` },
+        input,
         'Stock d’ouverture enregistré (lot carton tracé).'
       ),
     recordDailyCount: (input) => mutate('RECORD_DAILY_COUNT', input, 'Point journalier enregistré.'),

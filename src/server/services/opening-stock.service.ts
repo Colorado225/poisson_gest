@@ -1,17 +1,18 @@
 import 'server-only';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, type Database } from '../db/client';
-import { idempotencyKeys, inventoryLots, sites } from '../db/schema';
+import { idempotencyKeys, inventoryLots, inventoryCartons, sites, users, products, productPackagingVariants } from '../db/schema';
 import type { Actor } from '../policies/permissions';
 import { assertPermission, BusinessRuleError } from '../policies/permissions';
 import { recordAudit } from './audit.service';
 import { findVariantForOrg } from './carton-catalog.service';
 import { fail, ok, type Result } from './result';
-import { applyBalanceDelta, createLot, recordMovement } from './stock.service';
+import { applyBalanceDelta, createLot, lockBalance, recordMovement } from './stock.service';
 import { createInventoryCartons } from './carton-stock.service';
 import { sumWeightGrams } from '@/lib/money';
+import { MAX_FCFA_AMOUNT, sumCartonAmounts } from '@/lib/carton-pricing';
 
 /**
  * Ouverture sécurisée d'un stock initial en cartons (Phase 2).
@@ -27,10 +28,10 @@ import { sumWeightGrams } from '@/lib/money';
  * Le même rejeu renvoie le lot déjà créé sans dupliquer le stock ; la même
  * clé avec une charge différente est refusée.
  */
-const openingStockSchema = z.object({
+export const openingStockSchema = z.object({
   siteId: z.uuid('Établissement requis.'),
   packagingVariantId: z.uuid('Format de carton requis.'),
-  qty: z.number().int('La quantité doit être entière.').min(1, 'Quantité strictement positive requise.').max(50_000_000),
+  qty: z.number().int('La quantité doit être entière.').min(1, 'Quantité strictement positive requise.').max(2_000),
   unitCostFcfa: z
     .number()
     .int('Le coût doit être un montant entier en FCFA.')
@@ -38,7 +39,7 @@ const openingStockSchema = z.object({
     .max(50_000_000),
   /**
    * Pesées réelles des cartons ouverts (grammes entiers), une par carton.
-   * Absent = poids nominal du format appliqué carton par carton.
+   * Obligatoires : le poids nominal ne remplace jamais une pesée.
    */
   cartonWeightsGrams: z
     .array(
@@ -48,13 +49,13 @@ const openingStockSchema = z.object({
         .min(100, 'Poids de carton invalide (minimum 100 g).')
         .max(10_000_000, 'Poids de carton déraisonnable.')
     )
-    .max(2_000, 'Ouverture limitée à 2 000 cartons pesés.')
-    .optional(),
+    .min(1).max(2_000, 'Ouverture limitée à 2 000 cartons pesés.'),
   expiryDate: z.string().datetime({ message: 'Date de péremption invalide.' }).optional(),
   receivedAt: z.string().datetime({ message: 'Date d’ouverture invalide.' }).optional(),
-  note: z.string().trim().max(300).default(''),
+  note: z.string().trim().min(3, 'Justificatif de stock initial requis.').max(300),
+  confirmMeasuredWeights: z.literal(true, { error: 'Confirmez les pesées réelles du stock initial.' }),
   idempotencyKey: z.string().trim().min(8, "Clé d'idempotence requise (8 caractères minimum).").max(120),
-});
+}).strict().refine(d => d.cartonWeightsGrams.length === d.qty, { message: 'Une pesée par carton est obligatoire.' });
 
 export type OpeningStockResult = {
   lotId: string;
@@ -82,7 +83,8 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
         unitCostFcfa: data.unitCostFcfa,
         expiryDate: data.expiryDate ?? null,
         receivedAt: data.receivedAt ?? null,
-        cartonWeightsGrams: data.cartonWeightsGrams ?? null,
+        cartonWeightsGrams: data.cartonWeightsGrams,
+        note: data.note,
       })
     )
     .digest('hex');
@@ -92,6 +94,11 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
     return await db.transaction(async (tx) => {
       const txDb = tx as unknown as Database;
 
+      if (actor.role !== 'OWNER') throw new BusinessRuleError('Ouverture réservée au propriétaire.');
+      const [author] = await txDb.select().from(users).where(and(eq(users.id, actor.id), eq(users.organizationId, actor.organizationId), eq(users.role, 'OWNER'), eq(users.isActive, true))).for('share').limit(1);
+      if (!author) throw new BusinessRuleError('Propriétaire actif introuvable.');
+      const [site] = await txDb.select().from(sites).where(and(eq(sites.id, data.siteId), eq(sites.organizationId, actor.organizationId))).for('update').limit(1);
+      if (!site?.isActive) throw new BusinessRuleError('Établissement actif introuvable.');
       // Idempotence vérifiée avant toute écriture.
       const [existingKey] = await txDb
         .select()
@@ -113,27 +120,10 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
         const [lot] = await txDb
           .select({ id: inventoryLots.id, lotCode: inventoryLots.lotCode })
           .from(inventoryLots)
-          .where(eq(inventoryLots.id, existingKey.resultRef))
+          .where(and(eq(inventoryLots.id, existingKey.resultRef), eq(inventoryLots.organizationId, actor.organizationId)))
           .limit(1);
         if (!lot) throw new BusinessRuleError('Ouverture de stock introuvable pour cette clé.');
         return ok({ lotId: lot.id, lotCode: lot.lotCode, reference: lot.lotCode, duplicate: true });
-      }
-
-      const [site] = await txDb
-        .select()
-        .from(sites)
-        .where(and(eq(sites.id, data.siteId), eq(sites.organizationId, actor.organizationId)))
-        .limit(1);
-      if (!site) throw new BusinessRuleError('Établissement introuvable.');
-
-      // Phase 8 : l'ouverture de stock reste possible sur toute boutique non
-      // encore activée (et à l'entrepôt central, jamais activé) même si une
-      // autre boutique est déjà basculée. Sur la boutique activée, seules
-      // les réceptions fournisseurs alimentent le stock.
-      if (site.cartonSalesActivatedAt) {
-        throw new BusinessRuleError(
-          'Les ventes en cartons sont déjà activées pour cette boutique : le stock initial ne peut plus y être ouvert (utilisez les réceptions fournisseurs).'
-        );
       }
 
       const variant = await findVariantForOrg(txDb, actor, data.packagingVariantId);
@@ -141,21 +131,20 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
       if (!variant.isActive) throw new BusinessRuleError('Ce format de carton est désactivé : réactivez-le avant ouverture.');
 
       const receivedAt = data.receivedAt ? new Date(data.receivedAt) : new Date();
-      const reference = `OUV-${variant.sku}-${requestHash.slice(0, 8).toUpperCase()}`;
+      const reference = `OUV-${randomUUID()}`;
 
-      // Poids réels : pesées déclarées, sinon poids nominal du format carton
-      // par carton. Le carton physique reste l'unité de stock.
-      const declaredWeights = data.cartonWeightsGrams ?? [];
-      if (declaredWeights.length > 0 && declaredWeights.length !== data.qty) {
-        throw new BusinessRuleError(
-          `Pesées incohérentes : ${declaredWeights.length} poids déclaré(s) pour ${data.qty} carton(s).`
-        );
-      }
-      const cartonWeights =
-        declaredWeights.length > 0
-          ? declaredWeights
-          : Array.from({ length: data.qty }, () => variant.netWeightGrams);
+      const [product] = await txDb.select().from(products).where(and(eq(products.id, variant.productId), eq(products.organizationId, actor.organizationId))).for('update').limit(1);
+      if (!product?.isActive) throw new BusinessRuleError('Poisson actif introuvable.');
+      const [lockedVariant] = await txDb.select().from(productPackagingVariants).where(and(eq(productPackagingVariants.id, variant.id), eq(productPackagingVariants.organizationId, actor.organizationId))).for('update').limit(1);
+      if (!lockedVariant?.isActive || lockedVariant.productId !== product.id) throw new BusinessRuleError('Format actif introuvable.');
+      const cartonWeights = data.cartonWeightsGrams;
       const totalWeightGrams = sumWeightGrams(cartonWeights);
+      if (totalWeightGrams > MAX_FCFA_AMOUNT) throw new BusinessRuleError('Poids total hors limite de stockage.');
+      sumCartonAmounts(cartonWeights.map(() => data.unitCostFcfa));
+      const balance = await lockBalance(txDb, site.id, product.id, variant.id);
+      const physical = await txDb.select().from(inventoryCartons).where(and(eq(inventoryCartons.organizationId, actor.organizationId), eq(inventoryCartons.currentSiteId, site.id), eq(inventoryCartons.productId, product.id), eq(inventoryCartons.packagingVariantId, variant.id)));
+      const available = physical.filter(c => ['IN_STOCK','RETURNED'].includes(c.status));
+      if ((balance?.availableQty ?? 0) !== available.length || (balance?.availableWeightGrams ?? 0) !== available.reduce((n,c)=>n+c.netWeightGrams,0) || (balance?.reservedQty ?? 0) !== 0 || (balance?.inTransitQty ?? 0) !== 0 || physical.some(c=>['RESERVED','IN_TRANSIT'].includes(c.status))) throw new BusinessRuleError('Réconciliation du stock existant requise avant ouverture supplémentaire.');
 
       const lot = await createLot(txDb, {
         organizationId: actor.organizationId,
@@ -172,7 +161,7 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
       });
 
       // Un carton physique traçable par carton ouvert.
-      await createInventoryCartons(
+      const createdCartons = await createInventoryCartons(
         txDb,
         actor.organizationId,
         cartonWeights.map((netWeightGrams, index) => ({
@@ -181,6 +170,9 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
           cartonReference: `CRT-${reference}-C${index + 1}`,
           inventoryLotId: lot.id,
           netWeightGrams,
+          weightSource: 'MEASURED',
+          weightVerifiedAt: new Date(),
+          weightVerifiedBy: actor.id,
           currentSiteId: site.id,
           receivedAt,
         }))
@@ -226,6 +218,7 @@ export async function recordOpeningStock(actor: Actor, input: unknown): Promise<
           entityType: 'inventory_lot',
           entityId: lot.id,
           summary: `Ouverture de stock ${reference} : ${data.qty} carton(s) de ${variant.sku} à ${site.name}.`,
+          metadata: { confirmMeasuredWeights: true, evidence: data.note, cartonIds: createdCartons.map(c=>c.id), weightsGrams: cartonWeights },
           siteId: site.id,
         },
         txDb

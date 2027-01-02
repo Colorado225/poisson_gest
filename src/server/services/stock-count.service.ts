@@ -17,11 +17,7 @@ import { recordAudit } from './audit.service';
 import { notify } from './notification.service';
 import { fail, ok, type Result } from './result';
 import {
-  allocateFromLots,
-  applyBalanceDelta,
-  createLot,
   getBalance,
-  recordMovement,
 } from './stock.service';
 import { findVariantForOrg } from './carton-catalog.service';
 
@@ -29,7 +25,7 @@ const countSchema = z.object({
   siteId: z.uuid(),
   productId: z.uuid(),
   // Phase 2 : comptage d'un format précis (cartons) ; absent = legacy produit.
-  packagingVariantId: z.uuid().nullable().optional(),
+  packagingVariantId: z.uuid('Format de carton requis.'),
   physicalQty: z.number().int().min(0, 'Quantité physique invalide.').max(50_000_000),
   comment: z.string().trim().max(300).default(''),
 });
@@ -240,92 +236,7 @@ export async function resolveAnomaly(actor: Actor, input: unknown): Promise<Resu
         return ok(null);
       }
 
-      // Approbation : correction explicite du stock, lot par lot.
-      const delta = anomaly.discrepancyQty;
-      if (delta > 0) {
-        await createLot(txDb, {
-          organizationId: actor.organizationId,
-          lotCode: `ADJ-${anomaly.id.slice(0, 8)}`,
-          productId: anomaly.productId,
-          siteId: anomaly.siteId,
-          receivedQty: delta,
-          packagingVariantId: anomaly.packagingVariantId,
-          unit: anomaly.unit,
-          unitCost: 0,
-        });
-      } else if (delta < 0) {
-        await allocateFromLots(txDb, {
-          siteId: anomaly.siteId,
-          productId: anomaly.productId,
-          qty: Math.abs(delta),
-          packagingVariantId: anomaly.packagingVariantId,
-        });
-      }
-
-      // Une anomalie de transfert libère aussi la quantité en transit.
-      if (anomaly.sourceType === 'TRANSFER_DISCREPANCY' && delta < 0) {
-        await applyBalanceDelta(txDb, actor.organizationId, {
-          siteId: anomaly.siteId,
-          productId: anomaly.productId,
-          packagingVariantId: anomaly.packagingVariantId,
-          inTransitDelta: -Math.abs(delta),
-        });
-      } else if (delta !== 0) {
-        await applyBalanceDelta(txDb, actor.organizationId, {
-          siteId: anomaly.siteId,
-          productId: anomaly.productId,
-          packagingVariantId: anomaly.packagingVariantId,
-          availableDelta: delta,
-        });
-      }
-
-      if (delta !== 0) {
-        await recordMovement(txDb, {
-          organizationId: actor.organizationId,
-          productId: anomaly.productId,
-          packagingVariantId: anomaly.packagingVariantId,
-          sourceSiteId: anomaly.siteId,
-          destinationSiteId: anomaly.siteId,
-          qty: Math.abs(delta),
-          unit: anomaly.unit,
-          type: 'INVENTORY_ADJUSTMENT_APPROVED',
-          businessRef: anomaly.id,
-          note: `Ajustement approuvé (${delta > 0 ? '+' : '-'}${Math.abs(delta)}) — ${parsed.data.note || 'décision propriétaire'}.`,
-          createdBy: actor.id,
-        });
-      }
-
-      await txDb
-        .update(stockAnomalies)
-        .set({
-          status: 'APPROVED_ADJUSTMENT',
-          resolutionNote: parsed.data.note,
-          resolvedBy: actor.id,
-          resolvedAt: new Date(),
-        })
-        .where(eq(stockAnomalies.id, anomaly.id));
-
-      await txDb.insert(inventoryAdjustmentApprovals).values({
-        anomalyId: anomaly.id,
-        decision: 'APPROVE_ADJUSTMENT',
-        approvedQty: Math.abs(delta),
-        note: parsed.data.note,
-        decidedBy: actor.id,
-      });
-
-      await recordAudit(
-        {
-          actor,
-          action: 'STOCK_ANOMALY_APPROVED',
-          entityType: 'stock_anomaly',
-          entityId: anomaly.id,
-          summary: `Ajustement de stock approuvé (${delta > 0 ? '+' : '-'}${Math.abs(delta)}).`,
-          siteId: anomaly.siteId,
-        },
-        txDb
-      );
-
-      return ok(null);
+      throw new BusinessRuleError('Ajustement agrégé fermé : identifiez les cartons concernés dans l’inventaire physique. Aucune quantité anonyme ne peut être créée ou retirée.');
     });
   } catch (error) {
     return fail((error as Error).message);

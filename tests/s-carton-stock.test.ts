@@ -1,3 +1,4 @@
+// Fixtures d’ouverture : pesées synthétiques explicites 12 001 g, jamais tirées du nominal.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { createPackagingVariant } from '@/server/services/carton-catalog.service';
@@ -76,6 +77,7 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
       siteId: ctx.sites.central,
       packagingVariantId: variant12Id,
       qty: 100,
+      cartonWeightsGrams: Array(100).fill(12001), confirmMeasuredWeights: true, note: 'Relevé initial synthétique signé',
       unitCostFcfa: 2000,
       idempotencyKey: openingKey,
     });
@@ -113,6 +115,7 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
       siteId: ctx.sites.central,
       packagingVariantId: variant12Id,
       qty: 100,
+      cartonWeightsGrams: Array(100).fill(12001), confirmMeasuredWeights: true, note: 'Relevé initial synthétique signé',
       unitCostFcfa: 2000,
       idempotencyKey: openingKey,
     });
@@ -124,6 +127,7 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
       siteId: ctx.sites.central,
       packagingVariantId: variant12Id,
       qty: 999,
+      cartonWeightsGrams: Array(999).fill(12001), confirmMeasuredWeights: true, note: 'Relevé initial synthétique signé',
       unitCostFcfa: 2000,
       idempotencyKey: openingKey,
     });
@@ -137,6 +141,7 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
       siteId: ctx.sites.central,
       packagingVariantId: variant12Id,
       qty: 5,
+      cartonWeightsGrams: Array(5).fill(12001), confirmMeasuredWeights: true, note: 'Relevé initial synthétique signé',
       unitCostFcfa: 1000,
       idempotencyKey: `opening-s3-${Date.now()}`,
     };
@@ -152,6 +157,7 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
       siteId: ctx.sites.central,
       packagingVariantId: variant15Id,
       qty: 40,
+      cartonWeightsGrams: Array(40).fill(12001), confirmMeasuredWeights: true, note: 'Relevé initial synthétique signé',
       unitCostFcfa: 3000,
       idempotencyKey: `opening-s4-${Date.now()}`,
     });
@@ -168,6 +174,7 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
       siteId: ctx.sites.central,
       packagingVariantId: variant12Id,
       qty: 0,
+      cartonWeightsGrams: Array(0).fill(12001), confirmMeasuredWeights: true, note: 'Relevé initial synthétique signé',
       unitCostFcfa: 1000,
       idempotencyKey: `opening-s5a-${Date.now()}`,
     });
@@ -176,6 +183,7 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
       siteId: ctx.sites.central,
       packagingVariantId: '11111111-1111-1111-1111-111111111111',
       qty: 5,
+      cartonWeightsGrams: Array(5).fill(12001), confirmMeasuredWeights: true, note: 'Relevé initial synthétique signé',
       unitCostFcfa: 1000,
       idempotencyKey: `opening-s5b-${Date.now()}`,
     });
@@ -184,6 +192,7 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
       siteId: ctx.sites.central,
       packagingVariantId: variant12Id,
       qty: 5,
+      cartonWeightsGrams: Array(5).fill(12001), confirmMeasuredWeights: true, note: 'Relevé initial synthétique signé',
       unitCostFcfa: -1,
       idempotencyKey: `opening-s5c-${Date.now()}`,
     });
@@ -298,7 +307,7 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
     expect(allocations.reduce((sum, a) => sum + a.qty, 0)).toBe(10);
   });
 
-  it('S9 — comptage physique par format : écart, anomalie du format, ajustement approuvé du format seul', async () => {
+  it('S9 — comptage par format conservé ; correction agrégée interdite sans identifier les cartons', async () => {
     // Solde 15 kg central = 40 (l'allocation S8 n'a pas touché le solde).
     const count = await recordDailyCount(ctx.central, {
       siteId: ctx.sites.central,
@@ -332,8 +341,9 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
       decision: 'APPROVE_ADJUSTMENT',
       note: 'Écart confirmé après recomptage.',
     });
-    expect(resolved.ok).toBe(true);
-    expect((await balanceOf(ctx.sites.central, ctx.products.tilapia.id, variant15Id))?.availableQty).toBe(35);
+    expect(resolved.ok).toBe(false);
+    if (!resolved.ok) expect(resolved.error).toContain('Ajustement agrégé fermé');
+    expect((await balanceOf(ctx.sites.central, ctx.products.tilapia.id, variant15Id))?.availableQty).toBe(40);
     expect((await balanceOf(ctx.sites.central, ctx.products.tilapia.id, variant12Id))?.availableQty).toBe(70);
   });
 
@@ -414,27 +424,29 @@ describe('S. Stock et logistique en cartons (Phase 2)', () => {
     expect(sellerSnapshot.balances.some((b) => b.packagingVariantId === variant12Id)).toBe(true);
   });
 
-  it('S12 — après activation d’une boutique, l’ouverture de stock y est refusée mais reste possible ailleurs (Phase 8)', async () => {
+  it('S12 — l’ancien drapeau de bascule ne remplace plus les pesées et le contrôle OWNER du stock initial', async () => {
     await ctx.db
       .update(sites)
       .set({ cartonSalesActivatedAt: new Date() })
       .where(eq(sites.id, ctx.sites.shopA));
 
-    const refused = await recordOpeningStock(ctx.owner, {
+    const shopOpening = await recordOpeningStock(ctx.owner, {
       siteId: ctx.sites.shopA,
       packagingVariantId: variant12Id,
       qty: 5,
+      cartonWeightsGrams: Array(5).fill(12001), confirmMeasuredWeights: true, note: 'Relevé initial synthétique signé',
       unitCostFcfa: 2000,
       idempotencyKey: `opening-s12-${Date.now()}`,
     });
-    expect(refused.ok).toBe(false);
-    if (!refused.ok) expect(refused.error).toContain('activées');
+    expect(shopOpening.ok).toBe(true);
+    expect((await balanceOf(ctx.sites.shopA, ctx.products.tilapia.id, variant12Id))?.availableQty).toBe(35);
 
     // La préparation des autres boutiques (et du central) reste possible.
     const allowed = await recordOpeningStock(ctx.owner, {
       siteId: ctx.sites.central,
       packagingVariantId: variant12Id,
       qty: 5,
+      cartonWeightsGrams: Array(5).fill(12001), confirmMeasuredWeights: true, note: 'Relevé initial synthétique signé',
       unitCostFcfa: 2000,
       idempotencyKey: `opening-s12-central-${Date.now()}`,
     });

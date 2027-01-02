@@ -35,6 +35,7 @@ export const replenishmentRequests = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'restrict' }),
     reference: text('reference').notNull(),
+    sourceSiteId: uuid('source_site_id').references(() => sites.id, { onDelete: 'restrict' }),
     targetSiteId: uuid('target_site_id')
       .notNull()
       .references(() => sites.id, { onDelete: 'restrict' }),

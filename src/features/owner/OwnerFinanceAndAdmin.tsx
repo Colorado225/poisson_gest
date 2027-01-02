@@ -882,7 +882,7 @@ export function OwnerReportsView() {
         for (const l of s.lines) {
           if (l.productId === prod.id) {
             // Séparation stricte des unités : une ligne CARTON compte des
-            // cartons, jamais des pièces ou des grammes (et inversement).
+            // quantités séparées selon leur unité d’origine.
             if (l.unit === 'CARTON') {
               soldCartons += l.qty;
             } else {
@@ -984,8 +984,6 @@ export function OwnerReportsView() {
   }, [state.categories, productMetrics]);
 
   const byRevenue = [...productMetrics].sort((a, b) => b.netRevenue - a.netRevenue);
-  const byPiece = [...productMetrics].filter((m) => m.prod.stockUnit === 'PIECE').sort((a, b) => b.soldQty - a.soldQty);
-  const byKg = [...productMetrics].filter((m) => m.prod.stockUnit === 'KG').sort((a, b) => b.soldQty - a.soldQty);
   const byCartons = [...productMetrics].filter((m) => m.soldCartons > 0).sort((a, b) => b.soldCartons - a.soldCartons);
   const slowOrNoSale = productMetrics.filter(
     (m) => (m.soldQty === 0 && m.soldCartons === 0) || (m.soldQty > 0 && m.sellThrough < 15)
@@ -1002,7 +1000,7 @@ export function OwnerReportsView() {
     <div className="space-y-6">
       <PageHeader
         title="Analyses commerciales & KPI"
-        description="Indicateurs calculés exclusivement à partir des ventes réelles et coûts de lots. Les classements en pièces, en kilogrammes et en cartons sont strictement séparés : aucune quantité n’est jamais mélangée entre unités."
+        description="Indicateurs calculés exclusivement à partir des ventes réelles et coûts de lots. Les ventes actuelles sont comptées en cartons entiers. Les écritures historiques conservent leur unité d’origine."
         actions={
           <button
             onClick={() =>
@@ -1285,28 +1283,6 @@ export function OwnerReportsView() {
 
       {/* Separated rankings by unit */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <div className="erp-card p-5 space-y-3">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            Top vendus à la pièce (PIECE)
-          </h3>
-          {byPiece.map((m, idx) => (
-            <div key={m.prod.id} className="flex items-center justify-between text-xs py-2 border-b border-[var(--border-subtle)] last:border-0">
-              <span className="font-semibold text-slate-800 dark:text-slate-200">{idx + 1}. {m.prod.name}</span>
-              <span className="font-mono-num font-bold">{formatQty(m.soldQty, 'PIECE')}</span>
-            </div>
-          ))}
-        </div>
-        <div className="erp-card p-5 space-y-3">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            Top vendus au poids réel (KG)
-          </h3>
-          {byKg.map((m, idx) => (
-            <div key={m.prod.id} className="flex items-center justify-between text-xs py-2 border-b border-[var(--border-subtle)] last:border-0">
-              <span className="font-semibold text-slate-800 dark:text-slate-200">{idx + 1}. {m.prod.name}</span>
-              <span className="font-mono-num font-bold">{formatQty(m.soldQty, 'KG')}</span>
-            </div>
-          ))}
-        </div>
         <div className="erp-card p-5 space-y-3">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             Top vendus en cartons
@@ -1703,7 +1679,7 @@ export function OwnerSettingsView() {
             </div>
             <div className="flex justify-between py-2 border-b border-[var(--border-subtle)]">
               <span className="text-slate-500">Unités autorisées</span>
-              <span className="font-semibold">PIECE · KG (sans découpe)</span>
+              <span className="font-semibold">CARTON entier · poids défini par format</span>
             </div>
             <div className="flex justify-between py-2">
               <span className="text-slate-500">Établissements</span>
@@ -1847,7 +1823,7 @@ export function OwnerSettingsView() {
           <li>Sessions serveur opaques, cookie httpOnly, expiration 12 h, révocation immédiate à la désactivation d’un compte.</li>
           <li>Mots de passe hachés (bcrypt, coût 12) ; aucun mot de passe en clair n’est stocké ni journalisé.</li>
           <li>Chaque mutation est autorisée côté serveur (rôle, établissement, permission) puis journalisée.</li>
-          <li>Les pièces jointes et exports sont réservés aux rôles autorisés (propriétaire pour les charges).</li>
+          <li>Les documents et exports sont réservés aux rôles autorisés (propriétaire pour les charges).</li>
         </ul>
       </div>
     </div>

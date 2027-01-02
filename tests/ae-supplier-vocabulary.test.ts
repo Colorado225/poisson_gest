@@ -57,7 +57,7 @@ describe('AE. Vocabulaire « fournisseur » : plus aucune référence portuaire'
     expect(anomalySources).not.toContain('PORT_RECEIPT');
   });
 
-  it('AE3 — la commande RECORD_SUPPLIER_ARRIVAL crée un arrivage et un mouvement SUPPLIER_ARRIVAL', async () => {
+  it('AE3 — l’ancienne commande d’arrivage direct est fermée sans effacer les archives', async () => {
     const variant = await createPackagingVariant(ctx.owner, {
       productId: ctx.products.maquereau.id,
       sku: `TEST-ARR-${Date.now()}`,
@@ -67,6 +67,8 @@ describe('AE. Vocabulaire « fournisseur » : plus aucune référence portuaire'
     expect(variant.ok).toBe(true);
     if (!variant.ok) return;
 
+    const beforeArrivals = await ctx.db.select().from(supplierArrivals);
+    const beforeMovements = await ctx.db.select().from(stockMovements);
     const result = await runCommand(ctx.central, {
       type: 'RECORD_SUPPLIER_ARRIVAL',
       input: {
@@ -78,22 +80,11 @@ describe('AE. Vocabulaire « fournisseur » : plus aucune référence portuaire'
         unitCostFcfa: 30_000,
       },
     });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    const receiptId = (result.data as { receiptId?: string }).receiptId ?? '';
-
-    const [arrival] = await ctx.db.select().from(supplierArrivals).where(eq(supplierArrivals.id, receiptId));
-    expect(arrival?.reference.startsWith('ARR-')).toBe(true);
-
-    const movements = await ctx.db
-      .select()
-      .from(stockMovements)
-      .where(and(eq(stockMovements.businessRef, arrival?.reference ?? ''), eq(stockMovements.type, 'SUPPLIER_ARRIVAL')));
-    expect(movements).toHaveLength(1);
-    expect(movements[0]?.qty).toBe(4);
-
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('Arrivage direct fermé');
+    expect(await ctx.db.select().from(supplierArrivals)).toEqual(beforeArrivals);
+    expect(await ctx.db.select().from(stockMovements)).toEqual(beforeMovements);
     const snapshot = await buildSnapshot(ctx.central);
-    expect(snapshot.supplierArrivals.some((entry) => entry.id === receiptId)).toBe(true);
     expect((snapshot as unknown as Record<string, unknown>).portReceipts).toBeUndefined();
   });
 
